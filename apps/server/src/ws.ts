@@ -292,6 +292,7 @@ import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
+import * as DesktopFocus from "./desktop/DesktopFocus.ts";
 import * as DefectReporter from "./observability/DefectReporter.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
@@ -3605,6 +3606,10 @@ const layerWsRpc = (
           [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
           [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
           [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
+          [WS_METHODS.desktopRequestCorkdiffAppFocus]: ({ threadId }) =>
+            DesktopFocus.live
+              .focusForCorkdiff(threadId)
+              .pipe(Effect.as({ accepted: true as const })),
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
             threadManagement.stopWorkflow(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>

@@ -15085,6 +15085,8 @@
   "bb8efb117b692fd9": "Uppdateringen har laddats ned",
   "cfd874b32f0c1855": "Läs mer",
   "9592253e7bd2bc04": "Starta om appen från uppdateringsknappen för att installera den.",
+  "b62a979b88e0b6b5": "Den aktiva tråden har ingen arbetskatalog.",
+  "ff40b33b636dbf27": "Det gick inte att öppna extern Corkdiff.",
   "d79fec3060cebf1f": "Spela",
   "4bd6d5c945dae995": "Testa",
   "e31ab43e664b6759": "Linta",
@@ -20640,6 +20642,7 @@
     " bilagor."
   ],
   "e52142cc42fac170": "Den tidigare ändringen sparades. Granska dina nyare ändringar och spara igen.",
+  "7498641ed640555b": "Det går inte att öppna Corkdiff",
   "52174c81d384c1b8": "Det gick inte att öppna webbläsaren",
   "8431b608a2a2db79": "Sidochatten skapades, men den nådde inte den här klienten.",
   "e83195b8efce45d6": "Sidochatten är inte längre tillgänglig.",

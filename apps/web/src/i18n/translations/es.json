@@ -15113,6 +15113,8 @@
   "bb8efb117b692fd9": "Actualización descargada",
   "cfd874b32f0c1855": "Más información",
   "9592253e7bd2bc04": "Reinicia la app desde el botón de actualización para instalarla.",
+  "b62a979b88e0b6b5": "El hilo activo no tiene un directorio de trabajo.",
+  "ff40b33b636dbf27": "No se pudo abrir Corkdiff externo.",
   "d79fec3060cebf1f": "Reproducir",
   "4bd6d5c945dae995": "Probar",
   "e31ab43e664b6759": "Lint",
@@ -20685,6 +20687,7 @@
     " adjuntos."
   ],
   "e52142cc42fac170": "Se guardó la edición anterior. Revisa tus cambios más recientes y vuelve a guardar.",
+  "7498641ed640555b": "No se puede abrir Corkdiff",
   "52174c81d384c1b8": "No se puede abrir el navegador",
   "8431b608a2a2db79": "El chat lateral se creó, pero no llegó a este cliente.",
   "e83195b8efce45d6": "El chat lateral ya no está disponible.",

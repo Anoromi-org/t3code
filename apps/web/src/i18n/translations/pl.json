@@ -19519,6 +19519,8 @@
   "bb8efb117b692fd9": "Aktualizacja pobrana",
   "cfd874b32f0c1855": "Czytaj więcej",
   "9592253e7bd2bc04": "Uruchom aplikację ponownie z przycisku aktualizacji, aby ją zainstalować.",
+  "b62a979b88e0b6b5": "Aktywny wątek nie ma katalogu roboczego.",
+  "ff40b33b636dbf27": "Nie udało się otworzyć zewnętrznego Corkdiff.",
   "d79fec3060cebf1f": "Uruchom",
   "4bd6d5c945dae995": "Testuj",
   "e31ab43e664b6759": "Lintuj",
@@ -25709,6 +25711,7 @@
     " załączników."
   ],
   "e52142cc42fac170": "Wcześniejsza edycja została zapisana. Przejrzyj nowsze zmiany i zapisz ponownie.",
+  "7498641ed640555b": "Nie można otworzyć Corkdiff",
   "52174c81d384c1b8": "Nie można otworzyć przeglądarki",
   "8431b608a2a2db79": "Czat boczny został utworzony, ale nie dotarł do tego klienta.",
   "e83195b8efce45d6": "Czat boczny nie jest już dostępny.",

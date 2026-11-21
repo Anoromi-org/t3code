@@ -15099,6 +15099,8 @@
   "bb8efb117b692fd9": "Update downloaded",
   "cfd874b32f0c1855": "Read more",
   "9592253e7bd2bc04": "Restart the app from the update button to install it.",
+  "b62a979b88e0b6b5": "The active thread does not have a working directory.",
+  "ff40b33b636dbf27": "External Corkdiff failed to open.",
   "d79fec3060cebf1f": "Play",
   "4bd6d5c945dae995": "Test",
   "e31ab43e664b6759": "Lint",
@@ -20664,6 +20666,7 @@
     " attachments."
   ],
   "e52142cc42fac170": "The earlier edit was saved. Review your newer changes and save again.",
+  "7498641ed640555b": "Unable to open Corkdiff",
   "52174c81d384c1b8": "Unable to open browser",
   "8431b608a2a2db79": "The side chat was created, but it did not reach this client.",
   "e83195b8efce45d6": "The side chat is no longer available.",

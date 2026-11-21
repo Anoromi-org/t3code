@@ -64,6 +64,7 @@ import {
   revealWindow,
   allowThreadPopout,
   revealThreadPopout,
+  openExternalCorkdiff,
   pickFolder,
   toLocalBackendPath,
   pickProjectFavicon,
@@ -189,6 +190,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(revealThreadPopout);
   yield* ipc.handle(syncHtmlFullscreen);
   yield* ipc.handle(probeRemoteEditors);
+  yield* ipc.handle(openExternalCorkdiff);
   yield* ipc.handle(getUpdateState);
   yield* ipc.handle(setUpdateChannel);
   yield* ipc.handle(downloadUpdate);

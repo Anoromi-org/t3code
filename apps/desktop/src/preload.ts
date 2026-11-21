@@ -47,6 +47,11 @@ try {
 
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes the client platform in its sandboxed preload process.
 const clientPlatform = process.platform;
+// Sandboxed Electron preloads cannot load arbitrary external packages.
+// oxlint-disable t3code/no-global-process-runtime -- Electron preload runtime boundary.
+const canOpenExternalCorkdiff =
+  process.platform === "linux" && Boolean(process.env.HYPRLAND_INSTANCE_SIGNATURE);
+// oxlint-enable t3code/no-global-process-runtime
 
 if (clientPlatform === "darwin") {
   // Native buttons ignore Chromium zoom; reserve native points even after reload.
@@ -303,6 +308,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   openSystemSettings: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.OPEN_SYSTEM_SETTINGS_CHANNEL, pane),
   probeRemoteEditors: () => ipcRenderer.invoke(IpcChannels.PROBE_REMOTE_EDITORS_CHANNEL, undefined),
+  ...(canOpenExternalCorkdiff
+    ? {
+        openExternalCorkdiff: (input: { readonly cwd: string; readonly threadId: string }) =>
+          ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL_CORKDIFF_CHANNEL, input),
+      }
+    : {}),
   pasteAsText: (threadPopoutName) =>
     ipcRenderer.invoke(IpcChannels.PASTE_AS_TEXT_CHANNEL, threadPopoutName),
   onMenuAction: (listener) => {

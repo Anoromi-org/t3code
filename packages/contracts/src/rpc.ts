@@ -707,6 +707,9 @@ export const WS_METHODS = {
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
+  // Desktop control methods
+  desktopRequestCorkdiffAppFocus: "desktop.requestCorkdiffAppFocus",
+
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
 
@@ -792,6 +795,17 @@ export const WS_METHODS = {
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
 } as const;
+
+export class DesktopCorkdiffFocusError extends Schema.TaggedError<DesktopCorkdiffFocusError>()(
+  "DesktopCorkdiffFocusError",
+  { message: Schema.String },
+) {}
+
+const WsDesktopRequestCorkdiffAppFocusRpc = Rpc.make(WS_METHODS.desktopRequestCorkdiffAppFocus, {
+  payload: Schema.Struct({ threadId: ThreadId }),
+  success: Schema.Struct({ accepted: Schema.Literal(true) }),
+  error: Schema.Union([DesktopCorkdiffFocusError, EnvironmentAuthorizationError]),
+});
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
   payload: ServerUpsertKeybindingInput,
@@ -2723,6 +2737,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersBindProjectRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
+  WsDesktopRequestCorkdiffAppFocusRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
   WsToolsListRpc,
