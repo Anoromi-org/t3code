@@ -3521,6 +3521,65 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("recovers turns continued outside T3 Code after a resume", () =>
+    Effect.gen(function* () {
+      const codexTurn = (id: string, startedAt: number, text: string) => ({
+        id,
+        status: "completed",
+        startedAt,
+        completedAt: startedAt,
+        items: [
+          { type: "userMessage", id: `${id}-user`, content: [{ type: "text", text }] },
+          { type: "agentMessage", id: `${id}-agent`, text: `reply to ${text}` },
+        ],
+      });
+      const { harness, thread } = yield* openCodexHarness({
+        scenario: "codex-resume-history",
+        client: {
+          onRequest: (method, params, _ctrl, fallback) => {
+            if (method === "thread/resume") {
+              return Effect.succeed({
+                thread: {
+                  id: (params as { readonly threadId: string }).threadId,
+                  updatedAt: 1_782_622_450,
+                },
+              });
+            }
+            if (method === "thread/read") {
+              return Effect.succeed({ thread: { historyMode: "paginated" } });
+            }
+            if (method === "thread/turns/list") {
+              return Effect.succeed({
+                data: [
+                  codexTurn("cli-turn", 1_782_622_400, "from the CLI"),
+                  codexTurn("t3-turn", 1_782_622_300, "from T3"),
+                ],
+              });
+            }
+            return fallback();
+          },
+        },
+      });
+      yield* harness.session.resumeThread({
+        providerThread: thread.currentProviderThread(),
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        reconcileHistory: { knownNativeTurnIds: ["t3-turn"], runId: null, nodeId: null },
+      });
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        () => harness.eventsOf("turn_item.updated").length >= 2,
+      );
+      const messages = harness
+        .eventsOf("message.updated")
+        .map((event) => [event.message.role, event.message.text]);
+      assert.deepEqual(messages, [
+        ["user", "from the CLI"],
+        ["assistant", "reply to from the CLI"],
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("resumes a provider thread without requesting history and reports startup phases", () =>
     Effect.gen(function* () {
       const { harness, thread, controller, nativeThreadId } = yield* openCodexHarness({
