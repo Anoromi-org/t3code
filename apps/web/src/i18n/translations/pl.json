@@ -6462,6 +6462,42 @@
   "5ce2e1997e265e92": "Ten link wskazuje pull request, którego T3 Code nie może odczytać.",
   "7e2a2a42f64ae9aa": "Ten link nie ma promptu.",
   "a1c2c8fb58478ef7": "Ten link wskazuje repozytorium, którego T3 Code nie może odczytać.",
+  "bfd0c60160c07dfd": "Odwołanie do aplikacji w tym linku jest za długie, więc T3 Code go nie otworzył.",
+  "d94bb8d8a588d851": "Odwołanie do aplikacji w tym linku nie jest poprawnym JSON-em, więc T3 Code go nie otworzył.",
+  "56e3fc562df15734": "Odwołanie do aplikacji w tym linku nie jest obiektem JSON, więc T3 Code go nie otworzył.",
+  "de0fe8a455d04470": "Odwołanie do aplikacji w tym linku nie ma tytułu, więc T3 Code go nie otworzył.",
+  "fc4dae9237455f93": "Odwołanie do aplikacji w tym linku ma pusty tytuł, więc T3 Code go nie otworzył.",
+  "2a2ae1c669991273": [
+    "Odwołanie do aplikacji w tym linku ma tytuł dłuższy niż ",
+    ["max"],
+    " znaków, więc T3 Code go nie otworzył."
+  ],
+  "d29c531a3bdf46ca": "Odwołanie do aplikacji w tym linku zawiera link, który nie jest tekstem, więc T3 Code go nie otworzył.",
+  "e90be04d6ebd5a56": [
+    "Odwołanie do aplikacji w tym linku zawiera link dłuższy niż ",
+    ["max"],
+    " znaków, więc T3 Code go nie otworzył."
+  ],
+  "c7ccf1a39ca7b22d": "Odwołanie do aplikacji w tym linku zawiera link, którego T3 Code nie może otworzyć, więc go nie otworzył.",
+  "d9b282f322330afa": "Odwołanie do aplikacji w tym linku zawiera rodzaj linku, którego T3 Code nie otwiera, więc go nie otworzył.",
+  "44f4e49f5dc605d5": "Odwołanie do aplikacji w tym linku ma szczegóły, które nie są listą, więc T3 Code go nie otworzył.",
+  "36b27d1ceb762dba": [
+    "Odwołanie do aplikacji w tym linku ma więcej niż ",
+    ["max"],
+    " szczegółów, więc T3 Code go nie otworzył."
+  ],
+  "c742af58450964f8": "Odwołanie do aplikacji w tym linku ma szczegół, który nie jest tekstową parą [nazwa, wartość], więc T3 Code go nie otworzył.",
+  "5f45aad15a64be02": "Odwołanie do aplikacji w tym linku ma szczegół bez nazwy, więc T3 Code go nie otworzył.",
+  "c2c0cfb22aa9ea21": [
+    "Odwołanie do aplikacji w tym linku ma nazwę szczegółu dłuższą niż ",
+    ["max"],
+    " znaków, więc T3 Code go nie otworzył."
+  ],
+  "9d2acc443ef78fba": [
+    "Odwołanie do aplikacji w tym linku ma wartość szczegółu dłuższą niż ",
+    ["max"],
+    " znaków, więc T3 Code go nie otworzył."
+  ],
   "f6dd82054d2c8b75": [
     "Po zatrzymaniu ",
     ["environment"],
@@ -7151,6 +7187,9 @@
   "77494a56d6315a2e": "Klonowanie przez",
   "1c7a3992dd8e38af": "Kopiuj ignorowane pliki",
   "7d4bb884e519b298": "Pliki są kopiowane po zakończeniu klonowania. Foldery ignorowane w całości przez gita, jak node_modules, są pomijane.",
+  "fd2b8f774e58f290": ["Z ", ["app"]],
+  "50e68720d55c0998": "Z innej aplikacji",
+  "7b57448fdda498bb": ["Odwołanie do aplikacji, ", ["label"]],
   "10da7d087cc8511f": "Zamknij",
   "68c3fc91482c027e": "Zamknij (Esc)",
   "cfbdf75fdb0c8102": "Własny frontend",

@@ -10955,6 +10955,42 @@
   "5ce2e1997e265e92": "Ten link wskazuje pull request, którego T3 Code nie może odczytać.",
   "7e2a2a42f64ae9aa": "Ten link nie ma promptu.",
   "a1c2c8fb58478ef7": "Ten link wskazuje repozytorium, którego T3 Code nie może odczytać.",
+  "bfd0c60160c07dfd": "Odwołanie do aplikacji w tym linku jest za długie, więc T3 Code go nie otworzył.",
+  "d94bb8d8a588d851": "Odwołanie do aplikacji w tym linku nie jest poprawnym JSON-em, więc T3 Code go nie otworzył.",
+  "56e3fc562df15734": "Odwołanie do aplikacji w tym linku nie jest obiektem JSON, więc T3 Code go nie otworzył.",
+  "de0fe8a455d04470": "Odwołanie do aplikacji w tym linku nie ma tytułu, więc T3 Code go nie otworzył.",
+  "fc4dae9237455f93": "Odwołanie do aplikacji w tym linku ma pusty tytuł, więc T3 Code go nie otworzył.",
+  "2a2ae1c669991273": [
+    "Odwołanie do aplikacji w tym linku ma tytuł dłuższy niż ",
+    ["max"],
+    " znaków, więc T3 Code go nie otworzył."
+  ],
+  "d29c531a3bdf46ca": "Odwołanie do aplikacji w tym linku zawiera link, który nie jest tekstem, więc T3 Code go nie otworzył.",
+  "e90be04d6ebd5a56": [
+    "Odwołanie do aplikacji w tym linku zawiera link dłuższy niż ",
+    ["max"],
+    " znaków, więc T3 Code go nie otworzył."
+  ],
+  "c7ccf1a39ca7b22d": "Odwołanie do aplikacji w tym linku zawiera link, którego T3 Code nie może otworzyć, więc go nie otworzył.",
+  "d9b282f322330afa": "Odwołanie do aplikacji w tym linku zawiera rodzaj linku, którego T3 Code nie otwiera, więc go nie otworzył.",
+  "44f4e49f5dc605d5": "Odwołanie do aplikacji w tym linku ma szczegóły, które nie są listą, więc T3 Code go nie otworzył.",
+  "36b27d1ceb762dba": [
+    "Odwołanie do aplikacji w tym linku ma więcej niż ",
+    ["max"],
+    " szczegółów, więc T3 Code go nie otworzył."
+  ],
+  "c742af58450964f8": "Odwołanie do aplikacji w tym linku ma szczegół, który nie jest tekstową parą [nazwa, wartość], więc T3 Code go nie otworzył.",
+  "5f45aad15a64be02": "Odwołanie do aplikacji w tym linku ma szczegół bez nazwy, więc T3 Code go nie otworzył.",
+  "c2c0cfb22aa9ea21": [
+    "Odwołanie do aplikacji w tym linku ma nazwę szczegółu dłuższą niż ",
+    ["max"],
+    " znaków, więc T3 Code go nie otworzył."
+  ],
+  "9d2acc443ef78fba": [
+    "Odwołanie do aplikacji w tym linku ma wartość szczegółu dłuższą niż ",
+    ["max"],
+    " znaków, więc T3 Code go nie otworzył."
+  ],
   "f6dd82054d2c8b75": [
     "Po zatrzymaniu ",
     ["environment"],
@@ -11243,6 +11279,13 @@
   "2b4bba10fa47d233": "Ścieżka",
   "f9c26ab7f31b864b": "Wątek",
   "9387a8d2fa579d7d": "Maszyna",
+  "591a793dfda49d7b": "Z",
+  "412adfdba6040cc7": "Inna aplikacja",
+  "fbe4817d2282af64": ["Otwórz w ", ["app"]],
+  "67e4b2f6316d2041": "Otwórz w aplikacji",
+  "0d0699e8a971d5a5": ["Nie udało się otworzyć ", ["app"]],
+  "1588f36edc69d6fe": "Nie udało się otworzyć aplikacji",
+  "2766c0580f9c6023": "Może nie być zainstalowana na tym urządzeniu.",
   "4430660a0919afca": "Umiejętność",
   "0b63f56d3b1ca80b": "Dla tej umiejętności nie ma dostępnego opisu.",
   "d42a2b9261acefcf": "Wyświetl instrukcje",

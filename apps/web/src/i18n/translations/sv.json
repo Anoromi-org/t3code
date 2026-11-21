@@ -5722,6 +5722,42 @@
   "5ce2e1997e265e92": "Den här länken pekar på en pull request som T3 Code inte kan läsa.",
   "7e2a2a42f64ae9aa": "Den här länken har ingen prompt.",
   "a1c2c8fb58478ef7": "Den här länken pekar på ett repo som T3 Code inte kan läsa.",
+  "bfd0c60160c07dfd": "Den här länkens appreferens är för lång, så T3 Code öppnade den inte.",
+  "d94bb8d8a588d851": "Den här länkens appreferens är inte giltig JSON, så T3 Code öppnade den inte.",
+  "56e3fc562df15734": "Den här länkens appreferens är inte ett JSON-objekt, så T3 Code öppnade den inte.",
+  "de0fe8a455d04470": "Den här länkens appreferens saknar titel, så T3 Code öppnade den inte.",
+  "fc4dae9237455f93": "Den här länkens appreferens har en tom titel, så T3 Code öppnade den inte.",
+  "2a2ae1c669991273": [
+    "Den här länkens appreferens har en titel som är längre än ",
+    ["max"],
+    " tecken, så T3 Code öppnade den inte."
+  ],
+  "d29c531a3bdf46ca": "Den här länkens appreferens har en länk som inte är text, så T3 Code öppnade den inte.",
+  "e90be04d6ebd5a56": [
+    "Den här länkens appreferens har en länk som är längre än ",
+    ["max"],
+    " tecken, så T3 Code öppnade den inte."
+  ],
+  "c7ccf1a39ca7b22d": "Den här länkens appreferens har en länk som T3 Code inte kan öppna, så T3 Code öppnade den inte.",
+  "d9b282f322330afa": "Den här länkens appreferens har en typ av länk som T3 Code inte öppnar, så T3 Code öppnade den inte.",
+  "44f4e49f5dc605d5": "Den här länkens appreferens har detaljer som inte är en lista, så T3 Code öppnade den inte.",
+  "36b27d1ceb762dba": [
+    "Den här länkens appreferens har fler än ",
+    ["max"],
+    " detaljer, så T3 Code öppnade den inte."
+  ],
+  "c742af58450964f8": "Den här länkens appreferens har en detalj som inte är ett [namn, värde]-par av text, så T3 Code öppnade den inte.",
+  "5f45aad15a64be02": "Den här länkens appreferens har en detalj utan namn, så T3 Code öppnade den inte.",
+  "c2c0cfb22aa9ea21": [
+    "Den här länkens appreferens har ett detaljnamn som är längre än ",
+    ["max"],
+    " tecken, så T3 Code öppnade den inte."
+  ],
+  "9d2acc443ef78fba": [
+    "Den här länkens appreferens har ett detaljvärde som är längre än ",
+    ["max"],
+    " tecken, så T3 Code öppnade den inte."
+  ],
   "f6dd82054d2c8b75": [
     "När du stoppar skickar ",
     ["environment"],
@@ -6366,6 +6402,9 @@
   "77494a56d6315a2e": "Klona via",
   "1c7a3992dd8e38af": "Kopiera ignorerade filer",
   "7d4bb884e519b298": "Filerna kopieras när kloningen är klar. Mappar som git ignorerar helt, som node_modules, utelämnas.",
+  "fd2b8f774e58f290": ["Från ", ["app"]],
+  "50e68720d55c0998": "Från en annan app",
+  "7b57448fdda498bb": ["Appreferens, ", ["label"]],
   "10da7d087cc8511f": "Stäng",
   "68c3fc91482c027e": "Stäng (Esc)",
   "cfbdf75fdb0c8102": "Anpassat gränssnitt",

@@ -445,7 +445,7 @@ function PullRequestLinkCheckout({
           openedLinkKeys.add(locationKey);
           const result = await startHandoff(
             "prompt-link",
-            link.prompt === null ? null : { prompt: link.prompt.text },
+            link.prompt?.text ? { prompt: link.prompt.text } : null,
           );
           if (result === "failed") openedLinkKeys.delete(locationKey);
         }}

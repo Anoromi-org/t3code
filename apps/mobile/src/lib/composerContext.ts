@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/composer-model-mentions";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
+import type { PromptLinkReference } from "@t3tools/shared/promptLinks";
 import { videoMimeType } from "@t3tools/shared/video";
 import { type M, mSource, msg } from "gt-react-native";
 import {
@@ -13,6 +14,7 @@ import {
 } from "@t3tools/shared/assistantCitations";
 import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  type AppReferenceContextRecord,
   COMPOSER_CONTEXT_MAX_RECORDS,
   ComposerContextId,
   type ComposerContextRecord,
@@ -25,8 +27,10 @@ import * as Schema from "effect/Schema";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
+  composerContextDigest,
   isImageReferencesOnly,
   sanitizeComposerContextLabel,
+  toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import {
   collectComposerInlineTokens,
@@ -129,6 +133,27 @@ export function environmentComposerContext(
     contextId: ComposerContextId.make(`environment_${environmentId}`),
     label: sanitizeComposerContextLabel(label, "environment"),
     environmentId,
+  };
+}
+
+/** Identity is the content, so opening the same link twice reuses one chip. */
+export function appReferenceComposerContext(
+  reference: PromptLinkReference,
+  app: string | null,
+): AppReferenceContextRecord {
+  const label = sanitizeComposerContextLabel(reference.title, "app-reference");
+  const details = reference.details.map(({ name, value }) => ({ name, value }));
+  return {
+    version: 1,
+    kind: "app-reference",
+    contextId: toKindScopedComposerContextId(
+      "app-reference",
+      composerContextDigest(JSON.stringify([app, label, reference.url, details])),
+    ),
+    label,
+    app,
+    url: reference.url,
+    details,
   };
 }
 

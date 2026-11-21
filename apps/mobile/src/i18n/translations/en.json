@@ -10008,6 +10008,42 @@
   "5ce2e1997e265e92": "This link names a pull request T3 Code cannot read.",
   "7e2a2a42f64ae9aa": "This link has no prompt.",
   "a1c2c8fb58478ef7": "This link names a repository T3 Code cannot read.",
+  "bfd0c60160c07dfd": "This link's app reference is too long, so T3 Code did not open it.",
+  "d94bb8d8a588d851": "This link's app reference is not valid JSON, so T3 Code did not open it.",
+  "56e3fc562df15734": "This link's app reference is not a JSON object, so T3 Code did not open it.",
+  "de0fe8a455d04470": "This link's app reference has no title, so T3 Code did not open it.",
+  "fc4dae9237455f93": "This link's app reference has an empty title, so T3 Code did not open it.",
+  "2a2ae1c669991273": [
+    "This link's app reference has a title longer than ",
+    ["max"],
+    " characters, so T3 Code did not open it."
+  ],
+  "d29c531a3bdf46ca": "This link's app reference has a link that is not text, so T3 Code did not open it.",
+  "e90be04d6ebd5a56": [
+    "This link's app reference has a link longer than ",
+    ["max"],
+    " characters, so T3 Code did not open it."
+  ],
+  "c7ccf1a39ca7b22d": "This link's app reference has a link T3 Code cannot open, so T3 Code did not open it.",
+  "d9b282f322330afa": "This link's app reference has a kind of link T3 Code does not open, so T3 Code did not open it.",
+  "44f4e49f5dc605d5": "This link's app reference has details that are not a list, so T3 Code did not open it.",
+  "36b27d1ceb762dba": [
+    "This link's app reference has more than ",
+    ["max"],
+    " details, so T3 Code did not open it."
+  ],
+  "c742af58450964f8": "This link's app reference has a detail that is not a [name, value] pair of text, so T3 Code did not open it.",
+  "5f45aad15a64be02": "This link's app reference has a detail without a name, so T3 Code did not open it.",
+  "c2c0cfb22aa9ea21": [
+    "This link's app reference has a detail name longer than ",
+    ["max"],
+    " characters, so T3 Code did not open it."
+  ],
+  "9d2acc443ef78fba": [
+    "This link's app reference has a detail value longer than ",
+    ["max"],
+    " characters, so T3 Code did not open it."
+  ],
   "f6dd82054d2c8b75": [
     "After you stop, ",
     ["environment"],
@@ -10280,6 +10316,13 @@
   "2b4bba10fa47d233": "Path",
   "f9c26ab7f31b864b": "Thread",
   "9387a8d2fa579d7d": "Machine",
+  "591a793dfda49d7b": "From",
+  "412adfdba6040cc7": "Another app",
+  "fbe4817d2282af64": ["Open in ", ["app"]],
+  "67e4b2f6316d2041": "Open in the app",
+  "0d0699e8a971d5a5": ["Could not open ", ["app"]],
+  "1588f36edc69d6fe": "Could not open the app",
+  "2766c0580f9c6023": "It may not be installed on this device.",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "No description is available for this skill.",
   "d42a2b9261acefcf": "View instructions",

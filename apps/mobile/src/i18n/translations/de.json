@@ -10215,6 +10215,42 @@
   "5ce2e1997e265e92": "Dieser Link verweist auf einen Pull Request, den T3 Code nicht lesen kann.",
   "7e2a2a42f64ae9aa": "Dieser Link enthält keinen Prompt.",
   "a1c2c8fb58478ef7": "Dieser Link verweist auf ein Repository, das T3 Code nicht lesen kann.",
+  "bfd0c60160c07dfd": "Die App-Referenz dieses Links ist zu lang, daher hat T3 Code ihn nicht geöffnet.",
+  "d94bb8d8a588d851": "Die App-Referenz dieses Links ist kein gültiges JSON, daher hat T3 Code ihn nicht geöffnet.",
+  "56e3fc562df15734": "Die App-Referenz dieses Links ist kein JSON-Objekt, daher hat T3 Code ihn nicht geöffnet.",
+  "de0fe8a455d04470": "Die App-Referenz dieses Links hat keinen Titel, daher hat T3 Code ihn nicht geöffnet.",
+  "fc4dae9237455f93": "Die App-Referenz dieses Links hat einen leeren Titel, daher hat T3 Code ihn nicht geöffnet.",
+  "2a2ae1c669991273": [
+    "Die App-Referenz dieses Links hat einen Titel mit mehr als ",
+    ["max"],
+    " Zeichen, daher hat T3 Code ihn nicht geöffnet."
+  ],
+  "d29c531a3bdf46ca": "Die App-Referenz dieses Links hat einen Link, der kein Text ist, daher hat T3 Code ihn nicht geöffnet.",
+  "e90be04d6ebd5a56": [
+    "Die App-Referenz dieses Links hat einen Link mit mehr als ",
+    ["max"],
+    " Zeichen, daher hat T3 Code ihn nicht geöffnet."
+  ],
+  "c7ccf1a39ca7b22d": "Die App-Referenz dieses Links hat einen Link, den T3 Code nicht öffnen kann, daher hat T3 Code ihn nicht geöffnet.",
+  "d9b282f322330afa": "Die App-Referenz dieses Links hat eine Linkart, die T3 Code nicht öffnet, daher hat T3 Code ihn nicht geöffnet.",
+  "44f4e49f5dc605d5": "Die App-Referenz dieses Links hat Details, die keine Liste sind, daher hat T3 Code ihn nicht geöffnet.",
+  "36b27d1ceb762dba": [
+    "Die App-Referenz dieses Links hat mehr als ",
+    ["max"],
+    " Details, daher hat T3 Code ihn nicht geöffnet."
+  ],
+  "c742af58450964f8": "Die App-Referenz dieses Links hat ein Detail, das kein [Name, Wert]-Paar aus Text ist, daher hat T3 Code ihn nicht geöffnet.",
+  "5f45aad15a64be02": "Die App-Referenz dieses Links hat ein Detail ohne Namen, daher hat T3 Code ihn nicht geöffnet.",
+  "c2c0cfb22aa9ea21": [
+    "Die App-Referenz dieses Links hat einen Detailnamen mit mehr als ",
+    ["max"],
+    " Zeichen, daher hat T3 Code ihn nicht geöffnet."
+  ],
+  "9d2acc443ef78fba": [
+    "Die App-Referenz dieses Links hat einen Detailwert mit mehr als ",
+    ["max"],
+    " Zeichen, daher hat T3 Code ihn nicht geöffnet."
+  ],
   "f6dd82054d2c8b75": [
     "Wenn du stoppst, sendet ",
     ["environment"],
@@ -10495,6 +10531,13 @@
   "2b4bba10fa47d233": "Pfad",
   "f9c26ab7f31b864b": "Thread",
   "9387a8d2fa579d7d": "Rechner",
+  "591a793dfda49d7b": "Von",
+  "412adfdba6040cc7": "Eine andere App",
+  "fbe4817d2282af64": ["In ", ["app"], " öffnen"],
+  "67e4b2f6316d2041": "In der App öffnen",
+  "0d0699e8a971d5a5": [["app"], " konnte nicht geöffnet werden"],
+  "1588f36edc69d6fe": "Die App konnte nicht geöffnet werden",
+  "2766c0580f9c6023": "Sie ist auf diesem Gerät möglicherweise nicht installiert.",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "Für diesen Skill ist keine Beschreibung verfügbar.",
   "d42a2b9261acefcf": "Anweisungen anzeigen",

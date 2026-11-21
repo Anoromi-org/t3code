@@ -10106,6 +10106,42 @@
   "5ce2e1997e265e92": "Den här länken pekar på en pull request som T3 Code inte kan läsa.",
   "7e2a2a42f64ae9aa": "Den här länken har ingen prompt.",
   "a1c2c8fb58478ef7": "Den här länken pekar på ett repo som T3 Code inte kan läsa.",
+  "bfd0c60160c07dfd": "Den här länkens appreferens är för lång, så T3 Code öppnade den inte.",
+  "d94bb8d8a588d851": "Den här länkens appreferens är inte giltig JSON, så T3 Code öppnade den inte.",
+  "56e3fc562df15734": "Den här länkens appreferens är inte ett JSON-objekt, så T3 Code öppnade den inte.",
+  "de0fe8a455d04470": "Den här länkens appreferens saknar titel, så T3 Code öppnade den inte.",
+  "fc4dae9237455f93": "Den här länkens appreferens har en tom titel, så T3 Code öppnade den inte.",
+  "2a2ae1c669991273": [
+    "Den här länkens appreferens har en titel som är längre än ",
+    ["max"],
+    " tecken, så T3 Code öppnade den inte."
+  ],
+  "d29c531a3bdf46ca": "Den här länkens appreferens har en länk som inte är text, så T3 Code öppnade den inte.",
+  "e90be04d6ebd5a56": [
+    "Den här länkens appreferens har en länk som är längre än ",
+    ["max"],
+    " tecken, så T3 Code öppnade den inte."
+  ],
+  "c7ccf1a39ca7b22d": "Den här länkens appreferens har en länk som T3 Code inte kan öppna, så T3 Code öppnade den inte.",
+  "d9b282f322330afa": "Den här länkens appreferens har en typ av länk som T3 Code inte öppnar, så T3 Code öppnade den inte.",
+  "44f4e49f5dc605d5": "Den här länkens appreferens har detaljer som inte är en lista, så T3 Code öppnade den inte.",
+  "36b27d1ceb762dba": [
+    "Den här länkens appreferens har fler än ",
+    ["max"],
+    " detaljer, så T3 Code öppnade den inte."
+  ],
+  "c742af58450964f8": "Den här länkens appreferens har en detalj som inte är ett [namn, värde]-par av text, så T3 Code öppnade den inte.",
+  "5f45aad15a64be02": "Den här länkens appreferens har en detalj utan namn, så T3 Code öppnade den inte.",
+  "c2c0cfb22aa9ea21": [
+    "Den här länkens appreferens har ett detaljnamn som är längre än ",
+    ["max"],
+    " tecken, så T3 Code öppnade den inte."
+  ],
+  "9d2acc443ef78fba": [
+    "Den här länkens appreferens har ett detaljvärde som är längre än ",
+    ["max"],
+    " tecken, så T3 Code öppnade den inte."
+  ],
   "f6dd82054d2c8b75": [
     "När du stoppar skickar ",
     ["environment"],
@@ -10381,6 +10417,13 @@
   "2b4bba10fa47d233": "Sökväg",
   "f9c26ab7f31b864b": "Tråd",
   "9387a8d2fa579d7d": "Dator",
+  "591a793dfda49d7b": "Från",
+  "412adfdba6040cc7": "En annan app",
+  "fbe4817d2282af64": ["Öppna i ", ["app"]],
+  "67e4b2f6316d2041": "Öppna i appen",
+  "0d0699e8a971d5a5": ["Kunde inte öppna ", ["app"]],
+  "1588f36edc69d6fe": "Kunde inte öppna appen",
+  "2766c0580f9c6023": "Den kanske inte är installerad på den här enheten.",
   "4430660a0919afca": "Färdighet",
   "0b63f56d3b1ca80b": "Ingen beskrivning finns för den här färdigheten.",
   "d42a2b9261acefcf": "Visa instruktioner",

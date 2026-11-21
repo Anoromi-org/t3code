@@ -5757,6 +5757,42 @@
   "5ce2e1997e265e92": "Este link aponta para um pull request que o T3 Code não consegue ler.",
   "7e2a2a42f64ae9aa": "Este link não tem prompt.",
   "a1c2c8fb58478ef7": "Este link aponta para um repositório que o T3 Code não consegue ler.",
+  "bfd0c60160c07dfd": "A referência de app deste link é longa demais, então o T3 Code não o abriu.",
+  "d94bb8d8a588d851": "A referência de app deste link não é um JSON válido, então o T3 Code não o abriu.",
+  "56e3fc562df15734": "A referência de app deste link não é um objeto JSON, então o T3 Code não o abriu.",
+  "de0fe8a455d04470": "A referência de app deste link não tem título, então o T3 Code não o abriu.",
+  "fc4dae9237455f93": "A referência de app deste link tem um título vazio, então o T3 Code não o abriu.",
+  "2a2ae1c669991273": [
+    "A referência de app deste link tem um título com mais de ",
+    ["max"],
+    " caracteres, então o T3 Code não o abriu."
+  ],
+  "d29c531a3bdf46ca": "A referência de app deste link tem um link que não é texto, então o T3 Code não o abriu.",
+  "e90be04d6ebd5a56": [
+    "A referência de app deste link tem um link com mais de ",
+    ["max"],
+    " caracteres, então o T3 Code não o abriu."
+  ],
+  "c7ccf1a39ca7b22d": "A referência de app deste link tem um link que o T3 Code não consegue abrir, então o T3 Code não o abriu.",
+  "d9b282f322330afa": "A referência de app deste link tem um tipo de link que o T3 Code não abre, então o T3 Code não o abriu.",
+  "44f4e49f5dc605d5": "A referência de app deste link tem detalhes que não são uma lista, então o T3 Code não o abriu.",
+  "36b27d1ceb762dba": [
+    "A referência de app deste link tem mais de ",
+    ["max"],
+    " detalhes, então o T3 Code não o abriu."
+  ],
+  "c742af58450964f8": "A referência de app deste link tem um detalhe que não é um par [nome, valor] de texto, então o T3 Code não o abriu.",
+  "5f45aad15a64be02": "A referência de app deste link tem um detalhe sem nome, então o T3 Code não o abriu.",
+  "c2c0cfb22aa9ea21": [
+    "A referência de app deste link tem um nome de detalhe com mais de ",
+    ["max"],
+    " caracteres, então o T3 Code não o abriu."
+  ],
+  "9d2acc443ef78fba": [
+    "A referência de app deste link tem um valor de detalhe com mais de ",
+    ["max"],
+    " caracteres, então o T3 Code não o abriu."
+  ],
   "f6dd82054d2c8b75": [
     "Depois que você parar, ",
     ["environment"],
@@ -6423,6 +6459,9 @@
   "77494a56d6315a2e": "Clonar via",
   "1c7a3992dd8e38af": "Copiar arquivos ignorados",
   "7d4bb884e519b298": "Os arquivos são copiados depois que o clone termina. Pastas que o git ignora por inteiro, como node_modules, ficam de fora.",
+  "fd2b8f774e58f290": ["De ", ["app"]],
+  "50e68720d55c0998": "De outro app",
+  "7b57448fdda498bb": ["Referência de app, ", ["label"]],
   "10da7d087cc8511f": "Fechar",
   "68c3fc91482c027e": "Fechar (Esc)",
   "cfbdf75fdb0c8102": "Frontend personalizado",

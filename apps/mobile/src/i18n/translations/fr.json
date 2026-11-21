@@ -10224,6 +10224,42 @@
   "5ce2e1997e265e92": "Ce lien désigne une pull request que T3 Code ne peut pas lire.",
   "7e2a2a42f64ae9aa": "Ce lien ne contient aucun prompt.",
   "a1c2c8fb58478ef7": "Ce lien désigne un dépôt que T3 Code ne peut pas lire.",
+  "bfd0c60160c07dfd": "La référence d’app de ce lien est trop longue, T3 Code ne l’a donc pas ouvert.",
+  "d94bb8d8a588d851": "La référence d’app de ce lien n’est pas du JSON valide, T3 Code ne l’a donc pas ouvert.",
+  "56e3fc562df15734": "La référence d’app de ce lien n’est pas un objet JSON, T3 Code ne l’a donc pas ouvert.",
+  "de0fe8a455d04470": "La référence d’app de ce lien n’a pas de titre, T3 Code ne l’a donc pas ouvert.",
+  "fc4dae9237455f93": "La référence d’app de ce lien a un titre vide, T3 Code ne l’a donc pas ouvert.",
+  "2a2ae1c669991273": [
+    "La référence d’app de ce lien a un titre de plus de ",
+    ["max"],
+    " caractères, T3 Code ne l’a donc pas ouvert."
+  ],
+  "d29c531a3bdf46ca": "La référence d’app de ce lien a un lien qui n’est pas du texte, T3 Code ne l’a donc pas ouvert.",
+  "e90be04d6ebd5a56": [
+    "La référence d’app de ce lien a un lien de plus de ",
+    ["max"],
+    " caractères, T3 Code ne l’a donc pas ouvert."
+  ],
+  "c7ccf1a39ca7b22d": "La référence d’app de ce lien a un lien que T3 Code ne peut pas ouvrir, T3 Code ne l’a donc pas ouvert.",
+  "d9b282f322330afa": "La référence d’app de ce lien a un type de lien que T3 Code n’ouvre pas, T3 Code ne l’a donc pas ouvert.",
+  "44f4e49f5dc605d5": "La référence d’app de ce lien a des détails qui ne sont pas une liste, T3 Code ne l’a donc pas ouvert.",
+  "36b27d1ceb762dba": [
+    "La référence d’app de ce lien a plus de ",
+    ["max"],
+    " détails, T3 Code ne l’a donc pas ouvert."
+  ],
+  "c742af58450964f8": "La référence d’app de ce lien a un détail qui n’est pas une paire [nom, valeur] de texte, T3 Code ne l’a donc pas ouvert.",
+  "5f45aad15a64be02": "La référence d’app de ce lien a un détail sans nom, T3 Code ne l’a donc pas ouvert.",
+  "c2c0cfb22aa9ea21": [
+    "La référence d’app de ce lien a un nom de détail de plus de ",
+    ["max"],
+    " caractères, T3 Code ne l’a donc pas ouvert."
+  ],
+  "9d2acc443ef78fba": [
+    "La référence d’app de ce lien a une valeur de détail de plus de ",
+    ["max"],
+    " caractères, T3 Code ne l’a donc pas ouvert."
+  ],
   "f6dd82054d2c8b75": [
     "Une fois l’enregistrement arrêté, ",
     ["environment"],
@@ -10507,6 +10543,13 @@
   "2b4bba10fa47d233": "Chemin",
   "f9c26ab7f31b864b": "Fil",
   "9387a8d2fa579d7d": "Machine",
+  "591a793dfda49d7b": "De",
+  "412adfdba6040cc7": "Une autre app",
+  "fbe4817d2282af64": ["Ouvrir dans ", ["app"]],
+  "67e4b2f6316d2041": "Ouvrir dans l’app",
+  "0d0699e8a971d5a5": ["Impossible d’ouvrir ", ["app"]],
+  "1588f36edc69d6fe": "Impossible d’ouvrir l’app",
+  "2766c0580f9c6023": "Elle n’est peut-être pas installée sur cet appareil.",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "Aucune description n’est disponible pour ce skill.",
   "d42a2b9261acefcf": "Voir les instructions",

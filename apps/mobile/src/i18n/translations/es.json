@@ -10177,6 +10177,42 @@
   "5ce2e1997e265e92": "Este enlace apunta a una pull request que T3 Code no puede leer.",
   "7e2a2a42f64ae9aa": "Este enlace no tiene prompt.",
   "a1c2c8fb58478ef7": "Este enlace apunta a un repositorio que T3 Code no puede leer.",
+  "bfd0c60160c07dfd": "La referencia de app de este enlace es demasiado larga, así que T3 Code no lo abrió.",
+  "d94bb8d8a588d851": "La referencia de app de este enlace no es JSON válido, así que T3 Code no lo abrió.",
+  "56e3fc562df15734": "La referencia de app de este enlace no es un objeto JSON, así que T3 Code no lo abrió.",
+  "de0fe8a455d04470": "La referencia de app de este enlace no tiene título, así que T3 Code no lo abrió.",
+  "fc4dae9237455f93": "La referencia de app de este enlace tiene un título vacío, así que T3 Code no lo abrió.",
+  "2a2ae1c669991273": [
+    "La referencia de app de este enlace tiene un título de más de ",
+    ["max"],
+    " caracteres, así que T3 Code no lo abrió."
+  ],
+  "d29c531a3bdf46ca": "La referencia de app de este enlace tiene un enlace que no es texto, así que T3 Code no lo abrió.",
+  "e90be04d6ebd5a56": [
+    "La referencia de app de este enlace tiene un enlace de más de ",
+    ["max"],
+    " caracteres, así que T3 Code no lo abrió."
+  ],
+  "c7ccf1a39ca7b22d": "La referencia de app de este enlace tiene un enlace que T3 Code no puede abrir, así que T3 Code no lo abrió.",
+  "d9b282f322330afa": "La referencia de app de este enlace tiene un tipo de enlace que T3 Code no abre, así que T3 Code no lo abrió.",
+  "44f4e49f5dc605d5": "La referencia de app de este enlace tiene detalles que no son una lista, así que T3 Code no lo abrió.",
+  "36b27d1ceb762dba": [
+    "La referencia de app de este enlace tiene más de ",
+    ["max"],
+    " detalles, así que T3 Code no lo abrió."
+  ],
+  "c742af58450964f8": "La referencia de app de este enlace tiene un detalle que no es un par [nombre, valor] de texto, así que T3 Code no lo abrió.",
+  "5f45aad15a64be02": "La referencia de app de este enlace tiene un detalle sin nombre, así que T3 Code no lo abrió.",
+  "c2c0cfb22aa9ea21": [
+    "La referencia de app de este enlace tiene un nombre de detalle de más de ",
+    ["max"],
+    " caracteres, así que T3 Code no lo abrió."
+  ],
+  "9d2acc443ef78fba": [
+    "La referencia de app de este enlace tiene un valor de detalle de más de ",
+    ["max"],
+    " caracteres, así que T3 Code no lo abrió."
+  ],
   "f6dd82054d2c8b75": [
     "Cuando te detengas, ",
     ["environment"],
@@ -10462,6 +10498,13 @@
   "2b4bba10fa47d233": "Ruta",
   "f9c26ab7f31b864b": "Hilo",
   "9387a8d2fa579d7d": "Máquina",
+  "591a793dfda49d7b": "De",
+  "412adfdba6040cc7": "Otra app",
+  "fbe4817d2282af64": ["Abrir en ", ["app"]],
+  "67e4b2f6316d2041": "Abrir en la app",
+  "0d0699e8a971d5a5": ["No se pudo abrir ", ["app"]],
+  "1588f36edc69d6fe": "No se pudo abrir la app",
+  "2766c0580f9c6023": "Puede que no esté instalada en este dispositivo.",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "No hay descripción disponible para esta skill.",
   "d42a2b9261acefcf": "Ver instrucciones",

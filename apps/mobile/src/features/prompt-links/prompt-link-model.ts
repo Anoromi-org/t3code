@@ -1,7 +1,10 @@
-import { PROMPT_LINK_PARAMS, type PromptLinkRepository } from "@t3tools/shared/promptLinks";
+import type { AppReferenceContextRecord } from "@t3tools/contracts";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { PROMPT_LINK_PARAMS, type LinkedPrompt } from "@t3tools/shared/promptLinks";
 import { msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
+import { appReferenceComposerContext } from "../../lib/composerContext";
 
 const PROMPT_LINK_PARAM_KEYS = PROMPT_LINK_PARAMS;
 
@@ -55,6 +58,16 @@ export function promptLinkNotice(
   ]
     .filter((line) => line !== null)
     .join("\n\n");
+}
+
+/** The draft a link fills: its app reference as a chip in front of the prompt. */
+export function linkedPromptDraft(
+  prompt: LinkedPrompt,
+  app: string | null,
+): { readonly text: string; readonly record: AppReferenceContextRecord | null } {
+  if (!prompt.reference) return { text: prompt.text, record: null };
+  const record = appReferenceComposerContext(prompt.reference, app);
+  return { text: `${formatComposerContextReference(record)} ${prompt.text}`, record };
 }
 
 export function linkedThreadDraftAction(
