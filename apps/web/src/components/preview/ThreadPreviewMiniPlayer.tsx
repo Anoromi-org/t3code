@@ -4,7 +4,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { previewPdfAssetUrl } from "@t3tools/shared/preview";
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
-import { PanelRightIcon, PictureInPicture2, XIcon } from "lucide-react";
+import { MoveRight, PanelRightIcon, PictureInPicture2, XIcon } from "lucide-react";
 import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useMessages, T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 import { useChatCanvas } from "../chat/ChatCanvasContext";
 import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
@@ -33,6 +33,9 @@ import {
 } from "~/browser/serverPictureInPicture";
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
+import { useDesktopAgentMiniPlayerStore } from "~/desktopAgentMiniPlayerStore";
+import { desktopAgentStateVisual, hyprnavClient, useDesktopAgents } from "~/desktopAgentsStore";
+import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
@@ -49,6 +52,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { useDeviceState } from "~/state/device";
 
 import { deviceStreamScreenAtom } from "../device/deviceStreamScreen";
+import { HyprnavVideoView } from "../desktop/HyprnavVideoView";
 import { DeviceStreamView } from "../device/DeviceStreamView";
 import { previewBridge } from "./previewBridge";
 import { PreviewUnreachable } from "./PreviewUnreachable";
@@ -62,6 +66,7 @@ import {
   PREVIEW_MINI_PLAYER_CORNER_RADIUS,
   PREVIEW_MINI_PLAYER_WEBVIEW_Z_INDEX,
   type PreviewMiniPlayerFrame,
+  resolveDesktopAgentMiniPlayerSourceSize,
   resolveDeviceMiniPlayerCornerRadius,
   resolveDeviceMiniPlayerSourceSize,
 } from "./previewMiniPlayerLayout";
@@ -69,6 +74,7 @@ import {
   miniPlayerDeviceViewId,
   streamedSourceKey,
   useBrowserMiniPlayerSource,
+  useDesktopAgentFrameSize,
   useHeldSourceSize,
   useStreamedSourceSize,
 } from "./threadPreviewMiniPlayerState";
@@ -97,21 +103,35 @@ const RESIZE_HANDLES: ReadonlyArray<{
 
 export function ThreadPreviewMiniPlayer({ threadRef, miniPlayer }: Props) {
   const { source } = miniPlayer;
-  return source.kind === "browser" ? (
-    <BrowserMiniPlayer
-      key={source.tabId}
-      threadRef={threadRef}
-      tabId={source.tabId}
-      miniPlayer={miniPlayer}
-    />
-  ) : (
-    <DeviceMiniPlayer
-      key={previewMiniPlayerSourceKey(source)}
-      threadRef={threadRef}
-      source={source}
-      miniPlayer={miniPlayer}
-    />
-  );
+  switch (source.kind) {
+    case "browser":
+      return (
+        <BrowserMiniPlayer
+          key={source.tabId}
+          threadRef={threadRef}
+          tabId={source.tabId}
+          miniPlayer={miniPlayer}
+        />
+      );
+    case "device":
+      return (
+        <DeviceMiniPlayer
+          key={previewMiniPlayerSourceKey(source)}
+          threadRef={threadRef}
+          source={source}
+          miniPlayer={miniPlayer}
+        />
+      );
+    case "desktop-agent":
+      return (
+        <DesktopAgentMiniPlayer
+          key={previewMiniPlayerSourceKey(source)}
+          threadRef={threadRef}
+          source={source}
+          miniPlayer={miniPlayer}
+        />
+      );
+  }
 }
 
 function BrowserMiniPlayer({
@@ -339,6 +359,120 @@ function DeviceMiniPlayer({
   );
 }
 
+/**
+ * Capture width tiers the daemon knows. Asking for an arbitrary width would
+ * give every player its own encoder; two players that agree on a tier share one.
+ */
+const DESKTOP_AGENT_CAPTURE_WIDTH_TIERS = [320, 640, 960] as const;
+/** Frames per second asked of the daemon; a still window sends none of them. */
+const DESKTOP_AGENT_FRAMES_FPS = 8;
+
+function desktopAgentCaptureWidthTier(wanted: number): number {
+  return DESKTOP_AGENT_CAPTURE_WIDTH_TIERS.find((tier) => tier >= wanted) ?? 960;
+}
+
+/**
+ * Fork: the window a hyprnav desktop agent acts on, streamed over the local server's loopback
+ * frames route (apps/server/src/hyprnavFrames.ts). DesktopAgentMiniPlayerHost opens and closes it.
+ */
+function DesktopAgentMiniPlayer({
+  threadRef,
+  source,
+  miniPlayer,
+}: Props & { readonly source: Extract<PreviewMiniPlayerSource, { kind: "desktop-agent" }> }) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
+  const { agents } = useDesktopAgents();
+  const agent = agents?.find((candidate) => candidate.agent_id === source.agentId) ?? null;
+  const frameKey = streamedSourceKey(threadRef, previewMiniPlayerSourceKey(source));
+  const frameSize = useDesktopAgentFrameSize((state) =>
+    state?.key === frameKey ? state.size : null,
+  );
+  const sourceSize = resolveDesktopAgentMiniPlayerSourceSize(frameSize);
+  const setFrameSize = (size: PreviewMiniPlayerSize) =>
+    useDesktopAgentFrameSize.setState({ key: frameKey, size }, true);
+
+  if (!agent) return null;
+  const visual = desktopAgentStateVisual(agent.state, resolveMessage);
+  const label = gt`Live view of ${{ agent: agent.label }}`;
+
+  // Closing by hand, or moving to the panel, suppresses this agent until its
+  // state changes; otherwise the host would float it again on the next update.
+  const dismiss = () => {
+    useDesktopAgentMiniPlayerStore.getState().dismiss(agent.agent_id, agent.state);
+    usePreviewMiniPlayerStore.getState().close(threadRef);
+  };
+  const openInPanel = () => {
+    dismiss();
+    useRightPanelStore.getState().setThreadPanelOpen(threadRef, "inline", true);
+  };
+
+  return (
+    <MiniPlayerShell
+      threadRef={threadRef}
+      miniPlayer={miniPlayer}
+      sourceSize={sourceSize}
+      label={label}
+      onOpenInPanel={openInPanel}
+      onClose={dismiss}
+      pillActions={
+        <SharedTooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={gt`Go to this agent's frame`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => void hyprnavClient?.goto(agent.environment_id, agent.slot_index)}
+            />
+          }
+          label={gt`Go there`}
+        >
+          <MoveRight />
+        </SharedTooltipTrigger>
+      }
+    >
+      {(frame) => (
+        <div
+          className="pointer-events-auto absolute inset-0 overflow-hidden rounded-[inherit]"
+          style={{ zIndex: PREVIEW_MINI_PLAYER_WEBVIEW_Z_INDEX }}
+        >
+          <HyprnavVideoView
+            // Keyed on the capture tier, not the pixel width, so resizing rarely reconnects.
+            // Twice the CSS width covers HiDPI and a little resizing.
+            url={desktopAgentFramesUrl(
+              source.address,
+              desktopAgentCaptureWidthTier(frame.width * 2),
+            )}
+            label={label}
+            showStats={import.meta.env.DEV}
+            onFrameSize={setFrameSize}
+          />
+          <div className="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-3rem)] items-center gap-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">
+            <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", visual.dotClass)} />
+            <span className="min-w-0 truncate font-medium">{agent.label}</span>
+            <span className="shrink-0 text-white/70">{visual.label}</span>
+          </div>
+        </div>
+      )}
+    </MiniPlayerShell>
+  );
+}
+
+function desktopAgentFramesUrl(address: string, captureWidth: number): string | null {
+  try {
+    return resolvePrimaryEnvironmentHttpUrl("/api/hyprnav/frames", {
+      address,
+      max_width: String(captureWidth),
+      max_fps: String(DESKTOP_AGENT_FRAMES_FPS),
+      // The agent looks at its dialog when it has one, so the view follows.
+      follow: "transient",
+    });
+  } catch {
+    return null;
+  }
+}
+
 /** Match native clipping and DOM radii to align their separately composited edges. */
 function MiniPlayerShell({
   threadRef,
@@ -346,6 +480,7 @@ function MiniPlayerShell({
   sourceSize,
   label,
   onOpenInPanel,
+  onClose,
   pillActions,
   recording = false,
   cornerRadius = frameCornerRadius,
@@ -357,6 +492,8 @@ function MiniPlayerShell({
   readonly label: string;
   /** Absent for another thread's browser, which the host's panel cannot hold. */
   readonly onOpenInPanel: (() => void) | undefined;
+  /** Replaces the plain close, e.g. to remember that the user dismissed it. */
+  readonly onClose?: () => void;
   readonly pillActions?: ReactNode;
   readonly recording?: boolean;
   readonly cornerRadius?: (frame: PreviewMiniPlayerSize) => number;
@@ -390,10 +527,11 @@ function MiniPlayerShell({
   const radius = frame ? cornerRadius(frame) : PREVIEW_MINI_PLAYER_CORNER_RADIUS;
   const pillInset = Math.max(8, Math.round(radius * 0.55));
 
-  const close = () => {
-    usePreviewMiniPlayerStore.getState().close(threadRef);
-  };
-
+  const close =
+    onClose ??
+    (() => {
+      usePreviewMiniPlayerStore.getState().close(threadRef);
+    });
   /** Every way a gesture stops comes through here; returns the gesture it ended. */
   const finishGesture = () => {
     const gesture = gestureRef.current;

@@ -55,6 +55,7 @@ import {
   ProjectFaviconPickerDialog,
 } from "./ProjectFaviconPickerDialog";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
+import { ProjectHyprnavSettingsSection } from "./ProjectHyprnavSettingsPanel";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
@@ -715,6 +716,10 @@ function ProjectDetail({
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
+        <ProjectHyprnavSettingsSection
+          projectKey={group.projectKey}
+          members={group.memberProjects}
+        />
         {checkoutChoices}
         <SettingsSection title={gt`Danger`}>
           <SettingsRow

@@ -23,6 +23,7 @@ import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import type { ChatCanvasPreview } from "../chat/chatCanvasLayout";
 import { deviceScreenKey, deviceStreamScreenAtom } from "../device/deviceStreamScreen";
 import {
+  resolveDesktopAgentMiniPlayerSourceSize,
   resolveDeviceMiniPlayerSourceSize,
   resolvePreviewMiniPlayerSourceSize,
 } from "./previewMiniPlayerLayout";
@@ -41,6 +42,12 @@ export const useStreamedSourceSize = create<{
 export const useHeldSourceSize = create<{
   readonly key: string;
   readonly source: PreviewMiniPlayerSize;
+} | null>(() => null);
+
+// Fork: the frame size a desktop agent's stream decoded, for the same reason. Same single slot.
+export const useDesktopAgentFrameSize = create<{
+  readonly key: string;
+  readonly size: PreviewMiniPlayerSize;
 } | null>(() => null);
 
 const NO_DEVICE_SCREEN_ATOM = Atom.make<DeviceScreenSize | null>(null).pipe(
@@ -114,6 +121,11 @@ export function useThreadPreviewCanvasSource(
       ? deviceStreamScreenAtom(miniPlayerDeviceViewId(threadRef, source))
       : NO_DEVICE_SCREEN_ATOM,
   );
+  const agentFrame = useDesktopAgentFrameSize((state) =>
+    threadRef && sourceKey !== null && state?.key === streamedSourceKey(threadRef, sourceKey)
+      ? state.size
+      : null,
+  );
   const heldSource = useHeldSourceSize((state) =>
     threadRef && sourceKey !== null && state?.key === streamedSourceKey(threadRef, sourceKey)
       ? state.source
@@ -129,6 +141,8 @@ export function useThreadPreviewCanvasSource(
       heldSource ??
       (source.kind === "browser"
         ? browser.sourceSize
-        : resolveDeviceMiniPlayerSourceSize(source.platform, screen)),
+        : source.kind === "desktop-agent"
+          ? resolveDesktopAgentMiniPlayerSourceSize(agentFrame)
+          : resolveDeviceMiniPlayerSourceSize(source.platform, screen)),
   };
 }

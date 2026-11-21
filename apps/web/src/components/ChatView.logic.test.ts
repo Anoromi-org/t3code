@@ -18,6 +18,7 @@ import {
   hasThreadStartCheckpoint,
   snapshotComposerSend,
   resolveProactiveSubagentsOfferRevision,
+  shouldRenderPreviewMiniPlayer,
 } from "./ChatView.logic";
 import {
   deriveProactiveSubagentsKey,
@@ -1234,5 +1235,21 @@ describe("reconcileProjectedSubagent", () => {
     expect(reconciled?.startedAt).toBe("2026-03-29T00:00:12.000Z");
     expect(reconciled?.completedAt).toBe("2026-03-29T00:00:20.000Z");
     expect(reconciled?.result).toBeNull();
+  });
+});
+
+describe("shouldRenderPreviewMiniPlayer", () => {
+  it("keeps a desktop agent's window floating whatever the panel shows", () => {
+    // Fork: no panel renders a desktop agent's window, so it never counts as a duplicate.
+    const agentWindow = { kind: "desktop-agent", agentId: "agent-1", address: "0xabc" } as const;
+    expect(shouldRenderPreviewMiniPlayer(agentWindow, null)).toBe(true);
+    expect(shouldRenderPreviewMiniPlayer(agentWindow, { id: "diff", kind: "diff" })).toBe(true);
+    expect(
+      shouldRenderPreviewMiniPlayer(agentWindow, {
+        id: "browser:one",
+        kind: "preview",
+        resourceId: "0xabc",
+      }),
+    ).toBe(true);
   });
 });
