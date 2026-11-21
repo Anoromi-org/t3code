@@ -283,6 +283,7 @@ function RecentThreadList(props: {
 
   return (
     <div
+      data-command-surface="thread-switcher"
       className="fixed inset-0 z-[130] [-webkit-app-region:no-drag]"
       onPointerDown={(event) => {
         event.preventDefault();
