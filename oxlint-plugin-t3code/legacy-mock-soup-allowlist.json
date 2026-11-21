@@ -209,6 +209,7 @@
   "apps/web/src/components/HistorySwipeNavigation.browser.test.tsx",
   "apps/web/src/components/HyprnavRuntimeOrchestrator.browser.test.tsx",
   "apps/web/src/components/NavigationCommandMenu.browser.test.tsx",
+  "apps/web/src/components/ProjectActionsPanel.browser.test.tsx",
   "apps/web/src/components/ProjectFavicon.browser.test.tsx",
   "apps/web/src/components/ProviderUpdatesAction.browser.test.tsx",
   "apps/web/src/components/ReopenClosedViewShortcut.browser.test.tsx",
