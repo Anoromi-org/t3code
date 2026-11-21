@@ -8250,5 +8250,18 @@
   "ed18c26901c46741": "Deixa este projeto e suas threads fora das listas de todos os projetos. Filtrar por ele, links e a pesquisa ainda o abrem.",
   "729292016411fa38": "ID do cliente",
   "77c263d938791dad": "Segredo do cliente",
-  "e1b3ad45123cdb45": "Cloudflare Access"
+  "e1b3ad45123cdb45": "Cloudflare Access",
+  "4c24fcc2cec4a2d5": "Fontes de links confiáveis",
+  "08b14ea0510c0a29": ["Não perguntar de novo para ", ["app"]],
+  "7cae0ca264e65968": ["Remover ", ["app"], "?"],
+  "02efdfbcf9979b8a": ["Os links de prompt de ", ["app"], " voltarão a mostrar um aviso antes de preencher o editor de mensagens."],
+  "4efa411ad43ba8f3": "Remover",
+  "fe4f32134976ec3c": "Não foi possível remover",
+  "62d108a1c0910cf0": "Apps",
+  "d019b621adfd392f": ["Remover ", ["app"]],
+  "9e4e9657742ec0b0": "Nenhum app confiável ainda.",
+  "203a6050e5f00c43": "Links de prompt desses apps preenchem o editor de mensagens sem o aviso do link. Links com caracteres ocultos ainda mostram o alerta.",
+  "20fc0a5ccccf37e4": "links de prompt",
+  "2b9def185ec786ba": "deep links",
+  "aa178fb1e68dc973": "apps confiáveis"
 }

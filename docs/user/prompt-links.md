@@ -23,6 +23,8 @@ https://app.t3.codes/new?pr=owner/name/123&prompt=Fix%20the%20failing%20check
 | `provider` | Provider ID (e.g. `codex`, `claude`).                             |
 | `model`    | Model ID or name for that provider.                               |
 | `pr`       | Pull request: `owner/name/123` on GitHub, or a pull request URL.  |
+| `from`     | Name of the app that made the link. Used with `key`.              |
+| `key`      | Random secret the app keeps (base64url, 16+ characters).          |
 
 ## How links open
 
@@ -37,6 +39,13 @@ Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the
 `repo` and `pr` URLs work on any source control host T3 Code supports, such as GitLab or Bitbucket Cloud. Links to other hosts are refused, and a repository off GitHub is always shown with its host.
 
 T3 Code strips invisible characters (such as zero-width and hidden tag characters) and warns you if a prompt contained them.
+
+## Trust an app's links
+
+On mobile, a link with `from` and `key` shows **Don't ask again for <app>** next to OK. Choose it
+and later links from that app fill the composer and open the keyboard without the notice. A
+warning about hidden characters still shows. The phone keeps only a hash of the key. To stop
+trusting an app, open **Settings > Trusted link sources** and choose **Remove**.
 
 ## Share a thread
 

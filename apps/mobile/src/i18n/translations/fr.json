@@ -8306,5 +8306,18 @@
   "ed18c26901c46741": "Exclut ce projet et ses fils des listes de tous les projets. Le filtre, les liens et la recherche permettent toujours de l’ouvrir.",
   "729292016411fa38": "ID client",
   "77c263d938791dad": "Secret client",
-  "e1b3ad45123cdb45": "Cloudflare Access"
+  "e1b3ad45123cdb45": "Cloudflare Access",
+  "4c24fcc2cec4a2d5": "Sources de liens approuvées",
+  "08b14ea0510c0a29": ["Ne plus demander pour ", ["app"]],
+  "7cae0ca264e65968": ["Retirer ", ["app"], " ?"],
+  "02efdfbcf9979b8a": ["Les liens de prompt de ", ["app"], " afficheront de nouveau un avertissement avant de remplir la zone de saisie."],
+  "4efa411ad43ba8f3": "Retirer",
+  "fe4f32134976ec3c": "Impossible de retirer",
+  "62d108a1c0910cf0": "Apps",
+  "d019b621adfd392f": ["Retirer ", ["app"]],
+  "9e4e9657742ec0b0": "Aucune app approuvée pour l’instant.",
+  "203a6050e5f00c43": "Les liens de prompt de ces apps remplissent la zone de saisie sans l’avertissement du lien. Les liens contenant des caractères cachés affichent toujours leur avertissement.",
+  "20fc0a5ccccf37e4": "liens de prompt",
+  "2b9def185ec786ba": "liens profonds",
+  "aa178fb1e68dc973": "apps approuvées"
 }

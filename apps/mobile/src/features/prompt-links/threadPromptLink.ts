@@ -15,10 +15,15 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentThreadShells, environmentThreads } from "../../state/threads";
 import { applyLinkedPromptToThreadDraft } from "./prompt-link-actions";
 import { promptLinkSearchFromParams, stepPendingPromptLink } from "./prompt-link-model";
+import { parsePromptLinkSource, type PromptLinkSource } from "@t3tools/shared/promptLinks";
 
-const THREAD_LINK_KEYS = ["prompt"];
+const THREAD_LINK_KEYS = ["prompt", "from", "key"];
 
-type PendingThreadLink = { readonly ref: ScopedThreadRef; readonly prompt: LinkedPrompt };
+type PendingThreadLink = {
+  readonly ref: ScopedThreadRef;
+  readonly prompt: LinkedPrompt;
+  readonly source: PromptLinkSource | null;
+};
 
 function firstString(value: unknown): string | null {
   const first = Array.isArray(value) ? value[0] : value;
@@ -46,7 +51,7 @@ export function takeThreadPromptLink(
   if (!route || !params || search === null) return state;
   // A newer link replaces a waiting one even when it turns out to be invalid.
   dropPendingLink();
-  const { prompt: _prompt, ...rest } = params;
+  const { prompt: _prompt, from: _from, key: _key, ...rest } = params;
   const routes = state.routes.slice();
   routes[index] = { ...route, params: rest };
   const nextState = { ...state, routes };
@@ -65,6 +70,7 @@ export function takeThreadPromptLink(
     pendingLink = {
       ref: { environmentId: EnvironmentId.make(environmentId), threadId: ThreadId.make(threadId) },
       prompt: parsed.value,
+      source: parsePromptLinkSource(search),
     };
   }
   return nextState;
@@ -96,8 +102,12 @@ export function resolvePendingThreadPromptLink(state: NavigationState | undefine
   });
   if (step.pending === null) dropPendingLink();
   if (step.resolve !== null) {
-    const { prompt } = step.resolve;
-    void applyLinkedPromptToThreadDraft(scopedThreadKey(ref.environmentId, ref.threadId), prompt);
+    const { prompt, source } = step.resolve;
+    void applyLinkedPromptToThreadDraft(
+      scopedThreadKey(ref.environmentId, ref.threadId),
+      prompt,
+      source,
+    );
   } else if (step.pending !== null) {
     stopWaitingForShell ??= appAtomRegistry.subscribe(shellAtom, (shell) => {
       if (shell !== null) resolvePendingThreadPromptLink(rootNavigationRef.getRootState());

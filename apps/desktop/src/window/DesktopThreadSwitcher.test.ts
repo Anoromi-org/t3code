@@ -1,5 +1,5 @@
 import type * as Electron from "electron";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { isDesktopThreadSwitcherForwardInput } from "./DesktopThreadSwitcher.ts";
 
