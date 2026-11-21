@@ -151,7 +151,8 @@ const clientApps = {
     name: "expo",
     directory: "apps/mobile",
     packageName: "@t3tools/mobile",
-    bundleId: { ios: "com.t3tools.t3code.dev", android: "com.t3tools.t3code.dev" },
+    // The fork signs iOS with its own bundle ID; Android keeps upstream's package.
+    bundleId: { ios: "com.anoromi.t3code.dev", android: "com.t3tools.t3code.dev" },
     artifactNames: { ios: "T3CodeDev.app", android: "app-debug.apk" },
     variant: "development",
     install: "vp run mobile:install",
