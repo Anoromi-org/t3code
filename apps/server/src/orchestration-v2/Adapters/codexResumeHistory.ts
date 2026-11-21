@@ -6,13 +6,15 @@
 import type {
   MessageId,
   NodeId,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2TurnItem,
   ProviderThreadId,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -36,9 +38,9 @@ const CodexRawTurnsPage = Schema.Struct({ data: Schema.Array(Schema.Unknown) });
 const decodeCodexHistoryMode = Schema.decodeUnknownEffect(CodexHistoryMode);
 const decodeCodexLegacyThreadTurns = Schema.decodeUnknownEffect(CodexLegacyThreadTurns);
 const decodeCodexRawTurnsPage = Schema.decodeUnknownEffect(CodexRawTurnsPage);
-const decodeCodexHistoryTurn = Schema.decodeUnknownOption(CodexSchema.V2ThreadReadResponse__Turn);
+const decodeCodexHistoryTurn = Schema.decodeUnknownOption(CodexSchema.V2Turn);
 
-export type CodexHistoryTurn = CodexSchema.V2ThreadReadResponse__Turn;
+export type CodexHistoryTurn = CodexSchema.V2Turn;
 
 const invalidPayload = (method: string) => (error: Schema.SchemaError) =>
   CodexErrors.CodexAppServerRequestError.invalidPayload(method, "decode-payload", error);

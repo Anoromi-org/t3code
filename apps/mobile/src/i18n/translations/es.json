@@ -8276,5 +8276,12 @@
   "bb1270b2126e33f3": ["En ", ["count"], " entornos"],
   "7411bdeb7cecff5d": ["¿Cerrar la sesión de los demás clientes en ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["¿Cerrar la sesión de los demás clientes en ", ["count"], " entornos?"],
-  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."]
+  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."],
+  "9ed18af0d6c62741": "Mostrar proyectos ocultos",
+  "dc43f7071cf56d7e": "Incluirlos en la lista de todos los proyectos",
+  "bda3600a6f5efc9e": "Oculto",
+  "9d9f80cb853d4bc1": "Mostrar proyecto",
+  "e05174446600074d": "Ocultar proyecto",
+  "c80a3ca39d48025d": "Vuelve a mostrar este proyecto y sus hilos en las listas de todos los proyectos.",
+  "ed18c26901c46741": "Deja este proyecto y sus hilos fuera de las listas de todos los proyectos. Filtrar por él, los enlaces y la búsqueda siguen abriéndolo."
 }

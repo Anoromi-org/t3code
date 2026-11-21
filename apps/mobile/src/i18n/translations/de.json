@@ -8436,5 +8436,12 @@
   "bb1270b2126e33f3": ["Auf ", ["count"], " Umgebungen"],
   "7411bdeb7cecff5d": ["Alle anderen Clients auf ", ["environment"], " abmelden?"],
   "a3ba97233cdeb61c": ["Alle anderen Clients auf ", ["count"], " Umgebungen abmelden?"],
-  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."]
+  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."],
+  "9ed18af0d6c62741": "Ausgeblendete Projekte anzeigen",
+  "dc43f7071cf56d7e": "In die Liste aller Projekte aufnehmen",
+  "bda3600a6f5efc9e": "Ausgeblendet",
+  "9d9f80cb853d4bc1": "Projekt einblenden",
+  "e05174446600074d": "Projekt ausblenden",
+  "c80a3ca39d48025d": "Zeigt dieses Projekt und seine Threads wieder in Listen aller Projekte.",
+  "ed18c26901c46741": "Hält dieses Projekt und seine Threads aus Listen aller Projekte heraus. Über den Projektfilter, Links und die Suche ist es weiterhin erreichbar."
 }

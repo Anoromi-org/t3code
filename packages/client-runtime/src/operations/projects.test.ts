@@ -330,6 +330,7 @@ describe("add project shared logic", () => {
         updatedAt: "2026-01-01T00:00:00.000Z",
         repositoryIdentity: null,
         defaultModelSelection: null,
+        hidden: false,
         scripts: [],
       },
       {
@@ -341,6 +342,7 @@ describe("add project shared logic", () => {
         updatedAt: "2026-01-01T00:00:00.000Z",
         repositoryIdentity: null,
         defaultModelSelection: null,
+        hidden: false,
         scripts: [],
       },
     ];

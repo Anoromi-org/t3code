@@ -8905,5 +8905,12 @@
   "bb1270b2126e33f3": ["W środowiskach: ", ["count"]],
   "7411bdeb7cecff5d": ["Wylogować wszystkich pozostałych klientów na ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
-  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."]
+  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
+  "9ed18af0d6c62741": "Pokaż ukryte projekty",
+  "dc43f7071cf56d7e": "Uwzględnij je na liście wszystkich projektów",
+  "bda3600a6f5efc9e": "Ukryty",
+  "9d9f80cb853d4bc1": "Pokaż ponownie projekt",
+  "e05174446600074d": "Ukryj projekt",
+  "c80a3ca39d48025d": "Ponownie pokazuj ten projekt i jego wątki na listach wszystkich projektów.",
+  "ed18c26901c46741": "Pomijaj ten projekt i jego wątki na listach wszystkich projektów. Filtrowanie do niego, linki i wyszukiwanie nadal go otwierają."
 }

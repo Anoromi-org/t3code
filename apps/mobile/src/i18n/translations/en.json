@@ -7784,5 +7784,12 @@
   "bb1270b2126e33f3": ["On ", ["count"], " environments"],
   "7411bdeb7cecff5d": ["Sign out all other clients on ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Sign out all other clients on ", ["count"], " environments?"],
-  "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."]
+  "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."],
+  "9ed18af0d6c62741": "Show hidden projects",
+  "dc43f7071cf56d7e": "Include them in the all-projects list",
+  "bda3600a6f5efc9e": "Hidden",
+  "9d9f80cb853d4bc1": "Unhide project",
+  "e05174446600074d": "Hide project",
+  "c80a3ca39d48025d": "Show this project and its threads in all-project lists again.",
+  "ed18c26901c46741": "Leave this project and its threads out of all-project lists. Filtering to it, links, and search still open it."
 }

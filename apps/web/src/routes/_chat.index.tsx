@@ -3,6 +3,7 @@ import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { preferVisibleProjects } from "@t3tools/client-runtime/state/hidden-projects";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -29,6 +30,7 @@ import {
   usePrimaryEnvironment,
 } from "../state/environments";
 import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../state/shell";
+import { useUiStateStore } from "../uiStateStore";
 
 const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 
@@ -70,8 +72,9 @@ function IndexDraftLanding() {
     expectsPrimaryEnvironment();
   const timedOut = useDeadlinePassed(waitingForPrimary ? deadline : null);
 
+  const showHiddenProjects = useUiStateStore((store) => store.showHiddenProjects);
   const homeProject = pickHomeProject({
-    projects,
+    projects: preferVisibleProjects(projects, showHiddenProjects),
     threads,
     connectedEnvironmentIds: connected,
     primary,

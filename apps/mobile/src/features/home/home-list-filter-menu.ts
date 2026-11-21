@@ -1,3 +1,4 @@
+import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
@@ -6,10 +7,14 @@ import * as Order from "effect/Order";
 
 import { mSource, msg } from "gt-react-native";
 
-import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
+import type { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { MessageResolver } from "../../i18n/messages";
 import type { WorkspaceEnvironment } from "../../state/workspaceModel";
+import { hiddenProjectLabel } from "./hidden-projects";
+
+// The component module pulls in native views; this builder stays importable from unit tests.
+const MACHINE_ICONS: typeof ENVIRONMENT_MACHINE_SYMBOLS = MACHINE_SYMBOLS;
 
 export interface HomeListFilterMenuEnvironment {
   readonly environmentId: EnvironmentId;
@@ -28,9 +33,7 @@ export function homeListFilterEnvironments(
         .map((environment) => ({
           environmentId: environment.environmentId,
           label: environment.environmentLabel,
-          icon: ENVIRONMENT_MACHINE_SYMBOLS[
-            machineByEnvironmentId.get(environment.environmentId) ?? "server"
-          ],
+          icon: MACHINE_ICONS[machineByEnvironmentId.get(environment.environmentId) ?? "server"],
           connectionState: environment.connectionState,
           isPinned: environment.isPinned,
         })),
@@ -40,9 +43,12 @@ export function homeListFilterEnvironments(
   );
 }
 
+export const SHOW_HIDDEN_PROJECTS_ACTION_ID = "show-hidden-projects";
+
 export interface HomeListFilterMenuProject {
   readonly key: string;
   readonly label: string;
+  readonly hidden?: boolean;
 }
 
 export function buildHomeListFilterMenuItems(
@@ -54,6 +60,8 @@ export function buildHomeListFilterMenuItems(
     readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
     readonly onProjectChange: (projectKey: string | null) => void;
     readonly onSelectThreads?: () => void;
+    readonly showHiddenProjects: boolean;
+    readonly onShowHiddenProjectsChange: (show: boolean) => void;
   },
   resolve: MessageResolver = mSource,
 ): AppBarMenuItem[] {
@@ -103,9 +111,22 @@ export function buildHomeListFilterMenuItems(
         ...props.projects.map((project) => ({
           id: `project:${project.key}`,
           title: project.label,
+          ...(project.hidden ? { subtitle: hiddenProjectLabel(resolve) } : {}),
           selected: props.selectedProjectKey === project.key,
           onPress: () => props.onProjectChange(project.key),
         })),
+        ...(props.projects.some((project) => project.hidden)
+          ? [
+              {
+                // Outside the `project:` id namespace, which native menus key actions by.
+                id: SHOW_HIDDEN_PROJECTS_ACTION_ID,
+                title: resolve(msg("Show hidden projects")),
+                subtitle: resolve(msg("Include them in the all-projects list")),
+                selected: props.showHiddenProjects,
+                onPress: () => props.onShowHiddenProjectsChange(!props.showHiddenProjects),
+              },
+            ]
+          : []),
       ],
     });
   }

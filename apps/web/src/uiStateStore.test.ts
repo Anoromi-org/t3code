@@ -18,6 +18,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     projectOrder: [],
     sidebarProjectScopeKeys: [],
     sidebarExcludedEnvironmentIds: [],
+    showHiddenProjects: false,
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
@@ -66,6 +67,11 @@ describe("uiStateStore pure functions", () => {
 });
 
 describe("parsePersistedState", () => {
+  it("keeps hidden projects hidden unless the user chose to show them", () => {
+    expect(parsePersistedState({}).showHiddenProjects).toBe(false);
+    expect(parsePersistedState({ showHiddenProjects: true }).showHiddenProjects).toBe(true);
+  });
+
   it("hydrates raw UI-owned state without server entities", () => {
     const parsed = parsePersistedState({
       sidebarExcludedEnvironmentIds: ["studio", "", " ", "offline-host", "studio"],
@@ -92,6 +98,7 @@ describe("parsePersistedState", () => {
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
       sidebarExcludedEnvironmentIds: ["studio", "offline-host"],
+      showHiddenProjects: false,
       pullRequestMergeMethod: "merge",
     });
   });
@@ -218,6 +225,7 @@ describe("uiStateStore persistence", () => {
       sidebarProjectScopeKeys: [],
       sidebarProjectScopeKey: null,
       sidebarExcludedEnvironmentIds: ["studio"],
+      showHiddenProjects: false,
       pullRequestMergeMethod: "merge",
     });
     expect(parsePersistedState(persisted)).toEqual({

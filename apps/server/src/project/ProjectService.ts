@@ -247,6 +247,7 @@ export const make = Effect.gen(function* () {
     pinnedAt: row.pinnedAt,
     archivedAt: row.archivedAt,
     hyprnav: row.hyprnav,
+    hidden: row.hidden,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     deletedAt: row.deletedAt,
@@ -671,6 +672,7 @@ export const make = Effect.gen(function* () {
             : { defaultModelSelection: input.defaultModelSelection }),
           ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
           trackedFolders,
+          ...(input.hidden === undefined ? {} : { hidden: input.hidden }),
         },
         undefined,
         saveProjectSettings(input.projectId, {
@@ -772,6 +774,7 @@ export const make = Effect.gen(function* () {
         ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
         ...(input.archived === undefined ? {} : { archived: input.archived }),
         ...(input.hyprnav === undefined ? {} : { hyprnav: input.hyprnav }),
+        ...(input.hidden === undefined ? {} : { hidden: input.hidden }),
       } as const;
       // Checked against the row under the lock: an update that ran meanwhile may have moved the
       // project's folder or changed what it tracks.

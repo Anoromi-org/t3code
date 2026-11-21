@@ -8036,5 +8036,12 @@
   "bb1270b2126e33f3": ["På ", ["count"], " miljöer"],
   "7411bdeb7cecff5d": ["Logga ut alla andra klienter på ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
-  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."]
+  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
+  "9ed18af0d6c62741": "Visa dolda projekt",
+  "dc43f7071cf56d7e": "Ta med dem i listan över alla projekt",
+  "bda3600a6f5efc9e": "Dold",
+  "9d9f80cb853d4bc1": "Visa projekt",
+  "e05174446600074d": "Dölj projekt",
+  "c80a3ca39d48025d": "Visar projektet och dess trådar i listor över alla projekt igen.",
+  "ed18c26901c46741": "Håller projektet och dess trådar borta från listor över alla projekt. Filtret, länkar och sökning öppnar det fortfarande."
 }

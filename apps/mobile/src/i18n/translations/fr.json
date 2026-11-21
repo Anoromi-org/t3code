@@ -8296,5 +8296,12 @@
   "bb1270b2126e33f3": ["Sur ", ["count"], " environnements"],
   "7411bdeb7cecff5d": ["Déconnecter tous les autres clients sur ", ["environment"], " ?"],
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
-  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."]
+  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
+  "9ed18af0d6c62741": "Afficher les projets masqués",
+  "dc43f7071cf56d7e": "Les inclure dans la liste de tous les projets",
+  "bda3600a6f5efc9e": "Masqué",
+  "9d9f80cb853d4bc1": "Afficher le projet",
+  "e05174446600074d": "Masquer le projet",
+  "c80a3ca39d48025d": "Affiche de nouveau ce projet et ses fils dans les listes de tous les projets.",
+  "ed18c26901c46741": "Exclut ce projet et ses fils des listes de tous les projets. Le filtre, les liens et la recherche permettent toujours de l’ouvrir."
 }

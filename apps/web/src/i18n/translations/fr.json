@@ -13355,5 +13355,16 @@
   "9b5d926db72ca6fe": "Modifier l'effort de raisonnement",
   "842ea98a8e89ddbb": "Désactiver le mode rapide",
   "f9e0885b2af03640": "Activer le mode rapide",
-  "ecc09733f023a863": "Discussion : placer le focus sur le compositeur"
+  "ecc09733f023a863": "Discussion : placer le focus sur le compositeur",
+  "a4403df57981c9e3": ["Afficher le projet ", ["project"]],
+  "61f78ff60273d29c": ["Masquer le projet ", ["project"]],
+  "9ed18af0d6c62741": "Afficher les projets masqués",
+  "f38159d11fe3a1f3": "Afficher les projets masqués",
+  "40c5bfa05bd4afb4": ["Échec du masquage de ", ["project"]],
+  "f567e00e294e6e74": ["Échec de l’affichage de ", ["project"]],
+  "646a2119326d9911": "Échec du masquage du projet",
+  "ce2e333c60e18f64": "Échec de l’affichage du projet",
+  "7929f030d5ef0bef": "Masqué",
+  "18a2c7eda00776d9": "Exclut ce projet et ses fils des listes de tous les projets, sauf si « Afficher les projets masqués » est activé. Choisir le projet ou ouvrir l’un de ses fils l’affiche quand même.",
+  "e05174446600074d": "Masquer le projet"
 }

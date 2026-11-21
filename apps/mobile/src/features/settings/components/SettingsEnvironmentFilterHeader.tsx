@@ -3,7 +3,9 @@ import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 
 import type { AppBarMenu } from "../../../components/ui/AppBar.types";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../../components/EnvironmentMachineSymbol";
+import { hiddenProjectLabel, isHiddenProjectGroup } from "../../home/hidden-projects";
 import { useSettingsEnvironmentFilter } from "../settings-environment-filter";
+import { useMessages } from "gt-react-native";
 
 /**
  * The settings scope filter, as an `AppBar` menu. A page without project settings passes
@@ -13,6 +15,7 @@ export function useSettingsEnvironmentMenu({
   projects = true,
 }: { readonly projects?: boolean } = {}): AppBarMenu {
   const gt = useGT();
+  const m = useMessages();
   const {
     availableTargets,
     selectedTargets,
@@ -79,6 +82,9 @@ export function useSettingsEnvironmentMenu({
               ...selectableProjectGroups.map((group) => ({
                 id: `project:${group.key}`,
                 title: group.archived ? gt`${{ project: group.label }} · Archived` : group.label,
+                ...(isHiddenProjectGroup(group.members.map((member) => member.project))
+                  ? { subtitle: hiddenProjectLabel(m) }
+                  : {}),
                 selected: selectedProjectKey === group.key,
                 onPress: () => selectProject(group.key),
               })),

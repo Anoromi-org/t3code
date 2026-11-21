@@ -17,7 +17,9 @@ import {
 
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
+import { useProjectHiddenToggle } from "~/hooks/useProjectHiddenToggle";
 import { shortcutLabelForCommand } from "~/keybindings";
+import { cn } from "~/lib/utils";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { textDirection } from "~/textDirection";
 import { SidebarEnvironmentFilter } from "./SidebarEnvironmentFilter";
@@ -25,9 +27,14 @@ import { ProjectRowActions } from "../ProjectComboboxRow";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
-import { ADD_PROJECT_SCOPE_ITEM_VALUE, reduceSidebarProjectScopeMenuState } from "../Sidebar.logic";
+import {
+  ADD_PROJECT_SCOPE_ITEM_VALUE,
+  isSidebarProjectGroupHidden,
+  reduceSidebarProjectScopeMenuState,
+} from "../Sidebar.logic";
 import { useVirtualizedCombobox, VirtualizedComboboxList } from "../VirtualizedComboboxList";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
 import {
   Combobox,
   ComboboxEmpty,
@@ -38,6 +45,8 @@ import {
 } from "../ui/combobox";
 import { TooltipScrollDismissArea } from "../ui/tooltip";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
+import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { useUiStateStore } from "~/uiStateStore";
 
 const ALL_PROJECTS_SCOPE_VALUE = "all";
 
@@ -135,6 +144,9 @@ export function SidebarProjectScopeMenu({
   const hasPopupContent = menuState.open || popupMounted;
   const baseFilter = ComboboxPrimitive.useFilter();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
+  const showHiddenProjects = useUiStateStore((store) => store.showHiddenProjects);
+  const setShowHiddenProjects = useUiStateStore((store) => store.setShowHiddenProjects);
+  const setProjectGroupHidden = useProjectHiddenToggle();
   const combobox = useVirtualizedCombobox();
   // Safari may click after Ctrl+click opens settings; suppress that selection until the picker reopens.
   const suppressNextScopeChangeRef = useRef(false);
@@ -167,9 +179,22 @@ export function SidebarProjectScopeMenu({
     hasPopupContent && projectScopeKeys.length > 0 ? orderedKeys.indexOf(projectScopeKeys[0]!) : -1;
 
   const normalizedQuery = hasPopupContent ? menuState.query.trim().normalize("NFC") : "";
-  const filteredKeys: readonly string[] =
-    !hasPopupContent || normalizedQuery.length === 0
-      ? orderedKeys
+  const filteredKeys: readonly string[] = !hasPopupContent
+    ? orderedKeys
+    : normalizedQuery.length === 0
+      ? showHiddenProjects
+        ? orderedKeys
+        : orderedKeys.filter((key) => {
+            if (key === ALL_PROJECTS_SCOPE_VALUE || key === ADD_PROJECT_SCOPE_ITEM_VALUE) {
+              return true;
+            }
+            const project = projectGroupByScopeKey.get(key);
+            return (
+              project === undefined ||
+              !isSidebarProjectGroupHidden(project) ||
+              projectScopeKeySet.has(key)
+            );
+          })
       : orderedKeys.filter((key) => {
           if (key === ALL_PROJECTS_SCOPE_VALUE || key === ADD_PROJECT_SCOPE_ITEM_VALUE) {
             return false;
@@ -219,6 +244,7 @@ export function SidebarProjectScopeMenu({
   const listExtraData = {
     projectScopeKeys,
     showProjectEnvironments,
+    showHiddenProjects,
     primaryEnvironmentId,
     environmentMachineById,
     pinShortcutLabel,
@@ -402,6 +428,7 @@ export function SidebarProjectScopeMenu({
               );
             }
             const project = projectGroupByScopeKey.get(key) ?? null;
+            const isHidden = project !== null && isSidebarProjectGroupHidden(project);
             const isSelected = project
               ? projectScopeKeySet.has(key)
               : projectScopeKeys.length === 0;
@@ -425,7 +452,7 @@ export function SidebarProjectScopeMenu({
                     <ProjectFavicon
                       project={project}
                       fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
-                      className="size-4 shrink-0"
+                      className={cn("size-4 shrink-0", isHidden && "opacity-50")}
                       defer
                     />
                   ) : (
@@ -433,7 +460,7 @@ export function SidebarProjectScopeMenu({
                   )}
                 </ProjectScopeRowIcon>
                 <span
-                  className="min-w-0 truncate text-sm"
+                  className={cn("min-w-0 truncate text-sm", isHidden && "text-muted-foreground")}
                   dir={project ? textDirection(label) : undefined}
                 >
                   {label}
@@ -458,19 +485,44 @@ export function SidebarProjectScopeMenu({
                       ) : null
                     }
                     settings={
-                      <Button
-                        size="icon-xs"
-                        variant="ghost-muted"
-                        tabIndex={-1}
-                        aria-hidden="true"
-                        title={gt`Project settings for ${{ project: project.displayName }}`}
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                          handleProjectSettings(event, project);
-                        }}
-                      >
-                        <SettingsIcon className="size-3.5" />
-                      </Button>
+                      <>
+                        <Button
+                          size="icon-xs"
+                          variant="ghost-muted"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          title={
+                            isHidden
+                              ? gt`Unhide project ${{ project: project.displayName }}`
+                              : gt`Hide project ${{ project: project.displayName }}`
+                          }
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            void setProjectGroupHidden(project, !isHidden);
+                          }}
+                        >
+                          {isHidden ? (
+                            <EyeIcon className="size-3.5" />
+                          ) : (
+                            <EyeOffIcon className="size-3.5" />
+                          )}
+                        </Button>
+                        <Button
+                          size="icon-xs"
+                          variant="ghost-muted"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          title={gt`Project settings for ${{ project: project.displayName }}`}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            handleProjectSettings(event, project);
+                          }}
+                        >
+                          <SettingsIcon className="size-3.5" />
+                        </Button>
+                      </>
                     }
                   />
                 ) : (
@@ -491,6 +543,17 @@ export function SidebarProjectScopeMenu({
             primaryEnvironmentId={primaryEnvironmentId}
             onChange={onChangeEnvironmentFilter}
           />
+        ) : null}
+        {scopeGroups.some(isSidebarProjectGroupHidden) ? (
+          <label className="flex cursor-pointer items-center justify-between gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
+            <T>Show hidden projects</T>
+            <Switch
+              size="sm"
+              aria-label={gt`Show hidden projects`}
+              checked={showHiddenProjects}
+              onCheckedChange={setShowHiddenProjects}
+            />
+          </label>
         ) : null}
       </ComboboxPopup>
     </Combobox>

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Runs outside the Effect runtime.
 /**
  * Pins the hyprnav slot 3 "Lesson" binding the learning service ships (`slot/slot3-binding.json`,
  * `slot/open-lesson`, which reads `{threadId}` from `$1` or `$T3CODE_THREAD_ID`). If this fails
@@ -7,7 +7,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 
-import { ProjectHyprnavSettings } from "@t3tools/contracts";
+import { ProjectHyprnavSettings } from "@t3tools/contracts/hyprnav";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 

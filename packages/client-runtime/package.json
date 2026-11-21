@@ -306,7 +306,11 @@
     "./composer-editor/inline-context-references": "./src/composerEditor/inlineContextReferences.ts",
     "./composer-editor/selection": "./src/composerEditor/selection.ts",
     "./composer-editor/attachment-insertion": "./src/composerEditor/attachmentInsertion.ts",
-    "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts"
+    "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts",
+    "./state/hidden-projects": {
+      "types": "./src/state/hiddenProjects.ts",
+      "default": "./src/state/hiddenProjects.ts"
+    }
   },
   "dependencies": {
     "@pierre/diffs": "catalog:",
