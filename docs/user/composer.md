@@ -211,6 +211,10 @@ Select an image or video attachment or link to preview it.
 - **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote environment is downloaded first. On Linux with Wayland, return to T3 Code if you switched away during the download; the copy finishes then.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 
+On web and desktop, clicking a file link in chat opens it in your preferred editor.
+Images, video, PDFs, and folders open in T3 Code, and right-clicking a link offers
+**Open in file preview**.
+
 File links point to the file on the environment's machine, so moving or deleting the original breaks the preview—save a copy if you need to keep it.
 
 ## Files outside the workspace

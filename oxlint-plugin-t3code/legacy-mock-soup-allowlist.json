@@ -198,6 +198,7 @@
   "apps/web/src/components/AppSidebarLayout.browser.test.tsx",
   "apps/web/src/components/BranchToolbarEnvironmentSelector.browser.test.tsx",
   "apps/web/src/components/ChatMarkdown.browser.test.tsx",
+  "apps/web/src/components/ChatMarkdown.fileLinks.browser.test.tsx",
   "apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx",
   "apps/web/src/components/ChatView.browser.test.tsx",
   "apps/web/src/components/ChatView.previewAttach.browser.test.tsx",

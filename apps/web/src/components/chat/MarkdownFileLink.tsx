@@ -52,6 +52,8 @@ interface MarkdownFileLinkProps {
   threadRef?: ScopedThreadRef | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   onOpenInPanel: (panelPath: string, isDirectory: boolean) => void;
+  /** Fork: whether a plain click opens `onOpen`; false when no code editor is preferred. */
+  preferEditorOnClick?: boolean | undefined;
   /** Opens the file in the thread's diff, or null when no turn changed it. */
   resolveOpenInDiff?: (() => (() => void) | null) | undefined;
   resolveDragPath: () => Promise<string>;
@@ -83,6 +85,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   theme,
   threadRef,
   onOpen,
+  preferEditorOnClick = false,
   onOpenInPanel,
   resolveOpenInDiff,
   openInEditorMenuLabel,
@@ -286,6 +289,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
           ...(onCopyFile && !isDirectory
             ? ([{ id: "copy-file", label: gt`Copy file` }] as const)
             : []),
+          ...(threadRef && panelPath
+            ? ([{ id: "open-in-preview", label: gt`Open in file preview` }] as const)
+            : []),
           ...copyItems.map(({ id, label }) => ({ id, label })),
         ] as const,
         position,
@@ -318,6 +324,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       }
       if (clicked === "copy-file") {
         onCopyFile?.();
+        return;
+      }
+      if (clicked === "open-in-preview") {
+        handleOpenInFilePreview();
         return;
       }
       if (clicked === "copy-relative" || clicked === "copy-full") {
@@ -364,6 +374,15 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     canOpenInBrowser,
     canOpenInPanel,
   });
+  // Fork: media previews, PDFs, and folders (the files panel shows their tree) keep their in-app
+  // primary action; every other file opens in the preferred editor.
+  const useEditorPrimaryAction =
+    canOpenInEditor &&
+    preferEditorOnClick &&
+    onOpenMedia === undefined &&
+    !/\.pdf$/i.test(iconPath) &&
+    !isDirectory &&
+    !(canOpenInPanel && /[\\/]$/.test(iconPath));
   const chipKind = documentChipKindForFileName(iconPath) ?? "mention";
   const handlePrimaryClick = (event: ReactMouseEvent<HTMLElement>) => {
     event.preventDefault();
@@ -374,6 +393,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     }
     if (useBrowserPrimaryAction) {
       handleOpenInBrowser();
+      return;
+    }
+    if (useEditorPrimaryAction) {
+      handleOpenInEditor();
       return;
     }
     handleOpenInFilePreview();
@@ -489,6 +512,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.threadRef === next.threadRef &&
     previous.isAppBundle === next.isAppBundle &&
     previous.onOpen === next.onOpen &&
+    previous.preferEditorOnClick === next.preferEditorOnClick &&
     previous.onOpenInPanel === next.onOpenInPanel &&
     previous.resolveOpenInDiff === next.resolveOpenInDiff &&
     previous.openInEditorMenuLabel === next.openInEditorMenuLabel &&
