@@ -16,13 +16,16 @@ import { environmentThreadShells, environmentThreads } from "../../state/threads
 import { applyLinkedPromptToThreadDraft } from "./prompt-link-actions";
 import { promptLinkSearchFromParams, stepPendingPromptLink } from "./prompt-link-model";
 import { parsePromptLinkSource, type PromptLinkSource } from "@t3tools/shared/promptLinks";
+import { parsePromptLinkFrom } from "@t3tools/shared/promptLinks";
 
-const THREAD_LINK_KEYS = ["prompt", "from", "key"];
+const THREAD_LINK_KEYS = ["prompt", "from", "key", "ref"];
 
 type PendingThreadLink = {
   readonly ref: ScopedThreadRef;
   readonly prompt: LinkedPrompt;
   readonly source: PromptLinkSource | null;
+  /** The link's `from`, which names the app on its reference chip. */
+  readonly app: string | null;
 };
 
 function firstString(value: unknown): string | null {
@@ -51,7 +54,7 @@ export function takeThreadPromptLink(
   if (!route || !params || search === null) return state;
   // A newer link replaces a waiting one even when it turns out to be invalid.
   dropPendingLink();
-  const { prompt: _prompt, from: _from, key: _key, ...rest } = params;
+  const { prompt: _prompt, from: _from, key: _key, ref: _ref, ...rest } = params;
   const routes = state.routes.slice();
   routes[index] = { ...route, params: rest };
   const nextState = { ...state, routes };
@@ -71,6 +74,7 @@ export function takeThreadPromptLink(
       ref: { environmentId: EnvironmentId.make(environmentId), threadId: ThreadId.make(threadId) },
       prompt: parsed.value,
       source: parsePromptLinkSource(search),
+      app: parsePromptLinkFrom(search),
     };
   }
   return nextState;
@@ -102,11 +106,12 @@ export function resolvePendingThreadPromptLink(state: NavigationState | undefine
   });
   if (step.pending === null) dropPendingLink();
   if (step.resolve !== null) {
-    const { prompt, source } = step.resolve;
+    const { prompt, source, app } = step.resolve;
     void applyLinkedPromptToThreadDraft(
       scopedThreadKey(ref.environmentId, ref.threadId),
       prompt,
       source,
+      app,
     );
   } else if (step.pending !== null) {
     stopWaitingForShell ??= appAtomRegistry.subscribe(shellAtom, (shell) => {

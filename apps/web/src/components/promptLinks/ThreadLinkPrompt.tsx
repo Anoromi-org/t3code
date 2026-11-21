@@ -30,7 +30,7 @@ export function ThreadLinkPrompt({ threadRef }: { readonly threadRef: ScopedThre
     // A pending navigation shows the next location while the params still name this thread.
     if (!isThreadRoutePathname(location.pathname, threadRef)) return;
     const params = new URLSearchParams(search);
-    if (!params.has("prompt") && !params.has("key") && !params.has("from")) return;
+    if (!["prompt", "key", "from", "ref"].some((key) => params.has(key))) return;
     if (!handledLinkKeys.has(location.key)) {
       handledLinkKeys.add(location.key);
       const parsed = parseThreadLinkPrompt(search, m, { locale: getFormattingLocale() });

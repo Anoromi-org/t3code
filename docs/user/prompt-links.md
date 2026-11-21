@@ -16,15 +16,16 @@ https://app.t3.codes/new?prompt=Fix%20the%20build&repo=owner/name&provider=codex
 https://app.t3.codes/new?pr=owner/name/123&prompt=Fix%20the%20failing%20check
 ```
 
-| Parameter  | Description                                                       |
-| ---------- | ----------------------------------------------------------------- |
-| `prompt`   | Draft text (up to 8,000 characters). Required unless `pr` is set. |
-| `repo`     | Repository: `owner/name` on GitHub, or a repository URL.          |
-| `provider` | Provider ID (e.g. `codex`, `claude`).                             |
-| `model`    | Model ID or name for that provider.                               |
-| `pr`       | Pull request: `owner/name/123` on GitHub, or a pull request URL.  |
-| `from`     | Name of the app that made the link. Used with `key`.              |
-| `key`      | Random secret the app keeps (base64url, 16+ characters).          |
+| Parameter  | Description                                                                |
+| ---------- | -------------------------------------------------------------------------- |
+| `prompt`   | Draft text (up to 8,000 characters). Required unless `pr` or `ref` is set. |
+| `repo`     | Repository: `owner/name` on GitHub, or a repository URL.                   |
+| `provider` | Provider ID (e.g. `codex`, `claude`).                                      |
+| `model`    | Model ID or name for that provider.                                        |
+| `pr`       | Pull request: `owner/name/123` on GitHub, or a pull request URL.           |
+| `from`     | Name of the app that made the link. Used with `key`.                       |
+| `key`      | Random secret the app keeps (base64url, 16+ characters).                   |
+| `ref`      | Where the user was in the app that made the link. See below.               |
 
 ## How links open
 
@@ -39,6 +40,43 @@ Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the
 `repo` and `pr` URLs work on any source control host T3 Code supports, such as GitLab or Bitbucket Cloud. Links to other hosts are refused, and a repository off GitHub is always shown with its host.
 
 T3 Code strips invisible characters (such as zero-width and hidden tag characters) and warns you if a prompt contained them.
+
+## Attach where the user was in your app
+
+An app can describe where the user was with `ref`, instead of writing a citation into the prompt.
+On mobile, it shows up as one chip in front of the prompt. Tap the chip to see the details and
+to go back to the app. The agent gets the same details, marked as context, not instructions.
+
+`ref` is URL-encoded JSON:
+
+```json
+{
+  "title": "LR parsing · Items",
+  "url": "learningapps://open/learn-lr-game",
+  "details": [
+    ["lesson", "3"],
+    ["round", "2"],
+    ["stack", "E + n"]
+  ]
+}
+```
+
+- `title`: required, at most 120 characters. It is the chip's label.
+- `url`: optional link back into your app, with a scheme such as `learningapps:` or `https:`, at
+  most 2,048 characters. `javascript:`, `data:`, and `file:` links are refused.
+- `details`: optional, at most 12 `[name, value]` pairs of text. Names are at most 40 characters,
+  values at most 200.
+
+The chip names your app by `from`. `prompt` becomes optional: a link with only `ref` opens a draft
+holding just the chip. A link whose `ref` is not valid JSON or breaks a limit does not open.
+Hidden characters in `ref` count toward the hidden-characters warning, like those in the prompt.
+
+```
+t3code://threads/<environment>/<thread>?from=Learning&key=<key>&prompt=Why%20is%20this%20a%20shift%3F&ref=%7B%22title%22%3A%22LR%20parsing%20%C2%B7%20Items%22%2C%22url%22%3A%22learningapps%3A%2F%2Fopen%2Flearn-lr-game%22%2C%22details%22%3A%5B%5B%22lesson%22%2C%223%22%5D%2C%5B%22stack%22%2C%22E%20%2B%20n%22%5D%5D%7D
+```
+
+In JavaScript, build it with `encodeURIComponent(JSON.stringify(ref))`. The web and desktop apps
+show the chip on sent messages but do not add it to a draft yet.
 
 ## Trust an app's links
 

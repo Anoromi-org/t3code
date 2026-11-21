@@ -11,11 +11,12 @@ import {
   getComposerDraftSnapshot,
   rememberComposerDraftSelection,
   replaceComposerDraftAttachments,
+  setComposerDraftContext,
   setComposerDraftText,
   waitForComposerDraftsLoaded,
 } from "../../state/use-composer-drafts";
 import { requestLinkedComposerFocus } from "./linked-composer-focus";
-import { linkedThreadDraftAction, promptLinkNotice } from "./prompt-link-model";
+import { linkedPromptDraft, linkedThreadDraftAction, promptLinkNotice } from "./prompt-link-model";
 import { isTrustedLinkKey, trustLinkSource } from "./trusted-link-sources";
 
 interface PromptLinkNoticeRequest {
@@ -78,8 +79,21 @@ function linkedPromptNoticeRequest(
   return { notice, source, skippable: clean, offerTrust: clean };
 }
 
-function replaceDraftWithPrompt(draftKey: string, text: string): void {
+/** Replaces the draft's text with the link's draft, chip first. */
+export function fillLinkedDraft(
+  draftKey: string,
+  draft: ReturnType<typeof linkedPromptDraft>,
+): void {
   replaceComposerDraftAttachments(draftKey, []);
+  const { text, record } = draft;
+  if (record) {
+    const existing = getComposerDraftSnapshot(draftKey).context?.records ?? [];
+    // Setting the text next drops every record it no longer references.
+    setComposerDraftContext(draftKey, {
+      version: 1,
+      records: [...existing.filter((entry) => entry.contextId !== record.contextId), record],
+    });
+  }
   setComposerDraftText(draftKey, text);
   // A composer already showing this thread clamps its caret to the old (empty) text otherwise.
   rememberComposerDraftSelection(draftKey, text, { start: text.length, end: text.length });
@@ -89,6 +103,8 @@ export async function applyLinkedPromptToThreadDraft(
   draftKey: string,
   prompt: LinkedPrompt,
   source?: PromptLinkSource | null,
+  /** The link's `from`, which names the app on its reference chip. */
+  app: string | null = source?.label ?? null,
 ): Promise<void> {
   const m = await getMessages();
   try {
@@ -101,12 +117,17 @@ export async function applyLinkedPromptToThreadDraft(
     return;
   }
   const notice = promptLinkNotice({ hiddenCharacters: prompt.hiddenCharacters }, m);
-  const draft = getComposerDraftSnapshot(draftKey);
-  const action = linkedThreadDraftAction(draft.text, prompt.text, draft.attachments.length > 0);
+  const currentDraft = getComposerDraftSnapshot(draftKey);
+  const draft = linkedPromptDraft(prompt, app);
+  const action = linkedThreadDraftAction(
+    currentDraft.text,
+    draft.text,
+    currentDraft.attachments.length > 0,
+  );
   // Focus waits for the dialog: the keyboard would otherwise open under it.
   const focusComposer = () => requestLinkedComposerFocus(draftKey);
   if (action !== "ask") {
-    if (action === "fill") replaceDraftWithPrompt(draftKey, prompt.text);
+    if (action === "fill") fillLinkedDraft(draftKey, draft);
     await showPromptLinkNotice(linkedPromptNoticeRequest(prompt, notice, source), focusComposer);
     return;
   }
@@ -115,7 +136,7 @@ export async function applyLinkedPromptToThreadDraft(
     {
       text: m(msg({ context: "verb, replaces the draft" })`Replace`),
       onPress: () => {
-        replaceDraftWithPrompt(draftKey, prompt.text);
+        fillLinkedDraft(draftKey, draft);
         focusComposer();
       },
     },
