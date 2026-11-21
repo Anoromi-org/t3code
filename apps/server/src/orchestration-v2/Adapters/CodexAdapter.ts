@@ -167,6 +167,7 @@ import {
   withVendorCliInstallPath,
 } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
+import { AGENT_ENVIRONMENT_ENV } from "../../provider/threadAttribution.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   MCP_APP_EXTENSION_ID,
@@ -1949,6 +1950,20 @@ function codexThreadRuntimeParams(input: {
                   input.threadId,
                 ]),
             ),
+            ...(mcpSession === undefined
+              ? {}
+              : {
+                  [`shell_environment_policy.set.${AGENT_ENVIRONMENT_ENV}`]:
+                    mcpSession.environmentId,
+                  ...Object.fromEntries(
+                    (input.mcpServerNames?.stdio ?? [])
+                      .filter((name) => !Object.hasOwn(mcpServerConfig, `mcp_servers.${name}`))
+                      .map((name) => [
+                        `mcp_servers.${name}.env.${AGENT_ENVIRONMENT_ENV}`,
+                        mcpSession.environmentId,
+                      ]),
+                  ),
+                }),
           }),
       ...mcpServerConfig,
       // A partial entry for a server Codex has no definition of fails the thread, so only the

@@ -1603,6 +1603,15 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       const config = startParams?.config ?? {};
       assert.equal(config[T3_THREAD_ENV_KEY], `thread-${scenario}`);
       assert.equal(config["mcp_servers.envprobe.env.T3CODE_THREAD_ID"], `thread-${scenario}`);
+      // Fork: the MCP session's environment rides along with the thread id.
+      assert.equal(
+        config["shell_environment_policy.set.T3CODE_ENVIRONMENT_ID"],
+        "environment-codex-mcp",
+      );
+      assert.equal(
+        config["mcp_servers.envprobe.env.T3CODE_ENVIRONMENT_ID"],
+        "environment-codex-mcp",
+      );
       assert.deepEqual(config["mcp_servers.shared"], {
         command: "node",
         args: ["shared.js"],
