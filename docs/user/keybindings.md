@@ -10,6 +10,10 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 as you type. Choosing a project opens its draft or starts a new thread. `mod+k`
 still opens the command palette.
 
+On desktop, hold Control and press Tab to cycle recent threads. Add Shift to
+cycle backward, release Control to open the highlighted thread, or press Escape
+to cancel.
+
 ## Common composer shortcuts
 
 | Action                      | Default           | Notes                                                              |
