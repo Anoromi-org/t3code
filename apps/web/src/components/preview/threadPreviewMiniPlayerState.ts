@@ -12,6 +12,7 @@ import { rendersServerTabNatively } from "~/browser/previewRuntime";
 import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
 import { useBrowserLayoutZoomFactor } from "~/browser/useBrowserLayoutZoomFactor";
 import {
+  type PreviewMiniPlayerSize,
   type PreviewMiniPlayerSource,
   type PreviewMiniPlayerState,
   browserMiniPlayerSource,
@@ -27,6 +28,7 @@ import {
   resolveDeviceMiniPlayerSourceSize,
   resolvePreviewMiniPlayerSourceSize,
 } from "./previewMiniPlayerLayout";
+import { resolveDesktopAgentMiniPlayerSourceSize } from "./previewMiniPlayerLayout";
 
 // What the stream reports about its source. It lives outside the player so the
 // chat canvas lays out the frame from the same source size the player uses. One
@@ -46,6 +48,12 @@ export const useControlBarHeight = create<number>(() => 0);
 export const useHeldSourceSize = create<{
   readonly key: string;
   readonly source: PreviewMiniPlayerSourceSize;
+} | null>(() => null);
+
+// Fork: the frame size a desktop agent's stream decoded, for the same reason. Same single slot.
+export const useDesktopAgentFrameSize = create<{
+  readonly key: string;
+  readonly size: PreviewMiniPlayerSize;
 } | null>(() => null);
 
 const NO_DEVICE_SCREEN_ATOM = Atom.make<DeviceScreenSize | null>(null).pipe(
@@ -123,6 +131,11 @@ export function useThreadPreviewCanvasSource(
       ? deviceStreamScreenAtom(miniPlayerDeviceViewId(threadRef, source))
       : NO_DEVICE_SCREEN_ATOM,
   );
+  const agentFrame = useDesktopAgentFrameSize((state) =>
+    threadRef && sourceKey !== null && state?.key === streamedSourceKey(threadRef, sourceKey)
+      ? state.size
+      : null,
+  );
   const heldSource = useHeldSourceSize((state) =>
     threadRef && sourceKey !== null && state?.key === streamedSourceKey(threadRef, sourceKey)
       ? state.source
@@ -138,6 +151,8 @@ export function useThreadPreviewCanvasSource(
       heldSource ??
       (source.kind === "browser"
         ? browser.sourceSize
-        : resolveDeviceMiniPlayerSourceSize(source.platform, screen)),
+        : source.kind === "desktop-agent"
+          ? resolveDesktopAgentMiniPlayerSourceSize(agentFrame)
+          : resolveDeviceMiniPlayerSourceSize(source.platform, screen)),
   };
 }

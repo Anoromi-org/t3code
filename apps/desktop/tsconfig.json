@@ -4,5 +4,11 @@
     "types": ["node", "electron", "vite-plus/client"],
     "lib": ["ESNext", "DOM", "esnext.disposable"]
   },
-  "include": ["src", "scripts", "vite.config.ts", "../../scripts/lib"]
+  "include": [
+    "src",
+    "scripts",
+    "vite.config.ts",
+    "../../scripts/lib",
+    "../../scripts/ghostty-worktree.ts"
+  ]
 }
