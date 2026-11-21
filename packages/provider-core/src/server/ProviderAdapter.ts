@@ -862,6 +862,16 @@ export interface ProviderAdapterSessionRuntime {
     readonly importedNativeSession?: boolean;
     /** The run this load is for, when it continues a run a server restart cut off. */
     readonly restartContinuationRunId?: RunId;
+    /**
+     * Fork: native turns T3 Code recorded on this provider thread and the run the
+     * recovered history follows. Adapters that can read native history (Codex)
+     * add turns that happened outside T3 Code after the last recorded one.
+     */
+    readonly reconcileHistory?: {
+      readonly knownNativeTurnIds: ReadonlyArray<string>;
+      readonly runId: RunId | null;
+      readonly nodeId: NodeId | null;
+    };
   }) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterError>;
   /**
    * Stops what a restart load keeps running for `runId`, once that run ended for good before
