@@ -14356,5 +14356,8 @@
   "9d9f80cb853d4bc1": "Afficher le projet",
   "e05174446600074d": "Masquer le projet",
   "c80a3ca39d48025d": "Affiche de nouveau ce projet et ses fils dans les listes de tous les projets.",
-  "ed18c26901c46741": "Exclut ce projet et ses fils des listes de tous les projets. Le filtre, les liens et la recherche permettent toujours de l’ouvrir."
+  "ed18c26901c46741": "Exclut ce projet et ses fils des listes de tous les projets. Le filtre, les liens et la recherche permettent toujours de l’ouvrir.",
+  "729292016411fa38": "ID client",
+  "77c263d938791dad": "Secret client",
+  "e1b3ad45123cdb45": "Cloudflare Access"
 }

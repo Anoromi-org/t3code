@@ -14295,5 +14295,8 @@
   "9d9f80cb853d4bc1": "Reexibir projeto",
   "e05174446600074d": "Ocultar projeto",
   "c80a3ca39d48025d": "Mostra este projeto e suas threads novamente nas listas de todos os projetos.",
-  "ed18c26901c46741": "Deixa este projeto e suas threads fora das listas de todos os projetos. Filtrar por ele, links e a pesquisa ainda o abrem."
+  "ed18c26901c46741": "Deixa este projeto e suas threads fora das listas de todos os projetos. Filtrar por ele, links e a pesquisa ainda o abrem.",
+  "729292016411fa38": "ID do cliente",
+  "77c263d938791dad": "Segredo do cliente",
+  "e1b3ad45123cdb45": "Cloudflare Access"
 }
