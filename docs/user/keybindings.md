@@ -10,6 +10,11 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 as you type. Choosing a project opens its draft or starts a new thread. `mod+k`
 still opens the command palette.
 
+`mod+shift+s` focuses the composer and `mod+shift+c` stops the running turn.
+Settling a thread uses `mod+alt+shift+s`, and copying a thread reference uses
+`mod+alt+shift+c`. Type `/fast` in the composer to turn the selected model's fast
+mode on or off.
+
 ## Common composer shortcuts
 
 | Action                      | Default         | Notes                                                                                                                                    |
@@ -94,8 +99,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
-- On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs.
-- To switch by visit history, assign shortcuts to `thread.recent.next` and `thread.recent.previous` in **Settings → Keybindings**. With a Ctrl shortcut, hold Ctrl to see the list, press Tab to move, then release Ctrl to open the selected thread. Press Escape to cancel.
+- `thread.recent.next` (`ctrl+tab`) / `thread.recent.previous` (`ctrl+shift+tab`): Switches between recently used threads in this window. A quick press returns to the previous thread; hold Ctrl to see the list, press Tab to move, and release to open (Escape cancels). On by default in the desktop app only, because browsers reserve `Ctrl+Tab`; in a browser, bind another Ctrl shortcut. A binding without Ctrl switches straight to the previous thread.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 
 ## Reserved and platform shortcuts

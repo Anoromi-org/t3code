@@ -12743,5 +12743,8 @@
   "7955e37be6ecb030": "hyprland workspace navigation slots override checkout grouped same separate",
   "023868842b0dfacb": "Pick the branch for this thread",
   "f7393e7aaa5b2275": "Work locally or in a new worktree",
-  "9b5d926db72ca6fe": "Change reasoning effort"
+  "9b5d926db72ca6fe": "Change reasoning effort",
+  "842ea98a8e89ddbb": "Turn fast mode off",
+  "f9e0885b2af03640": "Turn fast mode on",
+  "ecc09733f023a863": "Chat: Focus composer"
 }
