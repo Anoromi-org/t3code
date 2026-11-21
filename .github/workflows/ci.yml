@@ -388,6 +388,13 @@ jobs:
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
         run: *shallow_checkout
 
+      # scripts/repo-config.test.ts checks a commit note for every fork commit above upstream/main.
+      - name: Fetch canonical upstream main
+        run: |
+          git fetch --no-tags --unshallow origin "$GITHUB_SHA"
+          git remote get-url upstream >/dev/null 2>&1 || git remote add upstream https://github.com/pingdotgg/t3code.git
+          git fetch --no-tags upstream main
+
       - uses: ./.github/actions/setup-apt-mirrors
         if: >-
           needs.changes.outputs.test_packages == '' ||
