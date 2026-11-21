@@ -54,7 +54,7 @@ import { useComposerMenuState } from "./useComposerMenuState";
 
 type OpenInOption = EditorIconOption & { label: string };
 
-const resolveOpenInOptions = (
+export const resolveOpenInOptions = (
   platform: string,
   availableEditors: ReadonlyArray<EditorId>,
   resolve: MessageResolver,
