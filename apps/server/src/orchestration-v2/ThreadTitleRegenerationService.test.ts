@@ -89,6 +89,7 @@ function makeHarness(
               faviconPath: null,
               projectIcon: null,
               hyprnav: null,
+              hidden: false,
               scripts: [],
               trackedFolders: [],
               pinnedAt: null,

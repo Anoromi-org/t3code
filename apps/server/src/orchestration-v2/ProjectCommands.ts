@@ -27,6 +27,7 @@ export interface ProjectCreateCommand {
   readonly defaultModelSelection?: ModelSelection | null;
   readonly scripts?: ReadonlyArray<ProjectScript>;
   readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
+  readonly hidden?: boolean;
 }
 
 export interface ProjectMetaUpdateCommand {
@@ -45,6 +46,7 @@ export interface ProjectMetaUpdateCommand {
   readonly pinned?: boolean;
   readonly archived?: boolean;
   readonly hyprnav?: ProjectHyprnavOverride;
+  readonly hidden?: boolean;
 }
 
 export interface ProjectDeleteCommand {
@@ -173,6 +175,7 @@ export function planProjectCommand(input: {
             ? {}
             : { trackedFolders: command.trackedFolders }),
           hyprnav: null,
+          hidden: command.hidden ?? false,
           createdAt: occurredAt,
           updatedAt: occurredAt,
         },
@@ -231,6 +234,7 @@ export function planProjectCommand(input: {
             ? {}
             : { archivedAt: command.archived ? (project.archivedAt ?? occurredAt) : null }),
           ...(command.hyprnav === undefined ? {} : { hyprnav: command.hyprnav }),
+          ...(command.hidden === undefined ? {} : { hidden: command.hidden }),
           updatedAt: occurredAt,
         },
       });
