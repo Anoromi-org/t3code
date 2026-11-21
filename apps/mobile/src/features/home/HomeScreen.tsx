@@ -129,6 +129,12 @@ import {
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
+import {
+  buildHomeProjectFilterOptions,
+  buildHomeProjectRowTitles,
+  homeListHiddenProjectKeys,
+} from "./hidden-projects";
+import { excludeHiddenProjectItems } from "@t3tools/client-runtime/state/hidden-projects";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
@@ -157,6 +163,7 @@ interface HomeScreenProps {
   readonly searchQuery: string;
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly selectedProjectKey: string | null;
+  readonly showHiddenProjects: boolean;
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly projectGroupingMode: SidebarProjectGroupingMode;
   readonly onSearchQueryChange: (query: string) => void;
@@ -191,6 +198,7 @@ interface HomeScreenProps {
   readonly onDeletePendingTask: (pendingTask: PendingNewTask) => void;
   readonly onNewThreadOnBranch: (thread: EnvironmentThreadShell) => void;
   readonly onNewThreadInProject: (project: EnvironmentProject) => void;
+  readonly onShowHiddenProjectsChange: (show: boolean) => void;
 }
 
 const ESTIMATED_THREAD_LIST_ROW_HEIGHT = 72;
@@ -424,19 +432,20 @@ export function HomeScreen(props: HomeScreenProps) {
     projectScopeKey,
   );
   const projectTitleByProjectKey = useMemo(
-    () =>
-      new Map(
-        projectScopes.flatMap((scope) =>
-          scope.projectRefs.map(
-            (projectRef) =>
-              [
-                scopedProjectKey(projectRef.environmentId, projectRef.projectId),
-                scope.title,
-              ] as const,
-          ),
-        ),
-      ),
-    [projectScopes],
+    () => buildHomeProjectRowTitles(projectScopes, m),
+    [projectScopes, m],
+  );
+  const hiddenProjectKeys = homeListHiddenProjectKeys({
+    projects: props.projects,
+    showHiddenProjects: props.showHiddenProjects,
+    projectScoped: scopedProjectGroup !== null,
+    searchQuery: props.searchQuery,
+  });
+  // The open thread stays listed, so opening it by route or link never makes it vanish.
+  const listThreads = excludeHiddenProjectItems(
+    props.threads,
+    hiddenProjectKeys,
+    (thread) => scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey,
   );
   const environmentLabelsById = useSavedEnvironmentLabels();
   const {
@@ -452,6 +461,7 @@ export function HomeScreen(props: HomeScreenProps) {
     projectRefs: scopedProjectGroup?.projectRefs ?? null,
     query: props.searchQuery,
   });
+  const listPendingTasks = excludeHiddenProjectItems(props.pendingTasks, hiddenProjectKeys);
   const handleSettleThread = props.onSettleThread;
   const handleSnoozeThread = props.onSnoozeThread;
   const handleUnsnoozeThread = props.onUnsnoozeThread;
@@ -530,8 +540,8 @@ export function HomeScreen(props: HomeScreenProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
-    threads: props.threads,
-    pendingTasks: props.pendingTasks,
+    threads: listThreads,
+    pendingTasks: listPendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: scopedProjectGroup === null ? null : scopedProjectGroup.projectRefs,
     searchQuery: props.searchQuery,
@@ -603,8 +613,8 @@ export function HomeScreen(props: HomeScreenProps) {
   });
   const homeListItems = insertThreadListShelfSpacer(threadListItems);
   const hasAnyThreads =
-    props.threads.some((thread) => thread.archivedAt === null) ||
-    props.pendingTasks.length > 0 ||
+    listThreads.some((thread) => thread.archivedAt === null) ||
+    listPendingTasks.length > 0 ||
     threadListLayout.settledCount > 0 ||
     (boringSidebarEnabled &&
       (props.projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
@@ -983,19 +993,20 @@ export function HomeScreen(props: HomeScreenProps) {
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
           environments={props.environments}
-          projects={pickableProjectGroups(
-            sortHomeProjectScopes({
-              scopes: projectScopes,
-              threads: props.threads,
-              pendingTasks: [],
-              projectSortOrder: "updated_at",
-            }),
-          ).map((scope) => ({
-            key: scope.key,
-            label: scope.title,
-          }))}
+          projects={buildHomeProjectFilterOptions(
+            pickableProjectGroups(
+              sortHomeProjectScopes({
+                scopes: projectScopes,
+                threads: props.threads,
+                pendingTasks: [],
+                projectSortOrder: "updated_at",
+              }),
+            ),
+          )}
           selectedEnvironmentId={props.selectedEnvironmentId}
           selectedProjectKey={props.selectedProjectKey}
+          showHiddenProjects={props.showHiddenProjects}
+          onShowHiddenProjectsChange={props.onShowHiddenProjectsChange}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
           selectionActive={selectionMode}

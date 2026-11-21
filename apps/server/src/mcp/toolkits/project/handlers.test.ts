@@ -1001,6 +1001,27 @@ it.effect("a client launches with the fallback for an exhausted default", () =>
   ),
 );
 
+it.effect("creating a project through MCP honors hidden for named and workspace projects", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      // Fork: hidden projects stay out of the app's default lists.
+      const fs = yield* FileSystem.FileSystem;
+      const lessonsDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-hidden-lessons-" });
+      const { call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+      });
+      const hiddenNamed = yield* call("t3_project_create", { title: "Learning", hidden: true });
+      expect(hiddenNamed.at(-1)?.result).toMatchObject({ title: "Learning", hidden: true });
+      const hiddenWorkspace = yield* call("t3_project_create", {
+        title: "Lessons",
+        workspaceRoot: lessonsDir,
+        hidden: true,
+      });
+      expect(hiddenWorkspace.at(-1)?.result).toMatchObject({ title: "Lessons", hidden: true });
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
 it.effect("an agent cannot delete the built-in scratch project, even with force", () =>
   Effect.scoped(
     Effect.gen(function* () {

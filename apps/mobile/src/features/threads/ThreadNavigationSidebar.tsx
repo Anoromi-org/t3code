@@ -71,6 +71,13 @@ import {
   homeListFilterEnvironments,
 } from "../home/home-list-filter-menu";
 import {
+  buildHomeProjectFilterOptions,
+  buildHomeProjectRowTitles,
+  homeListHiddenProjectKeys,
+} from "../home/hidden-projects";
+import { useShowHiddenProjects } from "../home/use-show-hidden-projects";
+import { excludeHiddenProjectItems } from "@t3tools/client-runtime/state/hidden-projects";
+import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
   resolveHomeProjectFilterScope,
@@ -204,7 +211,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     regenerateThreadTitle,
   } = threadListActions;
   const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
-  const pendingTasks = usePendingNewTasks();
+  const allPendingTasks = usePendingNewTasks();
+  const { showHiddenProjects, setShowHiddenProjects } = useShowHiddenProjects();
   const launchingThreads = useLaunchingThreads(threads);
   const activeNewTask = useActiveNewTask();
   const queuedThreadKeys = useQueuedThreadKeys();
@@ -246,37 +254,49 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       ),
     [projects, options.selectedEnvironmentId, options.projectGroupingMode, messages],
   );
-  const projectFilterOptions = pickableProjectGroups(
-    sortHomeProjectScopes({
-      scopes: projectScopes,
-      threads,
-      pendingTasks: [],
-      projectSortOrder: "updated_at",
-    }),
-  ).map((scope) => ({
-    key: scope.key,
-    label: scope.title,
-  }));
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
     [projectScopes],
   );
+  const projectFilterOptions = buildHomeProjectFilterOptions(
+    pickableProjectGroups(
+      sortHomeProjectScopes({
+        scopes: projectScopes,
+        threads,
+        pendingTasks: [],
+        projectSortOrder: "updated_at",
+      }),
+    ),
+  );
   const projectTitleByProjectKey = useMemo(
-    () =>
-      new Map(
-        projectScopes.flatMap((scope) =>
-          scope.projectRefs.map(
-            (projectRef) =>
-              [
-                scopedProjectKey(projectRef.environmentId, projectRef.projectId),
-                scope.title,
-              ] as const,
-          ),
-        ),
-      ),
-    [projectScopes],
+    () => buildHomeProjectRowTitles(projectScopes, messages),
+    [projectScopes, messages],
   );
   const selectedProjectScope = resolveHomeProjectFilterScope(projectScopes, projects, options);
+  const hiddenProjectKeys = useMemo(
+    () =>
+      homeListHiddenProjectKeys({
+        projects,
+        showHiddenProjects,
+        projectScoped: selectedProjectScope !== null,
+        searchQuery: props.searchQuery,
+      }),
+    [projects, props.searchQuery, selectedProjectScope, showHiddenProjects],
+  );
+  // The open thread stays listed, so opening it by route or link never makes it vanish.
+  const listThreads = useMemo(
+    () =>
+      excludeHiddenProjectItems(
+        launchingThreads,
+        hiddenProjectKeys,
+        (thread) => scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey,
+      ),
+    [launchingThreads, hiddenProjectKeys, selectedThreadKey],
+  );
+  const pendingTasks = useMemo(
+    () => excludeHiddenProjectItems(allPendingTasks, hiddenProjectKeys),
+    [allPendingTasks, hiddenProjectKeys],
+  );
   // This map reaches LegendList's extraData, which re-renders every row whenever it changes
   // identity; the hook keeps it stable.
   const {
@@ -374,7 +394,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
-    threads: launchingThreads,
+    threads: listThreads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
     projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
@@ -778,6 +798,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             ...(visibleThreads.length > 0 && !selectionMode
               ? { onSelectThreads: () => startSelection() }
               : {}),
+            showHiddenProjects,
+            onShowHiddenProjectsChange: setShowHiddenProjects,
           },
           messages,
         ),

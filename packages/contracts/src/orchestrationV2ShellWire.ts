@@ -141,6 +141,7 @@ export const PROJECT_SHELL_WIRE_POLICY = {
   scripts: "empty-array",
   trackedFolders: "keep",
   hyprnav: "keep",
+  hidden: "keep",
   pinnedAt: "keep",
   archivedAt: "keep",
   createdAt: "keep",

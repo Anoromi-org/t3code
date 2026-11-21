@@ -1,13 +1,15 @@
-import { useGT, plural, part } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
 
 import type { AppBarMenu } from "../../../components/ui/AppBar.types";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../../components/EnvironmentMachineSymbol";
+import { hiddenProjectLabel, isHiddenProjectGroup } from "../../home/hidden-projects";
 import { useSettingsEnvironmentFilter } from "../settings-environment-filter";
 
 /** The settings scope filter, as an `AppBar` menu. */
 export function useSettingsEnvironmentMenu(): AppBarMenu {
   const gt = useGT();
+  const m = useMessages();
   const {
     availableTargets,
     selectedTargets,
@@ -69,6 +71,9 @@ export function useSettingsEnvironmentMenu(): AppBarMenu {
           ...selectableProjectGroups.map((group) => ({
             id: `project:${group.key}`,
             title: group.archived ? gt`${{ project: group.label }} · Archived` : group.label,
+            ...(isHiddenProjectGroup(group.members.map((member) => member.project))
+              ? { subtitle: hiddenProjectLabel(m) }
+              : {}),
             selected: selectedProjectKey === group.key,
             onPress: () => selectProject(group.key),
           })),

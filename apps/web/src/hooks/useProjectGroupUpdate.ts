@@ -24,6 +24,7 @@ export type ProjectGroupUpdate = Partial<{
   projectIcon: ProjectIconOverride | null;
   pinned: boolean;
   archived: boolean;
+  hidden: boolean;
 }>;
 
 type ProjectGroupMember = Pick<
