@@ -18,7 +18,7 @@ import {
   THREAD_OPEN_DEDUPE_MS,
   type ThreadSearchSubject,
 } from "@t3tools/shared/paletteSearch";
-import { foldLatinDiacritics } from "@t3tools/shared/path";
+import { fileBasename, foldLatinDiacritics } from "@t3tools/shared/path";
 import { threadSearchPullRequests } from "@t3tools/shared/threadPullRequests";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -304,6 +304,7 @@ export type ThreadSearchShell = Pick<
       | "linkedPullRequest"
       | "branchPullRequest"
       | "issues"
+      | "worktreePath"
     >
   >;
 
@@ -381,6 +382,7 @@ function buildThreadSearchSubject(
     id: thread.id,
     title: thread.title,
     branch: thread.branch,
+    worktreeFolder: thread.worktreePath ? fileBasename(thread.worktreePath) : null,
     projectTitle: projectTitle ?? null,
     environmentLabel: environmentLabel ?? null,
     pullRequests: threadSearchPullRequests(thread),
