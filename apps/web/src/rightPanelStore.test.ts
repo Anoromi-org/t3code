@@ -632,6 +632,17 @@ describe("rightPanelStore", () => {
     });
   });
 
+  it("keeps the diff fallback open across repeated external launch failures", () => {
+    useRightPanelStore.getState().open(refA, "diff");
+    useRightPanelStore.getState().open(refA, "diff");
+
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "diff",
+      surfaces: [{ id: "diff", kind: "diff" }],
+    });
+  });
+
   it("walks a folder browser up and back down in one tab", () => {
     const store = useRightPanelStore.getState();
     const state = () =>

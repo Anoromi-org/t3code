@@ -218,7 +218,11 @@
     "./assistantInsights": "./src/assistantInsights.ts",
     "./hostRequest": "./src/hostRequest.ts",
     "./turnFoldReplies": "./src/turnFoldReplies.ts",
-    "./hyprnav": "./src/hyprnav.ts"
+    "./hyprnav": "./src/hyprnav.ts",
+    "./hyprland": {
+      "types": "./src/hyprland.ts",
+      "import": "./src/hyprland.ts"
+    }
   },
   "dependencies": {
     "@noble/curves": "catalog:",

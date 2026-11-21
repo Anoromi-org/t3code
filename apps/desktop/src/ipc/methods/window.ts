@@ -13,6 +13,7 @@ import {
   type DesktopEnvironmentBootstrap,
   type PickedThemeFile,
 } from "@t3tools/contracts/ipc";
+import { ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import { PROJECT_FAVICON_EXTENSIONS } from "@t3tools/shared/projectFavicon";
 import { resolveEditorCommand } from "@t3tools/shared/editor";
@@ -62,6 +63,7 @@ import {
   resolveWslPickFolderDefaultPath,
   wslUncPathToLinuxPath,
 } from "../../wsl/wslPathParsing.ts";
+import * as ExternalCorkdiff from "../../corkdiff/ExternalCorkdiff.ts";
 
 const ContextMenuPosition = Schema.Struct({
   x: Schema.Number,
@@ -779,4 +781,21 @@ export const restartAudioService = DesktopIpc.makeIpcMethod({
   payload: Schema.Void,
   result: Schema.Boolean,
   handler: ElectronAudio.restart,
+});
+
+export const openExternalCorkdiff = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_EXTERNAL_CORKDIFF_CHANNEL,
+  payload: Schema.Struct({
+    cwd: TrimmedNonEmptyString,
+    threadId: ThreadId,
+  }),
+  result: Schema.Struct({
+    // Negative ids are Hyprland special workspaces.
+    workspaceId: Schema.Int,
+    reused: Schema.Boolean,
+  }),
+  handler: Effect.fn("desktop.ipc.window.openExternalCorkdiff")(function* (input) {
+    const corkdiff = yield* ExternalCorkdiff.ExternalCorkdiff;
+    return yield* corkdiff.openOrFocus(input);
+  }),
 });

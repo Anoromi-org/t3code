@@ -47,6 +47,7 @@ import { openDeviceSetupDialog } from "./ChatOverlayHosts";
 import { previewEnvironment } from "../../state/preview";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
+import { routeDiffShortcut } from "../externalCorkdiffRouting";
 interface RightPanelActionsInput {
   readonly activeThreadRef: ScopedThreadRef | null;
   readonly activeProject: EnvironmentProject | null;
@@ -72,6 +73,7 @@ interface RightPanelActionsInput {
   readonly gitCwd: string | null;
   readonly activeProjectCwd: string | null;
   readonly onDiffPanelOpen: (() => void) | undefined;
+  readonly primaryEnvironmentId: string | null;
 }
 
 export function needsDeviceSetup(
@@ -112,6 +114,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     gitCwd,
     activeProjectCwd,
     onDiffPanelOpen,
+    primaryEnvironmentId,
   } = input;
 
   // The window that shows this chat, whose panel and focus these actions move.
@@ -132,6 +135,33 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     open(activeThreadRef, "diff");
   };
   const onToggleDiffStable = useStableCallback(onToggleDiff);
+  const openDiffFallback = () => {
+    if (!isServerThread) return;
+    if (!diffOpen) onDiffPanelOpen?.();
+    if (activeThreadRef) useRightPanelStore.getState().open(activeThreadRef, "diff");
+  };
+  // Fork: external Corkdiff runs in a local Ghostty process and Electron main owns only the
+  // primary backend credential, so remote threads keep the in-app viewer.
+  const onToggleDiffShortcut = () => {
+    void routeDiffShortcut({
+      activeEnvironmentId: activeThreadRef?.environmentId,
+      activeThreadId: activeThreadRef?.threadId,
+      activeWorkspaceRoot: gitCwd,
+      isServerThread,
+      m,
+      openExternalCorkdiff: window.desktopBridge?.openExternalCorkdiff,
+      openInApp: openDiffFallback,
+      primaryEnvironmentId,
+      reportExternalError: (description) => {
+        toastManager.add({
+          type: "error",
+          title: m(msg("Unable to open Corkdiff")),
+          description,
+        });
+      },
+      toggleInApp: onToggleDiff,
+    });
+  };
   const createBrowserSurface = (profileId?: string, duplicateFrom?: PreviewSessionSnapshot) => {
     if (!activeThreadRef || !canOperatePreview) return;
     void addBrowserSurface({
@@ -363,7 +393,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       if (!event.repeat) toggleRightPanelMaximized();
     },
     "threadPanel.toggle": () => toggleThreadPanel(),
-    "diff.toggle": () => onToggleDiff(),
+    "diff.toggle": () => onToggleDiffShortcut(),
   } satisfies ChatShortcutCommands;
 
   return {

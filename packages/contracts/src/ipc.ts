@@ -1278,6 +1278,11 @@ export interface DesktopBridge {
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
+  /** Hyprland-only, primary local environment Corkdiff integration. */
+  openExternalCorkdiff?: (input: { readonly cwd: string; readonly threadId: string }) => Promise<{
+    readonly workspaceId: number;
+    readonly reused: boolean;
+  }>;
   /**
    * Pastes the clipboard in the focused page of the main window, or of the thread pop-out
    * `threadPopoutName`. Does nothing when another window has the keyboard by then.
