@@ -42,6 +42,7 @@ export const DesktopConfig = Config.all({
   /** Development only: its own profile, so side-by-side dev windows don't share one or its lock. */
   userDataDirectoryOverride: trimmedString("T3CODE_DESKTOP_USER_DATA_DIR"),
   appUserModelIdOverride: trimmedString("T3CODE_DESKTOP_APP_USER_MODEL_ID"),
+  linuxDesktopEntryNameOverride: trimmedString("T3CODE_DESKTOP_LINUX_DESKTOP_ENTRY_NAME"),
   devRemoteT3ServerEntryPath: trimmedString("T3CODE_DEV_REMOTE_T3_SERVER_ENTRY_PATH"),
   /** Dev only: working directory for the embedded backend, e.g. a project to auto-bootstrap. */
   backendCwdOverride: trimmedString("T3CODE_DESKTOP_BACKEND_CWD"),
