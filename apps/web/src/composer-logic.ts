@@ -34,7 +34,8 @@ export type ComposerSlashCommand =
   | "clear"
   | "branch"
   | "worktree"
-  | "reasoning";
+  | "reasoning"
+  | "fast";
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
 
 export interface ComposerTrigger {

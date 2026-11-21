@@ -166,8 +166,12 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "cmd+shift+]", command: "terminal.next", when: "terminalFocus && isMac" },
   { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" },
   { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
-  { key: "mod+shift+c", command: "thread.copyReference", when: "!terminalFocus" },
-  { key: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
+  // Fork: Mod+Shift+C stops the turn and Mod+Shift+S focuses the composer, so
+  // copying a reference and settling move to Mod+Alt+Shift.
+  { key: "mod+shift+c", command: "thread.stop", when: "!terminalFocus" },
+  { key: "mod+alt+shift+c", command: "thread.copyReference", when: "!terminalFocus" },
+  { key: "mod+shift+s", command: "chat.composer.focus", when: "!terminalFocus" },
+  { key: "mod+alt+shift+s", command: "thread.settle", when: "!terminalFocus" },
   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
   { key: "mod+z", command: "thread.undo", when: "!terminalFocus && !editableFocus" },
   ...THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({

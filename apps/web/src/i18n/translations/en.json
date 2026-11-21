@@ -23490,5 +23490,8 @@
   "fc0ab76b71284a94": "Browser slots",
   "14ba30729a23862f": "hyprland browser tab preview url branch checkout query workspace",
   "39b54935b4f2f9ff": "Project Hyprnav bindings",
-  "7955e37be6ecb030": "hyprland workspace navigation slots override checkout grouped same separate"
+  "7955e37be6ecb030": "hyprland workspace navigation slots override checkout grouped same separate",
+  "842ea98a8e89ddbb": "Turn fast mode off",
+  "f9e0885b2af03640": "Turn fast mode on",
+  "ecc09733f023a863": "Chat: Focus composer"
 }

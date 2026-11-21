@@ -10,6 +10,11 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 as you type. Choosing a project opens its draft or starts a new thread. `mod+k`
 still opens the command palette.
 
+`mod+shift+s` focuses the composer and `mod+shift+c` stops the running turn.
+Settling a thread uses `mod+alt+shift+s`, and copying a thread reference uses
+`mod+alt+shift+c`. Type `/fast` in the composer to turn the selected model's fast
+mode on or off.
+
 ## Common composer shortcuts
 
 | Action                      | Default         | Notes                                                                                                                                    |
