@@ -206,6 +206,10 @@ Select an image or video attachment or link to preview it.
 - **Web and desktop**: Right-click media to save it or copy its path/URL.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 
+On web and desktop, clicking a file link in chat opens it in your preferred editor.
+Images, video, PDFs, and folders open in T3 Code, and right-clicking a link offers
+**Open in file preview**.
+
 File links point to the file on the environment's machine, so moving or deleting the original breaks the preview—save a copy if you need to keep it.
 
 ## Files outside the workspace
