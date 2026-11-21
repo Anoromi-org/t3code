@@ -12740,5 +12740,8 @@
   "fc0ab76b71284a94": "Browser slots",
   "14ba30729a23862f": "hyprland browser tab preview url branch checkout query workspace",
   "39b54935b4f2f9ff": "Project Hyprnav bindings",
-  "7955e37be6ecb030": "hyprland workspace navigation slots override checkout grouped same separate"
+  "7955e37be6ecb030": "hyprland workspace navigation slots override checkout grouped same separate",
+  "023868842b0dfacb": "Pick the branch for this thread",
+  "f7393e7aaa5b2275": "Work locally or in a new worktree",
+  "9b5d926db72ca6fe": "Change reasoning effort"
 }
