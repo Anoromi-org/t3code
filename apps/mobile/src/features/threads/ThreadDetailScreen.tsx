@@ -274,6 +274,7 @@ import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
 import { threadOpens } from "../../state/threadOpens";
 import { reviewPrompt } from "../app-store/reviewPrompt";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
+import { useLinkedComposerFocus } from "../prompt-links/linked-composer-focus";
 
 export interface ThreadDetailScreenProps {
   readonly draftMode?: {
@@ -701,6 +702,7 @@ function ThreadDetailBody(
     const frame = requestAnimationFrame(() => composerEditorRef.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [editingRunId, composerEditorRef]);
+  useLinkedComposerFocus(selectedThreadKey, () => composerEditorRef.current?.focus());
   const listRef = useRef<LegendListRef>(null);
   const feedTouchStartRef = useRef<{ pageX: number; pageY: number; timestamp: number } | null>(
     null,

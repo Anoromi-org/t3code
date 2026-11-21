@@ -83,6 +83,7 @@
   "apps/mobile/src/features/layout/workspace/workspace-tabs-state.test.ts",
   "apps/mobile/src/features/observability/tracing.test.ts",
   "apps/mobile/src/features/projects/AddProjectScreen.test.ts",
+  "apps/mobile/src/features/prompt-links/prompt-link-actions.test.ts",
   "apps/mobile/src/features/prompt-links/threadPromptLink.test.ts",
   "apps/mobile/src/features/pull-requests/PullRequestInlineCommentScreen.test.tsx",
   "apps/mobile/src/features/pull-requests/guide/useReviewGuide.test.tsx",
