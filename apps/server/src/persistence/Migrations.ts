@@ -18,6 +18,12 @@ import {
   reconciledV2PreviewHistory,
   reconcileV2PreviewMigration,
 } from "./reconcileV2PreviewMigration.ts";
+import {
+  FORK_REPLAY_MAX_ID,
+  readCanonicalReplayIds,
+  replaySkippedCanonicalEffects,
+  runForkMigrations,
+} from "./Migrations/Fork/ForkMigrations.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", () => import("./Migrations/001_OrchestrationEvents.ts")],
@@ -665,7 +671,10 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   if (result.reason !== undefined) {
     return yield* new Migrator.MigrationError({ kind: "BadState", message: result.reason });
   }
+  const replayed = yield* readCanonicalReplayIds(sql);
   const divergent = result.history.flatMap(({ id, name }) => {
+    // The fork ledger already replayed the upstream effect hidden by this row.
+    if (replayed.has(id)) return [];
     const expected = manifestNames.get(id);
     return expected === name ? [] : [`${id}:${name} (this build: ${expected ?? "unknown"})`];
   });
@@ -715,7 +724,18 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   }
+  const sql = yield* SqlClient.SqlClient;
   const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
+  // Fork databases recorded fork migrations at canonical ids up to 49. Replay the
+  // upstream effects those rows hid before the Migrator skips past them.
+  const replayThroughId = Math.min(
+    latestRecordedId,
+    toMigrationInclusive ?? latestRecordedId,
+    FORK_REPLAY_MAX_ID,
+  );
+  if (replayThroughId > 0) {
+    yield* replaySkippedCanonicalEffects(sql, migrationEntries, replayThroughId);
+  }
   const pending = migrationEntries.filter(
     ([id]) =>
       id > latestRecordedId && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
@@ -753,10 +773,16 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     Effect.scoped,
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
+  const forkMigrations = toMigrationInclusive === undefined ? yield* runForkMigrations(sql) : [];
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
-  yield* migrations.length === 0
+  yield* migrations.length === 0 && forkMigrations.length === 0
     ? Effect.logDebug("Database schema is current")
-    : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }));
+    : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(
+        Effect.annotateLogs({
+          migrations,
+          forkMigrations: forkMigrations.map(([key, name]) => `fork_${key}_${name}`),
+        }),
+      );
 
   return executedMigrations;
 });
