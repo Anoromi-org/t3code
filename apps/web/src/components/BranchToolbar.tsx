@@ -53,6 +53,7 @@ import {
   resolveContextStripLabelsCompact,
   resolveCurrentWorkspaceLabel,
   resolveEnvModeLabel,
+  resolveNewWorktreeLabel,
   resolveLockedWorkspaceLabel,
   resolvePreviousWorktreeLabel,
   resolvePreviousWorktreeSeed,
@@ -142,6 +143,7 @@ interface BranchToolbarProps {
   /** The machine row is hidden, so the workspace row shows even for a folder with no worktrees. */
   machineRowHidden?: boolean;
   forceNewWorktree?: boolean;
+  newWorktreeBranch?: string | null;
   ref?: Ref<BranchToolbarHandle>;
   environmentId: EnvironmentId;
   threadId: ThreadId;
@@ -213,6 +215,7 @@ interface RunContextSelectorProps {
   forceNewWorktree: boolean;
   /** False when the folder has no repository a worktree could come from. */
   offersWorkspaceModes: boolean;
+  newWorktreeBranch: string | null;
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   envLocked: boolean;
@@ -238,6 +241,7 @@ const RunContextSelector = memo(function RunContextSelector({
   workspaceRoot,
   forceNewWorktree: requestedForceNewWorktree,
   offersWorkspaceModes,
+  newWorktreeBranch,
   autoEnvironmentLabel,
   onAutoEnvironment,
   envLocked,
@@ -284,7 +288,7 @@ const RunContextSelector = memo(function RunContextSelector({
     : envModeLocked
       ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
       : effectiveEnvMode === "worktree"
-        ? resolveEnvModeLabel("worktree", m)
+        ? resolveNewWorktreeLabel(newWorktreeBranch, m)
         : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
   const isPanel = mode !== "toolbar";
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
@@ -558,7 +562,9 @@ const RunContextSelector = memo(function RunContextSelector({
               <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
                 <span className="flex min-w-0 items-center gap-1.5">
                   <FolderGit2Icon className="size-3" />
-                  <span className="min-w-0 truncate">{resolveEnvModeLabel("worktree", m)}</span>
+                  <span className="min-w-0 truncate">
+                    {resolveNewWorktreeLabel(newWorktreeBranch, m)}
+                  </span>
                 </span>
               </MenuRadioItem>
               {previousWorktreeLabel ? (
@@ -741,6 +747,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   badgeWorkspaceMode = false,
   machineRowHidden = false,
   forceNewWorktree = false,
+  newWorktreeBranch = null,
   ref,
   environmentId,
   threadId,
@@ -850,6 +857,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   const runContextProps = {
     forceNewWorktree,
     offersWorkspaceModes: showGitControls,
+    newWorktreeBranch,
     workspaceRoot: activeProject.workspaceRoot,
     autoEnvironmentLabel,
     onAutoEnvironment,
@@ -958,6 +966,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           {showGitControls ? (
             <BranchToolbarEnvModeSelector
               forceNewWorktree={forceNewWorktree}
+              newWorktreeBranch={newWorktreeBranch}
               envLocked={envModeLocked}
               effectiveEnvMode={effectiveEnvMode}
               activeWorktreePath={activeWorktreePath}

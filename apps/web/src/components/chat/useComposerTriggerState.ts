@@ -4,7 +4,7 @@ import {
   continueComposerTrigger,
   resolveActiveComposerTrigger,
 } from "@t3tools/client-runtime/composer-editor/trigger-continuation";
-import type { ComposerTrigger } from "../../composer-logic";
+import { detectNamedWorktreeTrigger, type ComposerTrigger } from "../../composer-logic";
 
 const isSameTrigger = (a: ComposerTrigger | null, b: ComposerTrigger | null) =>
   a !== null && b !== null && a.kind === b.kind && a.rangeStart === b.rangeStart;
@@ -16,6 +16,14 @@ export function useComposerTriggerState(initialTrigger: () => ComposerTrigger | 
   const activeTriggerRef = useRef(trigger);
   const dismissedTriggerRef = useRef<ComposerTrigger | null>(null);
   const lastCaretRef = useRef<{ readonly text: string; readonly cursor: number } | null>(null);
+
+  const resolveOpenTrigger = (text: string, cursor: number) => {
+    const namedWorktree = detectNamedWorktreeTrigger(text, cursor);
+    if (namedWorktree === null) {
+      return resolveActiveComposerTrigger(activeTriggerRef.current, text, cursor);
+    }
+    return isSameTrigger(activeTriggerRef.current, namedWorktree) ? namedWorktree : null;
+  };
 
   const activate = (next: ComposerTrigger | null) => {
     activeTriggerRef.current = next;
@@ -44,25 +52,24 @@ export function useComposerTriggerState(initialTrigger: () => ComposerTrigger | 
     applyEditCandidate(
       suppressed
         ? null
-        : continueComposerTrigger({
-            previous:
-              previous !== null
-                ? { ...previous, trigger: active }
-                : active !== null
-                  ? { text: null, cursor: active.rangeEnd, trigger: active }
-                  : null,
-            text,
-            cursor,
-          }),
+        : (detectNamedWorktreeTrigger(text, cursor) ??
+            continueComposerTrigger({
+              previous:
+                previous !== null
+                  ? { ...previous, trigger: active }
+                  : active !== null
+                    ? { text: null, cursor: active.rangeEnd, trigger: active }
+                    : null,
+              text,
+              cursor,
+            })),
     );
   };
 
   /** After the caret moved without an edit. */
   const followCaret = (text: string, cursor: number, suppressed: boolean) => {
     lastCaretRef.current = { text, cursor };
-    const candidate = suppressed
-      ? null
-      : resolveActiveComposerTrigger(activeTriggerRef.current, text, cursor);
+    const candidate = suppressed ? null : resolveOpenTrigger(text, cursor);
     if (!isSameTrigger(dismissedTriggerRef.current, candidate)) {
       dismissedTriggerRef.current = null;
     }
@@ -70,8 +77,7 @@ export function useComposerTriggerState(initialTrigger: () => ComposerTrigger | 
   };
 
   /** The trigger at the caret when its menu is the open one, otherwise null. */
-  const resolveTrigger = (text: string, cursor: number) =>
-    resolveActiveComposerTrigger(activeTriggerRef.current, text, cursor);
+  const resolveTrigger = (text: string, cursor: number) => resolveOpenTrigger(text, cursor);
 
   /** Replaces the open trigger once its results settled, unless an edit came first. */
   const settleTrigger = (from: ComposerTrigger | null, to: ComposerTrigger | null) => {

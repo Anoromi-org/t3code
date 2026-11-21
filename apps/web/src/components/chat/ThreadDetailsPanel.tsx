@@ -62,6 +62,7 @@ interface ThreadDetailsPanelProps extends Pick<
   "anchor" | "handle"
 > {
   forceNewWorktree?: boolean;
+  newWorktreeBranch?: string | null;
   /** Fork: a git step requested from the project actions panel. */
   requestedGitAction?: GitActionRequest | null;
   onRequestedGitActionHandled?: (requestId: string) => void;
@@ -172,6 +173,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     envLocked: props.envLocked,
     machineLocked: props.machineLocked ?? props.envLocked,
     forceNewWorktree: props.forceNewWorktree ?? false,
+    newWorktreeBranch: props.newWorktreeBranch ?? null,
     onComposerFocusRequest: props.onComposerFocusRequest,
     composerTarget: props.composerDraftTarget,
     ...(props.onCheckoutPullRequestRequest

@@ -10,7 +10,10 @@ import {
   withAssistantCitationComment,
 } from "@t3tools/shared/assistantCitations";
 import type { ComposerContextReferenceOccurrence } from "@t3tools/shared/composerContextReferences";
-import { detectComposerTrigger, type ComposerTrigger } from "@t3tools/shared/composerTrigger";
+import {
+  detectComposerTrigger as detectSharedComposerTrigger,
+  type ComposerTrigger,
+} from "@t3tools/shared/composerTrigger";
 import {
   splitPromptIntoComposerSegments,
   type ComposerPromptSegment,
@@ -22,11 +25,7 @@ import {
   type ShortcutMatchContext,
 } from "./keybindings";
 
-export {
-  detectComposerTrigger,
-  type ComposerTrigger,
-  type ComposerTriggerKind,
-} from "@t3tools/shared/composerTrigger";
+export { type ComposerTrigger, type ComposerTriggerKind } from "@t3tools/shared/composerTrigger";
 export type ComposerSlashCommand =
   | "model"
   | "secret"
@@ -268,6 +267,35 @@ export function collapseExpandedComposerCursor(
   }
 
   return collapsedCursor;
+}
+
+/**
+ * `/worktree <branch>` takes its value after the space that ends an ordinary slash trigger.
+ * A file, PR or skill token after it keeps its own menu. Web only: mobile has no `/worktree`.
+ */
+export function detectNamedWorktreeTrigger(text: string, cursor: number): ComposerTrigger | null {
+  const end = Math.max(0, Math.min(cursor, text.length));
+  const lineStart = text.lastIndexOf("\n", end - 1) + 1;
+  const command = /^\/worktree[ \t]+(?![@#\p{Sc}])\S*$/iu.exec(text.slice(lineStart, end))?.[0];
+  return command === undefined
+    ? null
+    : { kind: "slash-command", query: command.slice(1), rangeStart: lineStart, rangeEnd: end };
+}
+
+export function detectComposerTrigger(text: string, cursor: number): ComposerTrigger | null {
+  return detectNamedWorktreeTrigger(text, cursor) ?? detectSharedComposerTrigger(text, cursor);
+}
+
+/** Whether a slash trigger query is `/worktree` followed by its branch argument. */
+export function isNamedWorktreeQuery(query: string): boolean {
+  return /^worktree[ \t]/i.test(query);
+}
+
+/** The branch named by a `/worktree <branch>` trigger query, or null without one. */
+export function parseNamedWorktreeBranch(query: string): string | null {
+  const branch = /^worktree[ \t]+(\S+)$/i.exec(query)?.[1];
+  // Rich-text drafts rebuilt from Markdown serialize `_` emphasis as `*`, which ref names cannot contain.
+  return branch === undefined ? null : branch.replaceAll("*", "_");
 }
 
 export function pastedPathQueryLength(

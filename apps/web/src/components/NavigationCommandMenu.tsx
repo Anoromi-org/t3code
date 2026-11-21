@@ -5,7 +5,15 @@ import type {
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react";
 import { FolderIcon, MessageSquareTextIcon, SearchIcon } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
+import {
+  useDeferredValue,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { buildNavigationCommandResults } from "./NavigationCommandMenu.logic";
@@ -19,6 +27,8 @@ import {
 } from "./ui/command";
 import { Input } from "./ui/input";
 import { ScrollArea } from "./ui/scroll-area";
+import { useEnvironments } from "../state/environments";
+import { useThreadSearch } from "../state/queries";
 
 interface NavigationCommandMenuProps {
   readonly open: boolean;
@@ -51,13 +61,29 @@ function NavigationCommandMenuBody(props: NavigationCommandMenuProps) {
   const gt = useGT();
   const messages = useMessages();
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [highlightedIndexState, setHighlightedIndex] = useState(0);
   const listId = useId();
   const optionRefs = useRef(new Map<number, HTMLButtonElement>());
+  const { environments } = useEnvironments();
+  const threadSearch = useThreadSearch(
+    environments
+      .filter((environment) => environment.connection.phase === "connected")
+      .map((environment) => environment.environmentId),
+    deferredQuery,
+  );
+  const contentSnippetByThreadKey = new Map(
+    threadSearch.matches.flatMap((match) =>
+      match.source === "user" || match.source === "assistant"
+        ? [[threadSearchMatchKey(match), match.snippet] as const]
+        : [],
+    ),
+  );
   const results = buildNavigationCommandResults({
-    query,
+    query: deferredQuery,
     projects: props.projects,
     threads: props.threads,
+    contentSnippetByThreadKey,
     ...(props.draftProjectKeys ? { draftProjectKeys: props.draftProjectKeys } : {}),
   });
   const lastIndex = Math.max(0, results.length - 1);
