@@ -272,6 +272,7 @@ import {
   shouldPersistProviderEvent,
 } from "../../provider/EventNdjsonLogger.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import { threadAttributionEnvironment } from "../../provider/threadAttribution.ts";
 import {
   claudeRateLimitEventToUpdate,
   type ClaudeScopedLimitNames,
@@ -2010,7 +2011,10 @@ export const makeClaudeQueryRunner = (
                 CLAUDE_CODE_RESUME_REASON: "user_resume",
               }
             : {}),
-          [PortScanner.AGENT_THREAD_ENV]: input.threadId,
+          ...threadAttributionEnvironment({
+            threadId: input.threadId,
+            environmentId: input.environmentId,
+          }),
           CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
           // Claude keys task lists by session, so /clear would start an empty one.
           CLAUDE_CODE_TASK_LIST_ID: claudeTaskListId(
@@ -3352,6 +3356,8 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__t3_thread_wait",
   "mcp__t3-code__t3_worktree_status",
   "mcp__t3-code__t3_worktree_list",
+  "mcp__t3-code__get_current_thread",
+  "mcp__t3-code__list_worktree_threads",
   "mcp__t3-code__t3_project_list",
   "mcp__t3-code__t3_project_read",
   "mcp__t3-code__t3_thread_search",
@@ -17120,6 +17126,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               queryRunner
                 .open({
                   threadId: turnInput.threadId,
+                  ...(mcpSession === undefined ? {} : { environmentId: mcpSession.environmentId }),
                   providerSessionId: input.providerSessionId,
                   options: queryOptions,
                   mcpSession,

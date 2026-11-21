@@ -244,6 +244,7 @@ import {
   type CodexAppServerClientOpenInput,
   enabledSkillNames,
 } from "./CodexAdapterSupport.ts";
+import { AGENT_ENVIRONMENT_ENV } from "../../provider/threadAttribution.ts";
 
 const CODEX_PROVIDER = CODEX_DRIVER_KIND;
 
@@ -2051,6 +2052,20 @@ function codexThreadRuntimeParams(input: {
                   [`mcp_servers.${name}.env.${PortScanner.AGENT_MCP_SERVER_ENV}`, "1"],
                 ]),
             ),
+            ...(mcpSession === undefined
+              ? {}
+              : {
+                  [`shell_environment_policy.set.${AGENT_ENVIRONMENT_ENV}`]:
+                    mcpSession.environmentId,
+                  ...Object.fromEntries(
+                    (input.mcpServerNames?.stdio ?? [])
+                      .filter((name) => !Object.hasOwn(mcpServerConfig, `mcp_servers.${name}`))
+                      .map((name) => [
+                        `mcp_servers.${name}.env.${AGENT_ENVIRONMENT_ENV}`,
+                        mcpSession.environmentId,
+                      ]),
+                  ),
+                }),
           }),
       ...mcpServerConfig,
       // A partial entry for a server Codex has no definition of fails the thread, so only the

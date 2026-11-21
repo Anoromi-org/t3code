@@ -2080,6 +2080,15 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           return config["mcp_servers.playwright.startup_timeout_sec"];
         });
       assert.equal(new Set(limits).size, 3);
+      // Fork: the MCP session's environment rides along with the thread id.
+      assert.equal(
+        config["shell_environment_policy.set.T3CODE_ENVIRONMENT_ID"],
+        "environment-codex-mcp",
+      );
+      assert.equal(
+        config["mcp_servers.envprobe.env.T3CODE_ENVIRONMENT_ID"],
+        "environment-codex-mcp",
+      );
       assert.deepEqual(config["mcp_servers.shared"], {
         command: "node",
         args: ["shared.js"],

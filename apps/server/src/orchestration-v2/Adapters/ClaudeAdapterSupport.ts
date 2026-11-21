@@ -185,6 +185,8 @@ export interface ClaudeAgentSdkQueryOpenInput {
   readonly untracked?: true;
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly threadId: ThreadId;
+  /** Fork: the environment of the thread's MCP session, for agent-started processes. */
+  readonly environmentId?: string | undefined;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
   /** Reports the step the CLI is on before the turn can start, such as `mcp`; `undefined` ends it. */
   readonly onStartupPhase?: (phase: string | undefined) => Effect.Effect<void>;
