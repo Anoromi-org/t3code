@@ -7791,5 +7791,8 @@
   "9d9f80cb853d4bc1": "Unhide project",
   "e05174446600074d": "Hide project",
   "c80a3ca39d48025d": "Show this project and its threads in all-project lists again.",
-  "ed18c26901c46741": "Leave this project and its threads out of all-project lists. Filtering to it, links, and search still open it."
+  "ed18c26901c46741": "Leave this project and its threads out of all-project lists. Filtering to it, links, and search still open it.",
+  "729292016411fa38": "Client ID",
+  "77c263d938791dad": "Client secret",
+  "e1b3ad45123cdb45": "Cloudflare Access"
 }

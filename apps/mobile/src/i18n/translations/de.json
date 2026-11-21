@@ -8443,5 +8443,8 @@
   "9d9f80cb853d4bc1": "Projekt einblenden",
   "e05174446600074d": "Projekt ausblenden",
   "c80a3ca39d48025d": "Zeigt dieses Projekt und seine Threads wieder in Listen aller Projekte.",
-  "ed18c26901c46741": "Hält dieses Projekt und seine Threads aus Listen aller Projekte heraus. Über den Projektfilter, Links und die Suche ist es weiterhin erreichbar."
+  "ed18c26901c46741": "Hält dieses Projekt und seine Threads aus Listen aller Projekte heraus. Über den Projektfilter, Links und die Suche ist es weiterhin erreichbar.",
+  "729292016411fa38": "Client-ID",
+  "77c263d938791dad": "Client-Secret",
+  "e1b3ad45123cdb45": "Cloudflare Access"
 }

@@ -8283,5 +8283,8 @@
   "9d9f80cb853d4bc1": "Mostrar proyecto",
   "e05174446600074d": "Ocultar proyecto",
   "c80a3ca39d48025d": "Vuelve a mostrar este proyecto y sus hilos en las listas de todos los proyectos.",
-  "ed18c26901c46741": "Deja este proyecto y sus hilos fuera de las listas de todos los proyectos. Filtrar por él, los enlaces y la búsqueda siguen abriéndolo."
+  "ed18c26901c46741": "Deja este proyecto y sus hilos fuera de las listas de todos los proyectos. Filtrar por él, los enlaces y la búsqueda siguen abriéndolo.",
+  "729292016411fa38": "ID de cliente",
+  "77c263d938791dad": "Secreto de cliente",
+  "e1b3ad45123cdb45": "Cloudflare Access"
 }

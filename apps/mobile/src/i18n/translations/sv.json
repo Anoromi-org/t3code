@@ -8043,5 +8043,8 @@
   "9d9f80cb853d4bc1": "Visa projekt",
   "e05174446600074d": "Dölj projekt",
   "c80a3ca39d48025d": "Visar projektet och dess trådar i listor över alla projekt igen.",
-  "ed18c26901c46741": "Håller projektet och dess trådar borta från listor över alla projekt. Filtret, länkar och sökning öppnar det fortfarande."
+  "ed18c26901c46741": "Håller projektet och dess trådar borta från listor över alla projekt. Filtret, länkar och sökning öppnar det fortfarande.",
+  "729292016411fa38": "Klient-ID",
+  "77c263d938791dad": "Klienthemlighet",
+  "e1b3ad45123cdb45": "Cloudflare Access"
 }

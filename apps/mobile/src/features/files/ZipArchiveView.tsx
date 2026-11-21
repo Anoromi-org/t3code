@@ -43,6 +43,7 @@ import {
 import { LegendList } from "@legendapp/list/react-native";
 import * as Schema from "effect/Schema";
 import { fetch } from "expo/fetch";
+import { cloudflareAccessHeaders } from "../../connection/cloudflare-access";
 import { File } from "expo-file-system";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import {
@@ -261,7 +262,10 @@ function useZipArchive(input: {
         return openArchive(await file.arrayBuffer(), abort.signal);
       }
       downloadUrl = (isRetry ? newUrl : await refresh()) ?? downloadUrl;
-      const response = await fetch(downloadUrl, { signal: abort.signal });
+      const response = await fetch(downloadUrl, {
+        signal: abort.signal,
+        headers: await cloudflareAccessHeaders(downloadUrl),
+      });
       const headerSize = filePreviewResponseSize(response);
       if (response.status === 413 || (headerSize ?? 0) > limit) {
         void response.body?.cancel().catch(() => undefined);

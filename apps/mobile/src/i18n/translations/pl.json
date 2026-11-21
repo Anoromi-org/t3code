@@ -8912,5 +8912,8 @@
   "9d9f80cb853d4bc1": "Pokaż ponownie projekt",
   "e05174446600074d": "Ukryj projekt",
   "c80a3ca39d48025d": "Ponownie pokazuj ten projekt i jego wątki na listach wszystkich projektów.",
-  "ed18c26901c46741": "Pomijaj ten projekt i jego wątki na listach wszystkich projektów. Filtrowanie do niego, linki i wyszukiwanie nadal go otwierają."
+  "ed18c26901c46741": "Pomijaj ten projekt i jego wątki na listach wszystkich projektów. Filtrowanie do niego, linki i wyszukiwanie nadal go otwierają.",
+  "729292016411fa38": "Identyfikator klienta",
+  "77c263d938791dad": "Sekret klienta",
+  "e1b3ad45123cdb45": "Cloudflare Access"
 }
