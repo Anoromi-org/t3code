@@ -77,6 +77,7 @@ import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
 import { flattenBitmapOntoWhite } from "./flattenOntoWhite.ts";
 import * as PreviewPasskeys from "./Passkeys.ts";
 import * as BrowserSession from "./BrowserSession.ts";
+import { isDesktopThreadSwitcherForwardInput } from "../window/DesktopThreadSwitcher.ts";
 import {
   ANNOTATION_CAPTURED_CHANNEL,
   ANNOTATION_SEND_ENABLED_CHANNEL,
@@ -1678,7 +1679,39 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const findForwardedShortcut = (keys: Parameters<typeof matchesKeybindingShortcut>[0]) =>
       matchForwardedShortcut(keys, false) ??
       (keys.key.toLowerCase() === "i\u0307" ? matchForwardedShortcut(keys, true) : undefined);
+    // A focused preview gets keys before the main window, so the Ctrl+Tab thread
+    // switcher gesture is replayed into the main window, which owns it. Popups
+    // are separate windows and keep their keys.
+    let forwardingThreadSwitcherGesture = false;
+    const resetThreadSwitcherGesture = (): void => {
+      forwardingThreadSwitcherGesture = false;
+    };
+    const forwardThreadSwitcher = (event: Electron.Event, input: Electron.Input): boolean => {
+      const host = currentMainWindow;
+      if (
+        !isDesktopThreadSwitcherForwardInput(input, forwardingThreadSwitcherGesture) ||
+        host === undefined ||
+        host.isDestroyed()
+      ) {
+        return false;
+      }
+      forwardingThreadSwitcherGesture =
+        input.type === "keyDown" && input.key.toLowerCase() === "tab";
+      event.preventDefault();
+      host.webContents.sendInputEvent({
+        type: input.type === "keyUp" ? "keyUp" : "keyDown",
+        keyCode: input.key,
+        modifiers: [
+          ...(input.meta ? (["meta"] as const) : []),
+          ...(input.shift ? (["shift"] as const) : []),
+          ...(input.control ? (["control"] as const) : []),
+          ...(input.alt ? (["alt"] as const) : []),
+        ],
+      });
+      return true;
+    };
     const beforeInput = (event: Electron.Event, input: Electron.Input): void => {
+      if (forwardThreadSwitcher(event, input)) return;
       syncMenuShortcuts(wc, input);
       const host = wc.hostWebContents;
       const forwarded =
@@ -1759,6 +1792,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.off("did-create-window", windowCreated);
         wc.off("before-input-event", beforeInput);
         wc.off("before-mouse-event", beforeMouse);
+        wc.off("blur", resetThreadSwitcherGesture);
         wc.ipc.off(HUMAN_INPUT_CHANNEL, humanInput);
         wc.ipc.off(RECORDING_INPUT_CHANNEL, recordingInput);
         wc.ipc.off(PAGE_UNHANDLED_SHORTCUT_CHANNEL, pageUnhandledShortcut);
@@ -1822,6 +1856,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.on("did-create-window", windowCreated);
         wc.on("before-input-event", beforeInput);
         wc.on("before-mouse-event", beforeMouse);
+        wc.on("blur", resetThreadSwitcherGesture);
       });
       yield* Ref.update(attachedRef, (attached) =>
         replaceMap(attached, (copy) => {
