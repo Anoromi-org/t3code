@@ -14081,5 +14081,22 @@
   "ed18c26901c46741": "Leave this project and its threads out of all-project lists. Filtering to it, links, and search still open it.",
   "729292016411fa38": "Client ID",
   "77c263d938791dad": "Client secret",
-  "e1b3ad45123cdb45": "Cloudflare Access"
+  "e1b3ad45123cdb45": "Cloudflare Access",
+  "4c24fcc2cec4a2d5": "Trusted link sources",
+  "08b14ea0510c0a29": ["Don't ask again for ", ["app"]],
+  "7cae0ca264e65968": ["Remove ", ["app"], "?"],
+  "02efdfbcf9979b8a": [
+    "Prompt links from ",
+    ["app"],
+    " will show a notice again before they fill the composer."
+  ],
+  "4efa411ad43ba8f3": "Remove",
+  "fe4f32134976ec3c": "Could not remove",
+  "62d108a1c0910cf0": "Apps",
+  "d019b621adfd392f": ["Remove ", ["app"]],
+  "9e4e9657742ec0b0": "No trusted apps yet.",
+  "203a6050e5f00c43": "Prompt links from these apps fill the composer without the link notice. Links with hidden characters still show their warning.",
+  "20fc0a5ccccf37e4": "prompt links",
+  "2b9def185ec786ba": "deep links",
+  "aa178fb1e68dc973": "trusted apps"
 }

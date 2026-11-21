@@ -14314,5 +14314,22 @@
   "ed18c26901c46741": "Deja este proyecto y sus hilos fuera de las listas de todos los proyectos. Filtrar por él, los enlaces y la búsqueda siguen abriéndolo.",
   "729292016411fa38": "ID de cliente",
   "77c263d938791dad": "Secreto de cliente",
-  "e1b3ad45123cdb45": "Cloudflare Access"
+  "e1b3ad45123cdb45": "Cloudflare Access",
+  "4c24fcc2cec4a2d5": "Fuentes de enlaces de confianza",
+  "08b14ea0510c0a29": ["No volver a preguntar para ", ["app"]],
+  "7cae0ca264e65968": ["¿Quitar ", ["app"], "?"],
+  "02efdfbcf9979b8a": [
+    "Los enlaces de prompt de ",
+    ["app"],
+    " volverán a mostrar un aviso antes de rellenar el cuadro de mensaje."
+  ],
+  "4efa411ad43ba8f3": "Quitar",
+  "fe4f32134976ec3c": "No se pudo quitar",
+  "62d108a1c0910cf0": "Apps",
+  "d019b621adfd392f": ["Quitar ", ["app"]],
+  "9e4e9657742ec0b0": "Aún no hay apps de confianza.",
+  "203a6050e5f00c43": "Los enlaces de prompt de estas apps rellenan el cuadro de mensaje sin el aviso del enlace. Los enlaces con caracteres ocultos siguen mostrando su advertencia.",
+  "20fc0a5ccccf37e4": "enlaces de prompt",
+  "2b9def185ec786ba": "enlaces profundos",
+  "aa178fb1e68dc973": "apps de confianza"
 }

@@ -218,6 +218,11 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`restart`,
     msg({ context: "settings search keyword" })`manage environments`,
   ],
+  SettingsTrustedLinkSources: [
+    msg({ context: "settings search keyword" })`prompt links`,
+    msg({ context: "settings search keyword" })`deep links`,
+    msg({ context: "settings search keyword" })`trusted apps`,
+  ],
   SettingsAbout: [
     msg({ context: "settings search keyword" })`version`,
     msg({ context: "settings search keyword" })`diagnostics`,
