@@ -36,6 +36,7 @@ import {
   resolveContextStripLabelsCompact,
   resolveCurrentWorkspaceLabel,
   resolveEnvModeLabel,
+  resolveNewWorktreeLabel,
   resolveLockedWorkspaceLabel,
   resolvePreviousWorktreeLabel,
   resolvePreviousWorktreeSeed,
@@ -93,6 +94,7 @@ interface BranchToolbarProps {
   layout?: "composer" | "panel";
   panelSection?: "all" | "workspace" | "branch";
   forceNewWorktree?: boolean;
+  newWorktreeBranch?: string | null;
   ref?: Ref<BranchToolbarHandle>;
   environmentId: EnvironmentId;
   threadId: ThreadId;
@@ -162,6 +164,7 @@ interface RunContextSelectorProps {
   forceNewWorktree: boolean;
   /** False when the folder has no repository a worktree could come from. */
   offersWorkspaceModes: boolean;
+  newWorktreeBranch: string | null;
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   envLocked: boolean;
@@ -186,6 +189,7 @@ const RunContextSelector = memo(function RunContextSelector({
   workspaceRoot,
   forceNewWorktree: requestedForceNewWorktree,
   offersWorkspaceModes,
+  newWorktreeBranch,
   autoEnvironmentLabel,
   onAutoEnvironment,
   envLocked,
@@ -223,7 +227,7 @@ const RunContextSelector = memo(function RunContextSelector({
     : envModeLocked
       ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
       : effectiveEnvMode === "worktree"
-        ? resolveEnvModeLabel("worktree", m)
+        ? resolveNewWorktreeLabel(newWorktreeBranch, m)
         : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
   const isPanel = displayMode === "panel";
   const workspaceModesLocked = envModeLocked || !offersWorkspaceModes;
@@ -461,7 +465,9 @@ const RunContextSelector = memo(function RunContextSelector({
               <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
                 <span className="flex min-w-0 items-center gap-1.5">
                   <FolderGit2Icon className="size-3" />
-                  <span className="min-w-0 truncate">{resolveEnvModeLabel("worktree", m)}</span>
+                  <span className="min-w-0 truncate">
+                    {resolveNewWorktreeLabel(newWorktreeBranch, m)}
+                  </span>
                 </span>
               </MenuRadioItem>
               {previousWorktreeLabel ? (
@@ -642,6 +648,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   layout = "composer",
   panelSection = "all",
   forceNewWorktree = false,
+  newWorktreeBranch = null,
   ref,
   environmentId,
   threadId,
@@ -754,6 +761,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             workspaceRoot={activeProject.workspaceRoot}
             forceNewWorktree={forceNewWorktree}
             offersWorkspaceModes={showGitControls}
+            newWorktreeBranch={newWorktreeBranch}
             autoEnvironmentLabel={autoEnvironmentLabel}
             onAutoEnvironment={onAutoEnvironment}
             envLocked={envLocked}
@@ -806,6 +814,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           <RunContextSelector
             forceNewWorktree={forceNewWorktree}
             offersWorkspaceModes={showGitControls}
+            newWorktreeBranch={newWorktreeBranch}
             autoEnvironmentLabel={autoEnvironmentLabel}
             onAutoEnvironment={onAutoEnvironment}
             envLocked={envLocked}
@@ -857,6 +866,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           {showGitControls ? (
             <BranchToolbarEnvModeSelector
               forceNewWorktree={forceNewWorktree}
+              newWorktreeBranch={newWorktreeBranch}
               envLocked={envModeLocked}
               effectiveEnvMode={effectiveEnvMode}
               activeWorktreePath={activeWorktreePath}
