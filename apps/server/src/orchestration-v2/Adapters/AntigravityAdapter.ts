@@ -41,6 +41,7 @@ import {
   readAntigravityPendingReply,
   readAntigravityPromptBackgroundActivity,
   readAntigravitySubagentTranscript,
+  readAntigravitySilentBackgroundTools,
 } from "../../provider/acp/AntigravityChildWork.ts";
 import { readAntigravityClientTextFile } from "../../provider/acp/AntigravityClientFiles.ts";
 import { antigravitySessionBelongsToOtherWorkspace } from "../../provider/acp/AntigravitySessionFiles.ts";
@@ -77,6 +78,9 @@ import {
 } from "@t3tools/provider-acp/server/adapter";
 
 import { AntigravityProviderCapabilities } from "../../provider/acp/AntigravityConfig.ts";
+
+const ANTIGRAVITY_SILENT_BACKGROUND_WAKE_PROMPT =
+  "A background command was terminated unexpectedly (not canceled by the user) and its completion did not wake the session. Check its task log and continue.";
 
 const ANTIGRAVITY_IDLE_TIMEOUT_MS = 30 * 60_000;
 const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make("antigravity");
@@ -551,6 +555,21 @@ export function makeAntigravityAcpAdapterFlavor(
             }),
           executedModel: (sessionId: string) =>
             readAntigravityExecutedModel({ profileDirectory, sessionId }),
+          silentBackgroundToolWake: ({ sessionId, toolCallIds }) =>
+            readAntigravitySilentBackgroundTools({
+              profileDirectory,
+              rootSessionId: sessionId,
+              toolCallIds,
+            }).pipe(
+              Effect.map((matched) =>
+                matched.length === 0
+                  ? undefined
+                  : {
+                      toolCallIds: matched,
+                      prompt: ANTIGRAVITY_SILENT_BACKGROUND_WAKE_PROMPT,
+                    },
+              ),
+            ),
         }),
   };
 }
