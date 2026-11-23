@@ -609,6 +609,7 @@ const openRunningCommand = Effect.fn("openRunningCommand")(function* (
     command,
     prompts,
     awaitPromptSettled,
+    awaitSteered: Deferred.await(steered),
     releaseSteer: Deferred.succeed(releaseSteer, undefined),
   };
 });
@@ -1699,6 +1700,75 @@ describe("AntigravityAdapter work after the prompt ends", () => {
       assert.include(agy.harness.assistantText(turn), "All 34 tests passed.");
       assert.lengthOf(agy.offers, 0);
     }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "wakes the agent when a failed background command leaves a low-priority undelivered cancellation",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profile = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-agy-silent-cmd-" });
+        const messagesDir = path.join(
+          profile,
+          "antigravity-acp",
+          "brain",
+          SESSION_ID,
+          ".system_generated",
+          "messages",
+        );
+        const undeliveredDir = path.join(messagesDir, "undelivered");
+        const agy = yield* openRunningCommand(
+          { WaitMsBeforeAsync: 10000 },
+          { agentVersion: "1.5.14", holdsFirstPrompt: false, profileDirectory: profile },
+        );
+        const turn = yield* agy.thread.startTurn("chart");
+        yield* agy.awaitPromptSettled();
+        yield* TestClock.adjust("5 minutes");
+
+        yield* fileSystem.makeDirectory(undeliveredDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(messagesDir, "msg-canceled.json"),
+          JSON.stringify({
+            id: "msg-canceled",
+            sender: `${SESSION_ID}/task-1337`,
+            priority: "MESSAGE_PRIORITY_LOW",
+            content: `Task id "${SESSION_ID}/task-1337" was canceled with result:\nTool execution was canceled`,
+            sourceMetadata: {
+              tool: {
+                conversationId: SESSION_ID,
+                toolCall: { id: agy.command.toolCallId, name: "run_command" },
+              },
+            },
+          }),
+        );
+        yield* fileSystem.writeFileString(path.join(undeliveredDir, "msg-canceled"), "");
+        yield* agy.send({
+          sessionUpdate: "tool_call_update",
+          ...agy.command,
+          status: "failed",
+          rawOutput: { output: "partial output", exit_code: -1 },
+        });
+
+        // After the 3s debounce (well before the 2m quiet limit), T3 wakes the agent instead of idling.
+        yield* TestClock.adjust("3 seconds");
+        yield* agy.awaitSteered;
+        assert.lengthOf(
+          agy.prompts,
+          2,
+          "T3 must send a wake prompt to drain the undelivered inbox",
+        );
+        assert.include(encodeJson(agy.prompts[1]!.prompt), "background command");
+
+        // Simulate agy draining its inbox and replying under the wake prompt.
+        yield* fileSystem.remove(path.join(undeliveredDir, "msg-canceled"));
+        yield* agy.send(u.msg("Recovered from task log."));
+        yield* agy.send(AGY_USAGE);
+        yield* agy.releaseSteer;
+        assert.equal((yield* turn.awaitTerminal()).status, "completed");
+        assert.include(agy.harness.assistantText(turn), "Recovered from task log.");
+        assert.lengthOf(agy.offers, 0, "recovery completes inside the open run");
+      }).pipe(Effect.provide(layerSession)),
   );
 
   it.effect("ends the run when t3_background_wait releases a running command", () =>
