@@ -37,7 +37,7 @@ import {
   formatInlineContextReference,
   removeInlineContextReference,
 } from "~/lib/composerContextReferences";
-import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { isAnyCommandSurfaceOpen } from "../../commandSurface";
 import { isContextMenuOpen } from "../../contextMenuFallback";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { countPreparingComposerImages } from "./preparingComposerImages";
@@ -879,7 +879,7 @@ export function useComposerStash(input: {
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
-    if (isCommandPaletteOpen() || isRevertingCheckpoint()) return;
+    if (isAnyCommandSurfaceOpen() || isRevertingCheckpoint()) return;
     if (isContextMenuOpen() || document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) !== null) return;
     if (!embedded && document.querySelector(OPEN_SHEET_SELECTOR) !== null) return;
     if (embedded && !isSideChatCommandTarget(event.target)) return;

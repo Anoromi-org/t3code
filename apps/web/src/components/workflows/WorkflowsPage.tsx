@@ -14,7 +14,7 @@ import {
   type MouseEvent,
 } from "react";
 
-import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import { isAnyCommandSurfaceOpen } from "~/commandSurface";
 import { isElectron } from "~/env";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import {
@@ -195,7 +195,7 @@ export function WorkflowsPage() {
     } else selectRun(panelRun.runId);
   };
   const onRightPanelKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isCommandPaletteOpen() || !runPanelAvailable) return;
+    if (event.defaultPrevented || isAnyCommandSurfaceOpen() || !runPanelAvailable) return;
     const command = resolveShortcutCommand(event, keybindings, {
       context: { ...getWorkflowsShortcutContext(), rightPanelOpen: runPanelOpen },
     });

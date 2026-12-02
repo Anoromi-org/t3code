@@ -88,6 +88,7 @@ function makeHarness(
               autoPull: false,
               faviconPath: null,
               projectIcon: null,
+              hyprnav: null,
               scripts: [],
               trackedFolders: [],
               pinnedAt: null,
