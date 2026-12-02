@@ -8,7 +8,7 @@ import { isInSideChatPane } from "~/lib/sideChatPane";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import { isAnyCommandSurfaceOpen } from "~/commandSurface";
 
 import { GuideRail } from "./GuideRail";
 import { GuideStop } from "./GuideStop";
@@ -88,7 +88,7 @@ export function GuideTour({
 
   const stepFromKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-    if (isCommandPaletteOpen()) return;
+    if (isAnyCommandSurfaceOpen()) return;
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     const key = event.key.toLowerCase();
     if (key !== "j" && key !== "k") return;

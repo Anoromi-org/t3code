@@ -25,7 +25,7 @@ import { createPortal } from "react-dom";
 import { resolveShortcutCommand } from "../../keybindings";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { primaryServerKeybindingsAtom } from "../../state/server";
-import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { isAnyCommandSurfaceOpen } from "../../commandSurface";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "../../state/environments";
@@ -170,7 +170,7 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
   };
 
   const open = (event: KeyboardEvent, backwards: boolean) => {
-    if (isCommandPaletteOpen() || document.querySelector(MODAL_SELECTOR) !== null) return false;
+    if (isAnyCommandSurfaceOpen() || document.querySelector(MODAL_SELECTOR) !== null) return false;
     takeEvent(event);
     const list = readList(backwards);
     // Only Ctrl is held for the list; any other binding switches at once.

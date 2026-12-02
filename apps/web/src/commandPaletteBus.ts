@@ -1,11 +1,7 @@
 import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@t3tools/contracts";
 
 import type { DraftId } from "./composerDraftStore";
-import {
-  dispatchCommandPalette,
-  isCommandPaletteMounted,
-  isCommandPalettePopupMounted,
-} from "./commandPaletteStore";
+import { dispatchCommandPalette, isCommandPaletteMounted } from "./commandPaletteStore";
 
 export interface CommandPaletteLinkedThreads {
   readonly environmentId: EnvironmentId;
@@ -40,12 +36,4 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   } else {
     dispatchCommandPalette({ _tag: "SetOpen", open: true });
   }
-}
-
-/**
- * True while the palette popup is on screen, including its closing animation. The palette opens
- * in the main window only, so it never covers `view` when that is a thread pop-out.
- */
-export function isCommandPaletteOpen(view?: Window): boolean {
-  return (view === undefined || view === window) && isCommandPalettePopupMounted();
 }
