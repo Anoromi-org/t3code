@@ -12603,5 +12603,11 @@
   "bb1270b2126e33f3": ["On ", ["count"], " environments"],
   "7411bdeb7cecff5d": ["Sign out all other clients on ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Sign out all other clients on ", ["count"], " environments?"],
-  "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."]
+  "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."],
+  "7abc1f949059743d": "Navigation command menu",
+  "31f8011febbab2e2": "Search threads and projects",
+  "2966d802de95a43c": "No matching threads or projects.",
+  "9bbae9f10a24196e": "No recent threads.",
+  "b47d6c02d1edd582": "Open",
+  "17158f453b8605ce": "Close"
 }

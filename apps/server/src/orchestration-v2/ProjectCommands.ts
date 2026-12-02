@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
 import type { ProjectRow } from "./ProjectStore.ts";
+import type { ProjectHyprnavOverride } from "@t3tools/contracts/hyprnav";
 
 export interface ProjectCreateCommand {
   readonly type: "project.create";
@@ -43,6 +44,7 @@ export interface ProjectMetaUpdateCommand {
   readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
   readonly pinned?: boolean;
   readonly archived?: boolean;
+  readonly hyprnav?: ProjectHyprnavOverride;
 }
 
 export interface ProjectDeleteCommand {
@@ -185,6 +187,7 @@ export function planProjectCommand(input: {
           ...(command.trackedFolders === undefined || command.trackedFolders.length === 0
             ? {}
             : { trackedFolders: command.trackedFolders }),
+          hyprnav: null,
           createdAt: occurredAt,
           updatedAt: occurredAt,
         },
@@ -239,6 +242,7 @@ export function planProjectCommand(input: {
           ...(command.archived === undefined
             ? {}
             : { archivedAt: command.archived ? (project.archivedAt ?? occurredAt) : null }),
+          ...(command.hyprnav === undefined ? {} : { hyprnav: command.hyprnav }),
           updatedAt: occurredAt,
         },
       });

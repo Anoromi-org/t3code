@@ -77,6 +77,25 @@ describe("storage cleanup settings", () => {
   });
 });
 
+describe("ClientSettings Hyprnav defaults", () => {
+  it("hydrates project defaults and grouped state for legacy settings", () => {
+    const decoded = decodeClientSettings({});
+    expect(decoded.defaultProjectHyprnavSettings.bindings.map((binding) => binding.slot)).toEqual([
+      1, 2, 8,
+    ]);
+    expect(decoded.groupedProjectHyprnavStateByLogicalProjectKey).toEqual({});
+  });
+
+  it("defaults grouped Hyprnav state to one shared override", () => {
+    const decoded = decodeClientSettings({
+      groupedProjectHyprnavStateByLogicalProjectKey: { "repo:t3code": {} },
+    });
+    expect(decoded.groupedProjectHyprnavStateByLogicalProjectKey).toEqual({
+      "repo:t3code": { mode: "same" },
+    });
+  });
+});
+
 describe("ServerSettings secret providers", () => {
   it("stores a provider environment secret reference in a layout older builds still decode", () => {
     const providerInstances = (secret: unknown) => ({

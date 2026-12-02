@@ -37,7 +37,7 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { isAnyCommandSurfaceOpen } from "../../commandSurface";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -717,7 +717,7 @@ export function WorkflowInbox({
   };
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isCommandPaletteOpen()) return;
+    if (event.defaultPrevented || isAnyCommandSurfaceOpen()) return;
     const area = focusAreaOf(event.target);
     if (event.metaKey || event.ctrlKey || event.altKey) {
       // The reason field's own way to send the choice it is armed with.

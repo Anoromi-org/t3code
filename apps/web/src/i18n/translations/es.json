@@ -13137,5 +13137,11 @@
   "bb1270b2126e33f3": ["En ", ["count"], " entornos"],
   "7411bdeb7cecff5d": ["¿Cerrar la sesión de los demás clientes en ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["¿Cerrar la sesión de los demás clientes en ", ["count"], " entornos?"],
-  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."]
+  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."],
+  "7abc1f949059743d": "Menú de navegación",
+  "31f8011febbab2e2": "Buscar hilos y proyectos",
+  "2966d802de95a43c": "No hay hilos ni proyectos que coincidan.",
+  "9bbae9f10a24196e": "No hay hilos recientes.",
+  "b47d6c02d1edd582": "Abrir",
+  "17158f453b8605ce": "Cerrar"
 }

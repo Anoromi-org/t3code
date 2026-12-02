@@ -2,7 +2,7 @@ import { shouldPasteToFocusComposer, shouldRedirectInputToComposer } from "./com
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import { useEffect, useRef } from "react";
 import { isMacPlatform } from "../../lib/utils";
-import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { isAnyCommandSurfaceOpen } from "../../commandSurface";
 import { getTerminalFocusOwner } from "../../lib/terminalFocus";
 import { isInSideChatPane } from "../../lib/sideChatPane";
 import { isPreviewFocused } from "../../lib/previewFocus";
@@ -34,7 +34,7 @@ export function usePasteToFocusComposer(
       // Consumed by any paste, routed or not, so it cannot leak into the next one.
       const bypassAutoAttachment = Date.now() <= pasteAsTextShortcutUntilRef.current;
       pasteAsTextShortcutUntilRef.current = 0;
-      if (isCommandPaletteOpen(view) || isInSideChatPane(event.target)) return;
+      if (isAnyCommandSurfaceOpen(undefined, view) || isInSideChatPane(event.target)) return;
       if (getTerminalFocusOwner(view.document) !== null || isPreviewFocused(view.document)) return;
       if (composerRef.current?.isModelPickerOpen()) return;
       const clipboardData = event.clipboardData;

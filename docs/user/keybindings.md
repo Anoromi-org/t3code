@@ -6,6 +6,10 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 
 > Note: `mod` means `Cmd` on macOS and `Ctrl` on Windows and Linux.
 
+`mod+e` opens thread navigation: recent threads first, then threads and projects
+as you type. Choosing a project opens its draft or starts a new thread. `mod+k`
+still opens the command palette.
+
 ## Common composer shortcuts
 
 | Action                      | Default         | Notes                                                                                                                                    |

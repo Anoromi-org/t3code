@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 
 import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
-import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { shouldRedirectInputToComposer } from "../components/chat/composerFocusRedirect";
+import { isAnyCommandSurfaceOpen } from "../commandSurface";
 
 /** The focused editor handles its own keys, including Enter in a mention menu. */
 export function useDictationSubmissionShortcut(input: {
@@ -19,7 +19,7 @@ export function useDictationSubmissionShortcut(input: {
   useEffect(() => {
     if (!input.enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
+      if (event.defaultPrevented || isAnyCommandSurfaceOpen(undefined, view)) return;
       const target = event.target;
       if (!isElementOfAnyWindow(target)) return;
       if (

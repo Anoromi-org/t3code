@@ -40,7 +40,6 @@ import {
   formatInlineContextReference,
   removeInlineContextReference,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isContextMenuOpen } from "../../contextMenuFallback";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { countPreparingComposerImages } from "./preparingComposerImages";
@@ -85,6 +84,7 @@ import { isInsideRestingComposerControlScope } from "./composerEventScope";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isSideChatCommandTarget, isSideChatShortcutTarget } from "./useChatShortcuts";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { isAnyCommandSurfaceOpen } from "../../commandSurface";
 
 const OPEN_MODAL_DIALOG_SELECTOR =
   ':is([data-slot="dialog-popup"], [data-slot="media-dialog-popup"], [data-slot="alert-dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="sidebar"][data-mobile="true"]):is([data-open],[data-ending-style])';
@@ -945,7 +945,7 @@ export function useComposerStash(input: {
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
-    if (isCommandPaletteOpen(view) || isRevertingCheckpoint()) return;
+    if (isAnyCommandSurfaceOpen(undefined, view) || isRevertingCheckpoint()) return;
     if (isContextMenuOpen() || view.document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) !== null)
       return;
     if (!embedded && view.document.querySelector(OPEN_SHEET_SELECTOR) !== null) return;

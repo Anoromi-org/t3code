@@ -9,6 +9,10 @@ import {
   type ProjectCommandState,
 } from "./ProjectCommands.ts";
 import type { ProjectRow } from "./ProjectStore.ts";
+import {
+  DEFAULT_PROJECT_HYPRNAV_SETTINGS,
+  type ProjectHyprnavOverride,
+} from "@t3tools/contracts/hyprnav";
 
 const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
 const projectId = ProjectId.make("project-scripts");
@@ -23,6 +27,7 @@ const row = (overrides: Partial<ProjectRow> = {}): ProjectRow => ({
   autoPull: false,
   faviconPath: null,
   projectIcon: null,
+  hyprnav: null,
   scripts: [],
   trackedFolders: [],
   pinnedAt: null,
@@ -82,6 +87,36 @@ describe("planProjectCommand", () => {
     const untouched = update(organized, {});
     assert.notProperty(untouched, "pinnedAt");
     assert.notProperty(untouched, "archivedAt");
+  });
+
+  it("starts projects inheriting Hyprnav defaults and carries an override or reset", () => {
+    const created = Result.getOrThrow(
+      plan({
+        type: "project.create",
+        commandId: CommandId.make("cmd-create"),
+        projectId,
+        title: "Scripts",
+        workspaceRoot: "/tmp/scripts",
+      }),
+    );
+    assert.isNull((created.payload as Record<string, unknown>).hyprnav);
+    const update = (change: { hyprnav?: ProjectHyprnavOverride; title?: string }) =>
+      payloadOf(
+        plan(
+          {
+            type: "project.meta.update",
+            commandId: CommandId.make("cmd-update"),
+            projectId,
+            ...change,
+          },
+          { project: row() },
+        ),
+      );
+    const override: ProjectHyprnavOverride = { ...DEFAULT_PROJECT_HYPRNAV_SETTINGS, bindings: [] };
+    assert.deepEqual(update({ hyprnav: override }).hyprnav, override);
+    // `null` returns the project to the device defaults; omitting it leaves the override alone.
+    assert.isNull(update({ hyprnav: null }).hyprnav);
+    assert.notProperty(update({ title: "Renamed" }), "hyprnav");
   });
 
   it("rejects a workspace root held by another active project", () => {

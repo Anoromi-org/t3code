@@ -15,7 +15,7 @@ import { pullRequestEnvironment } from "~/state/pullRequests";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import { isAnyCommandSurfaceOpen } from "~/commandSurface";
 
 import { GuideRail } from "./GuideRail";
 import { GuideStop } from "./GuideStop";
@@ -98,7 +98,7 @@ export function GuideTour({
 
   const stepFromKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-    if (isCommandPaletteOpen(view)) return;
+    if (isAnyCommandSurfaceOpen(undefined, view)) return;
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     // A configured shortcut on this key keeps it: only the typed letter counts then.
     const bound =

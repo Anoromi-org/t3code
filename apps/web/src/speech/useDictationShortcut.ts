@@ -2,7 +2,6 @@ import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { useEffect, useRef, type RefObject } from "react";
 
-import { isCommandPaletteOpen } from "../commandPaletteBus";
 import {
   ESCAPE_LAYER_SELECTOR,
   threadFindTakesEscape,
@@ -14,6 +13,7 @@ import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { backgroundVoiceInput } from "./voiceInputSession";
+import { isAnyCommandSurfaceOpen } from "../commandSurface";
 
 const HOLD_THRESHOLD_MS = 300;
 
@@ -210,7 +210,7 @@ export function useDictationShortcut(input: ShortcutInput) {
       const { speech } = current.current;
       if (
         event.defaultPrevented ||
-        isCommandPaletteOpen(view) ||
+        isAnyCommandSurfaceOpen(undefined, view) ||
         (isElementOfAnyWindow(event.target) && event.target.closest("[data-keybinding-capture]"))
       )
         return;
