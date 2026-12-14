@@ -23433,7 +23433,6 @@
       }
     ]
   ],
-  "6cce8921d6f40791": "Watch",
   "61276c283e6cbb9a": [
     "Live view unavailable: ",
     {
@@ -23441,17 +23440,7 @@
       "v": "v"
     }
   ],
-  "c6eb49cdc8bbd40f": [
-    "frame on workspace ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "87e2b1d20e52e73b": "Go there",
   "c9e33e578db39fb1": "Desktop agents",
-  "73ab5035cc34a615": "disconnected",
-  "804515e54f337959": "Lost the connection to hyprnav; this list may be stale.",
   "094915e833c2b842": "Hyprnav browser slot failed",
   "d6ad3ab336b1141c": "Hyprnav sync failed",
   "ea0fafd4c3243df5": "Hyprnav could not sync the active worktree.",
@@ -23565,5 +23554,10 @@
   "7955e37be6ecb030": "hyprland workspace navigation slots override checkout grouped same separate",
   "842ea98a8e89ddbb": "Turn fast mode off",
   "f9e0885b2af03640": "Turn fast mode on",
-  "ecc09733f023a863": "Chat: Focus composer"
+  "ecc09733f023a863": "Chat: Focus composer",
+  "f46d58376f4e65f4": "Screen capture is unavailable in this browser.",
+  "86a3a17ab96d0adc": ["workspace ", ["workspace"]],
+  "9afc4f5235e2c8b5": "Watch live view",
+  "76044a23aaf672cd": ["Go to ", ["agent"]],
+  "7a537f7543d1a0f2": "Lost the connection to hyprnav; this list may be stale."
 }

@@ -23574,7 +23574,6 @@
       }
     ]
   ],
-  "6cce8921d6f40791": "Titta",
   "61276c283e6cbb9a": [
     "Liveview är inte tillgänglig: ",
     {
@@ -23582,17 +23581,7 @@
       "v": "v"
     }
   ],
-  "c6eb49cdc8bbd40f": [
-    "ram på arbetsyta ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "87e2b1d20e52e73b": "Gå dit",
   "c9e33e578db39fb1": "Skrivbordsagenter",
-  "73ab5035cc34a615": "frånkopplad",
-  "804515e54f337959": "Anslutningen till hyprnav bröts, listan kan vara inaktuell.",
   "094915e833c2b842": "Hyprnavs webbläsarplats misslyckades",
   "d6ad3ab336b1141c": "Hyprnav-synkroniseringen misslyckades",
   "ea0fafd4c3243df5": "Hyprnav kunde inte synkronisera den aktiva worktree.",
@@ -23706,5 +23695,10 @@
   "7955e37be6ecb030": "hyprland arbetsyta navigering platser åsidosättning utcheckning grupperad samma separat",
   "842ea98a8e89ddbb": "Stäng av snabbläge",
   "f9e0885b2af03640": "Slå på snabbläge",
-  "ecc09733f023a863": "Chatt: fokusera på inmatningen"
+  "ecc09733f023a863": "Chatt: fokusera på inmatningen",
+  "f46d58376f4e65f4": "Skärminspelning är inte tillgänglig i den här webbläsaren.",
+  "86a3a17ab96d0adc": ["arbetsyta ", ["workspace"]],
+  "9afc4f5235e2c8b5": "Titta på liveview",
+  "76044a23aaf672cd": ["Gå till ", ["agent"]],
+  "7a537f7543d1a0f2": "Anslutningen till hyprnav bröts, listan kan vara inaktuell."
 }

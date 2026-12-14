@@ -25418,7 +25418,6 @@
       }
     ]
   ],
-  "6cce8921d6f40791": "Obserwuj",
   "61276c283e6cbb9a": [
     "Podgląd na żywo niedostępny: ",
     {
@@ -25426,17 +25425,7 @@
       "v": "v"
     }
   ],
-  "c6eb49cdc8bbd40f": [
-    "ramka na obszarze roboczym ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "87e2b1d20e52e73b": "Przejdź tam",
   "c9e33e578db39fb1": "Agenci pulpitu",
-  "73ab5035cc34a615": "rozłączono",
-  "804515e54f337959": "Utracono połączenie z hyprnav; ta lista może być nieaktualna.",
   "094915e833c2b842": "Slot przeglądarki Hyprnav nie powiódł się",
   "d6ad3ab336b1141c": "Synchronizacja Hyprnav nie powiodła się",
   "ea0fafd4c3243df5": "Hyprnav nie mógł zsynchronizować aktywnego worktree.",
@@ -25552,5 +25541,10 @@
   "7955e37be6ecb030": "hyprland obszar roboczy nawigacja sloty nadpisanie checkout zgrupowane te same osobne",
   "842ea98a8e89ddbb": "Wyłącz tryb szybki",
   "f9e0885b2af03640": "Włącz tryb szybki",
-  "ecc09733f023a863": "Czat: Fokus na composerze"
+  "ecc09733f023a863": "Czat: Fokus na composerze",
+  "f46d58376f4e65f4": "Przechwytywanie ekranu jest niedostępne w tej przeglądarce.",
+  "86a3a17ab96d0adc": ["obszar roboczy ", ["workspace"]],
+  "9afc4f5235e2c8b5": "Oglądaj podgląd na żywo",
+  "76044a23aaf672cd": ["Przejdź do ", ["agent"]],
+  "7a537f7543d1a0f2": "Utracono połączenie z hyprnav; ta lista może być nieaktualna."
 }

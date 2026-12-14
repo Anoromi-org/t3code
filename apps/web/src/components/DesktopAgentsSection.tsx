@@ -5,18 +5,19 @@
  */
 import type { DesktopHyprnavAgent } from "@t3tools/contracts";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
-import { Eye, EyeOff, Monitor, MoveRight, WifiOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDownIcon, Eye, EyeOff, MoveRight, WifiOff } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { cn } from "~/lib/utils";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { Button } from "~/components/ui/button";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { cn } from "~/lib/utils";
 import {
   desktopAgentStateVisual,
   hyprnavClient,
-  liveAgents,
+  runningAgents,
   useDesktopAgents,
 } from "../desktopAgentsStore";
+import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 
 /** The Watch view: the agent's window as a portal MediaStream. */
 function AgentPortal({
@@ -34,13 +35,16 @@ function AgentPortal({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches the MediaStream to the video element
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !stream) return;
+    if (!video) return;
     video.srcObject = stream;
-    void video.play().catch(() => {});
+    if (stream) void video.play().catch(() => {});
+    return () => {
+      video.srcObject = null;
+    };
   }, [stream]);
 
   return (
-    <div className="relative overflow-hidden rounded-md border border-border bg-black">
+    <div className="relative overflow-hidden rounded-lg border border-border bg-black">
       <video
         ref={videoRef}
         muted
@@ -54,14 +58,11 @@ function AgentPortal({
           </T>
         </div>
       ) : null}
-      <button
-        type="button"
-        onClick={onClose}
-        className="absolute top-1.5 right-1.5 rounded bg-black/60 p-1 text-white/80 hover:text-white"
-        aria-label={gt`Stop watching`}
-      >
-        <EyeOff className="size-3.5" />
-      </button>
+      <div className="absolute top-1.5 right-1.5">
+        <Button variant="overlay" size="icon-xs" onClick={onClose} aria-label={gt`Stop watching`}>
+          <EyeOff aria-hidden className="size-3.5" />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -71,16 +72,26 @@ function AgentRow({ agent }: { agent: DesktopHyprnavAgent }) {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [error, setError] = useState<string | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const gt = useGT();
-  const visual = desktopAgentStateVisual(agent.state, useMessages());
-  const target = agent.current_target;
-  const goThere = () => {
-    void hyprnavClient?.goto(agent.environment_id, agent.slot_index);
-  };
-  const canWatch = Boolean(target) && agent.state !== "finished";
-
   /** Bumped on every start and stop, so a capture that resolves late is dropped. */
   const requestRef = useRef(0);
+  const gt = useGT();
+  const resolveMessage = useMessages();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the portal capture tracks on unmount
+  useEffect(
+    () => () => {
+      requestRef.current += 1;
+      const current = streamRef.current;
+      streamRef.current = null;
+      if (current) for (const track of current.getTracks()) track.stop();
+    },
+    [],
+  );
+
+  const visual = desktopAgentStateVisual(agent.state, resolveMessage);
+  const target = agent.current_target;
+  const canWatch = Boolean(target);
+  const rowDisabled = !watching && !canWatch;
 
   const stopStream = () => {
     requestRef.current += 1;
@@ -90,8 +101,15 @@ function AgentRow({ agent }: { agent: DesktopHyprnavAgent }) {
     if (current) for (const track of current.getTracks()) track.stop();
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the portal capture tracks on unmount
-  useEffect(() => stopStream, [stopStream]);
+  const stopWatching = () => {
+    setWatching(false);
+    setError(null);
+    stopStream();
+  };
+
+  const goThere = () => {
+    void hyprnavClient?.goto(agent.environment_id, agent.slot_index);
+  };
 
   /**
    * Not awaited: awaiting spends the click's transient user activation and
@@ -105,15 +123,17 @@ function AgentRow({ agent }: { agent: DesktopHyprnavAgent }) {
 
   const toggleWatch = () => {
     if (watching) {
-      setWatching(false);
-      setError(null);
-      stopStream();
+      stopWatching();
       return;
     }
     if (!target) return;
     setWatching(true);
     setError(null);
     void hyprnavClient?.screencast(target);
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setError(gt`Screen capture is unavailable in this browser.`);
+      return;
+    }
     requestRef.current += 1;
     const request = requestRef.current;
     navigator.mediaDevices
@@ -122,6 +142,15 @@ function AgentRow({ agent }: { agent: DesktopHyprnavAgent }) {
         if (request !== requestRef.current) {
           for (const track of next.getTracks()) track.stop();
           return;
+        }
+        const onEnded = () => {
+          if (streamRef.current !== next) return;
+          setWatching(false);
+          setError(null);
+          stopStream();
+        };
+        for (const track of next.getTracks()) {
+          track.addEventListener("ended", onEnded, { once: true });
         }
         streamRef.current = next;
         setStream(next);
@@ -132,92 +161,171 @@ function AgentRow({ agent }: { agent: DesktopHyprnavAgent }) {
       });
   };
 
+  const subtitle = [
+    watching ? gt`Watching` : null,
+    visual.label,
+    agent.last_action,
+    agent.action_count > 0
+      ? gt`${plural(
+          { count: agent.action_count },
+          {
+            one: part`${{ count: agent.action_count }} action`,
+            other: part`${{ count: agent.action_count }} actions`,
+          },
+        )}`
+      : null,
+    gt`workspace ${{ workspace: agent.workspace_id }}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className="rounded-md border border-border/60 bg-card/40 p-2">
-      <div className="flex items-center gap-2">
-        <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", visual.dotClass)} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{agent.label}</span>
-        <span className="text-xs text-muted-foreground">{visual.label}</span>
-      </div>
-      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-        <Monitor aria-hidden className="size-3" />
-        <span className="truncate">
-          <T>
-            frame on workspace <Var>{agent.workspace_id}</Var>
-          </T>
-          {agent.last_action ? ` · ${agent.last_action}` : ""}
-          {agent.action_count > 0
-            ? ` · ${gt`${plural({ count: agent.action_count }, { one: part`${{ count: agent.action_count }} action`, other: part`${{ count: agent.action_count }} actions` })}`}`
-            : ""}
-        </span>
-      </div>
-      <div className="mt-2 flex gap-1.5">
-        <Button
-          size="xs"
-          variant={watching ? "secondary" : "outline"}
-          disabled={!canWatch}
-          onPointerDown={preAnswer}
-          onClick={toggleWatch}
+    <li className="flex flex-col">
+      <div className="group relative flex items-center rounded-lg">
+        <SharedTooltipTrigger
+          render={
+            <ThreadDetailsControl
+              size="sm"
+              variant="ghost"
+              part="row"
+              multiline
+              disabled={rowDisabled}
+              aria-pressed={watching}
+              data-pressed={watching ? "" : undefined}
+              onPointerDown={preAnswer}
+              onClick={toggleWatch}
+            />
+          }
+          label={watching ? gt`Stop watching` : gt`Watch live view`}
+          side="left"
+          disabled={rowDisabled}
         >
-          <Eye className="size-3" />
-          {watching ? gt`Watching` : gt({ context: "verb, opens a live view" })`Watch`}
-        </Button>
-        <Button size="xs" variant="ghost" onClick={goThere}>
-          <MoveRight className="size-3" />
-          <T>Go there</T>
-        </Button>
+          {watching ? (
+            <Eye aria-hidden className="size-4 shrink-0 text-primary" />
+          ) : (
+            <span aria-hidden className="inline-flex size-4 shrink-0 items-center justify-center">
+              <span className={cn("size-2 rounded-full", visual.dotClass)} />
+            </span>
+          )}
+          {/* The end padding keeps text clear of the hover Go there button. */}
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5 pe-6">
+            <span className="truncate text-sm font-medium leading-4 text-foreground/85">
+              {agent.label}
+            </span>
+            <span className="truncate text-2xs font-normal leading-4 text-muted-foreground">
+              {subtitle}
+            </span>
+          </span>
+        </SharedTooltipTrigger>
+        <div className="pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+          <SharedTooltipTrigger
+            render={
+              <ThreadDetailsControl
+                size="icon-xs"
+                variant="ghost"
+                part="icon"
+                aria-label={gt`Go to ${{ agent: agent.label }}`}
+                onClick={goThere}
+              />
+            }
+            label={gt`Go there`}
+            side="left"
+          >
+            <MoveRight aria-hidden className="size-3.5" />
+          </SharedTooltipTrigger>
+        </div>
       </div>
       {watching ? (
-        <div className="mt-2">
-          <AgentPortal
-            stream={stream}
-            error={error}
-            onClose={() => {
-              setWatching(false);
-              setError(null);
-              stopStream();
-            }}
-          />
+        <div className="mt-1.5 mb-1">
+          <AgentPortal stream={stream} error={error} onClose={stopWatching} />
         </div>
       ) : null}
-    </div>
+    </li>
   );
 }
 
-/** Returns null when the bridge is absent (browser build, other platforms) or nothing is registered. */
+function DesktopAgentsContent({
+  agents,
+  connected,
+}: {
+  agents: ReadonlyArray<DesktopHyprnavAgent>;
+  connected: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const gt = useGT();
+  const headingId = useId();
+  const listId = useId();
+  const disconnectedMessage = gt`Lost the connection to hyprnav; this list may be stale.`;
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="border-border/65 px-2 py-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:border-t"
+    >
+      <div className="flex items-center gap-1">
+        <h3 className="min-w-0 flex-1">
+          <ThreadDetailsControl
+            size="sm"
+            variant="ghost"
+            part="row"
+            aria-expanded={expanded}
+            aria-controls={expanded ? listId : undefined}
+            onClick={() => setExpanded((value) => !value)}
+            className="justify-between"
+          >
+            <span
+              id={headingId}
+              className="min-w-0 truncate text-2xs font-medium text-muted-foreground"
+            >
+              <T>Desktop agents</T>
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+              <span className="text-2xs font-medium tabular-nums">{agents.length}</span>
+              <ChevronDownIcon
+                aria-hidden
+                className={cn("size-3.5 shrink-0 transition-transform", !expanded && "-rotate-90")}
+              />
+            </span>
+          </ThreadDetailsControl>
+        </h3>
+        {!connected ? (
+          <SharedTooltipTrigger
+            render={
+              <span
+                role="img"
+                tabIndex={0}
+                aria-label={disconnectedMessage}
+                className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-warning outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              />
+            }
+            label={disconnectedMessage}
+            side="left"
+          >
+            <WifiOff aria-hidden className="size-3.5" />
+          </SharedTooltipTrigger>
+        ) : null}
+      </div>
+      {expanded ? (
+        <ul
+          id={listId}
+          data-thread-details-desktop-agents-list
+          className="m-0 list-none p-0 pt-0.5"
+        >
+          {agents.map((agent) => (
+            <AgentRow key={agent.agent_id} agent={agent} />
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+/** Returns null when the bridge is absent (browser build, other platforms) or no agents are running. */
 export function DesktopAgentsSection() {
   const { agents: all, connected } = useDesktopAgents();
-  const agents = liveAgents(all);
+  const agents = runningAgents(all);
   if (!agents || agents.length === 0) {
     return null;
   }
-  return (
-    <section className="flex flex-col gap-1.5 p-2">
-      <div className="flex items-center justify-between px-1">
-        <span className="text-xs font-medium text-muted-foreground">
-          <T>Desktop agents</T>
-        </span>
-        {connected ? (
-          <span className="text-xs text-muted-foreground">{agents.length}</span>
-        ) : (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span className="flex items-center gap-1 text-xs text-warning">
-                  <WifiOff aria-hidden className="size-3" />
-                  <T>disconnected</T>
-                </span>
-              }
-            />
-            <TooltipPopup side="top">
-              <T>Lost the connection to hyprnav; this list may be stale.</T>
-            </TooltipPopup>
-          </Tooltip>
-        )}
-      </div>
-      {agents.map((agent) => (
-        <AgentRow key={agent.agent_id} agent={agent} />
-      ))}
-    </section>
-  );
+  return <DesktopAgentsContent agents={agents} connected={connected} />;
 }

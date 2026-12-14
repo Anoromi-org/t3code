@@ -23800,7 +23800,6 @@
       }
     ]
   ],
-  "6cce8921d6f40791": "Ansehen",
   "61276c283e6cbb9a": [
     "Live-Ansicht nicht verfügbar: ",
     {
@@ -23808,17 +23807,7 @@
       "v": "v"
     }
   ],
-  "c6eb49cdc8bbd40f": [
-    "Frame auf Arbeitsbereich ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "87e2b1d20e52e73b": "Dorthin wechseln",
   "c9e33e578db39fb1": "Desktop-Agenten",
-  "73ab5035cc34a615": "getrennt",
-  "804515e54f337959": "Verbindung zu hyprnav verloren, diese Liste ist eventuell veraltet.",
   "094915e833c2b842": "Hyprnav-Browser-Slot fehlgeschlagen",
   "d6ad3ab336b1141c": "Hyprnav-Synchronisierung fehlgeschlagen",
   "ea0fafd4c3243df5": "Hyprnav konnte den aktiven Worktree nicht synchronisieren.",
@@ -23932,5 +23921,10 @@
   "7955e37be6ecb030": "hyprland arbeitsbereich navigation slots überschreibung checkout gruppiert gleich getrennt",
   "842ea98a8e89ddbb": "Schnellmodus ausschalten",
   "f9e0885b2af03640": "Schnellmodus einschalten",
-  "ecc09733f023a863": "Chat: Eingabefeld fokussieren"
+  "ecc09733f023a863": "Chat: Eingabefeld fokussieren",
+  "f46d58376f4e65f4": "Bildschirmaufnahme ist in diesem Browser nicht verfügbar.",
+  "86a3a17ab96d0adc": ["Arbeitsbereich ", ["workspace"]],
+  "9afc4f5235e2c8b5": "Live-Ansicht beobachten",
+  "76044a23aaf672cd": ["Wechseln zu ", ["agent"]],
+  "7a537f7543d1a0f2": "Verbindung zu hyprnav verloren, diese Liste ist eventuell veraltet."
 }

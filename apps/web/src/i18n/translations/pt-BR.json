@@ -23746,7 +23746,6 @@
       }
     ]
   ],
-  "6cce8921d6f40791": "Assistir",
   "61276c283e6cbb9a": [
     "Visualização ao vivo indisponível: ",
     {
@@ -23754,17 +23753,7 @@
       "v": "v"
     }
   ],
-  "c6eb49cdc8bbd40f": [
-    "frame no workspace ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "87e2b1d20e52e73b": "Ir até lá",
   "c9e33e578db39fb1": "Agentes de desktop",
-  "73ab5035cc34a615": "desconectado",
-  "804515e54f337959": "A conexão com o hyprnav foi perdida; esta lista pode estar desatualizada.",
   "094915e833c2b842": "Falha no slot de navegador do Hyprnav",
   "d6ad3ab336b1141c": "Falha na sincronização com o Hyprnav",
   "ea0fafd4c3243df5": "O Hyprnav não conseguiu sincronizar o worktree ativo.",
@@ -23878,5 +23867,10 @@
   "7955e37be6ecb030": "hyprland workspace navegação slots substituição checkout agrupado igual separado",
   "842ea98a8e89ddbb": "Desativar o modo rápido",
   "f9e0885b2af03640": "Ativar o modo rápido",
-  "ecc09733f023a863": "Chat: focar o compositor"
+  "ecc09733f023a863": "Chat: focar o compositor",
+  "f46d58376f4e65f4": "A captura de tela não está disponível neste navegador.",
+  "86a3a17ab96d0adc": ["workspace ", ["workspace"]],
+  "9afc4f5235e2c8b5": "Assistir à visualização ao vivo",
+  "76044a23aaf672cd": ["Ir para ", ["agent"]],
+  "7a537f7543d1a0f2": "A conexão com o hyprnav foi perdida; esta lista pode estar desatualizada."
 }
