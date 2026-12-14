@@ -12666,13 +12666,8 @@
   "dd83640dc62cf7aa": "Managed",
   "967487b07cc1da7e": "Absolute workspace",
   "42dda6495686f82c": [["count", "plural", { "one": [["count"], " action"], "other": [["count"], " actions"] }]],
-  "6cce8921d6f40791": "Watch",
   "61276c283e6cbb9a": ["Live view unavailable: ", { "i": 1, "v": "v" }],
-  "c6eb49cdc8bbd40f": ["frame on workspace ", { "i": 1, "v": "v" }],
-  "87e2b1d20e52e73b": "Go there",
   "c9e33e578db39fb1": "Desktop agents",
-  "73ab5035cc34a615": "disconnected",
-  "804515e54f337959": "Lost the connection to hyprnav; this list may be stale.",
   "094915e833c2b842": "Hyprnav browser slot failed",
   "d6ad3ab336b1141c": "Hyprnav sync failed",
   "ea0fafd4c3243df5": "Hyprnav could not sync the active worktree.",
@@ -12798,5 +12793,10 @@
   "9d2acc443ef78fba": ["This link's app reference has a detail value longer than ", ["max"], " characters, so T3 Code did not open it."],
   "fd2b8f774e58f290": ["From ", ["app"]],
   "50e68720d55c0998": "From another app",
-  "7b57448fdda498bb": ["App reference, ", ["label"]]
+  "7b57448fdda498bb": ["App reference, ", ["label"]],
+  "f46d58376f4e65f4": "Screen capture is unavailable in this browser.",
+  "86a3a17ab96d0adc": ["workspace ", ["workspace"]],
+  "9afc4f5235e2c8b5": "Watch live view",
+  "76044a23aaf672cd": ["Go to ", ["agent"]],
+  "7a537f7543d1a0f2": "Lost the connection to hyprnav; this list may be stale."
 }

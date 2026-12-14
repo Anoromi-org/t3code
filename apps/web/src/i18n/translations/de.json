@@ -13454,13 +13454,8 @@
   "dd83640dc62cf7aa": "Verwaltet",
   "967487b07cc1da7e": "Fester Arbeitsbereich",
   "42dda6495686f82c": [["count", "plural", { "one": [["count"], " Aktion"], "other": [["count"], " Aktionen"] }]],
-  "6cce8921d6f40791": "Ansehen",
   "61276c283e6cbb9a": ["Live-Ansicht nicht verfügbar: ", { "i": 1, "v": "v" }],
-  "c6eb49cdc8bbd40f": ["Frame auf Arbeitsbereich ", { "i": 1, "v": "v" }],
-  "87e2b1d20e52e73b": "Dorthin wechseln",
   "c9e33e578db39fb1": "Desktop-Agenten",
-  "73ab5035cc34a615": "getrennt",
-  "804515e54f337959": "Verbindung zu hyprnav verloren, diese Liste ist eventuell veraltet.",
   "094915e833c2b842": "Hyprnav-Browser-Slot fehlgeschlagen",
   "d6ad3ab336b1141c": "Hyprnav-Synchronisierung fehlgeschlagen",
   "ea0fafd4c3243df5": "Hyprnav konnte den aktiven Worktree nicht synchronisieren.",
@@ -13586,5 +13581,10 @@
   "9d2acc443ef78fba": ["Die App-Referenz dieses Links hat einen Detailwert mit mehr als ", ["max"], " Zeichen, daher hat T3 Code ihn nicht geöffnet."],
   "fd2b8f774e58f290": ["Von ", ["app"]],
   "50e68720d55c0998": "Von einer anderen App",
-  "7b57448fdda498bb": ["App-Referenz, ", ["label"]]
+  "7b57448fdda498bb": ["App-Referenz, ", ["label"]],
+  "f46d58376f4e65f4": "Bildschirmaufnahme ist in diesem Browser nicht verfügbar.",
+  "86a3a17ab96d0adc": ["Arbeitsbereich ", ["workspace"]],
+  "9afc4f5235e2c8b5": "Live-Ansicht beobachten",
+  "76044a23aaf672cd": ["Wechseln zu ", ["agent"]],
+  "7a537f7543d1a0f2": "Verbindung zu hyprnav verloren, diese Liste ist eventuell veraltet."
 }

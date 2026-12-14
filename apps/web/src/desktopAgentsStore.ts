@@ -195,9 +195,12 @@ export function useDesktopAgents(): DesktopAgentsSnapshot {
   return useSyncExternalStore(subscribeToDesktopAgents, readSnapshot, readServerSnapshot);
 }
 
-/** Live agents only: hyprnav keeps finished ones until the daemon restarts. */
-export function liveAgents(
+/** Running agents only: idle sessions boot with MCP and finished ones linger until daemon restart. */
+export function runningAgents(
   agents: ReadonlyArray<DesktopHyprnavAgent> | null,
 ): ReadonlyArray<DesktopHyprnavAgent> | null {
-  return agents?.filter((agent) => agent.state !== "finished") ?? null;
+  return (
+    agents?.filter((agent) => agent.state === "working" || agent.state === "waiting_for_user") ??
+    null
+  );
 }

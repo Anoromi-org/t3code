@@ -12940,13 +12940,8 @@
   "dd83640dc62cf7aa": "Hanterad",
   "967487b07cc1da7e": "Fast arbetsyta",
   "42dda6495686f82c": [["count", "plural", { "one": [["count"], " åtgärd"], "other": [["count"], " åtgärder"] }]],
-  "6cce8921d6f40791": "Titta",
   "61276c283e6cbb9a": ["Liveview är inte tillgänglig: ", { "i": 1, "v": "v" }],
-  "c6eb49cdc8bbd40f": ["ram på arbetsyta ", { "i": 1, "v": "v" }],
-  "87e2b1d20e52e73b": "Gå dit",
   "c9e33e578db39fb1": "Skrivbordsagenter",
-  "73ab5035cc34a615": "frånkopplad",
-  "804515e54f337959": "Anslutningen till hyprnav bröts, listan kan vara inaktuell.",
   "094915e833c2b842": "Hyprnavs webbläsarplats misslyckades",
   "d6ad3ab336b1141c": "Hyprnav-synkroniseringen misslyckades",
   "ea0fafd4c3243df5": "Hyprnav kunde inte synkronisera den aktiva worktree.",
@@ -13072,5 +13067,10 @@
   "9d2acc443ef78fba": ["Den här länkens appreferens har ett detaljvärde som är längre än ", ["max"], " tecken, så T3 Code öppnade den inte."],
   "fd2b8f774e58f290": ["Från ", ["app"]],
   "50e68720d55c0998": "Från en annan app",
-  "7b57448fdda498bb": ["Appreferens, ", ["label"]]
+  "7b57448fdda498bb": ["Appreferens, ", ["label"]],
+  "f46d58376f4e65f4": "Skärminspelning är inte tillgänglig i den här webbläsaren.",
+  "86a3a17ab96d0adc": ["arbetsyta ", ["workspace"]],
+  "9afc4f5235e2c8b5": "Titta på liveview",
+  "76044a23aaf672cd": ["Gå till ", ["agent"]],
+  "7a537f7543d1a0f2": "Anslutningen till hyprnav bröts, listan kan vara inaktuell."
 }

@@ -13248,13 +13248,8 @@
   "dd83640dc62cf7aa": "Géré",
   "967487b07cc1da7e": "Espace de travail fixe",
   "42dda6495686f82c": [["count", "plural", { "one": [["count"], " action"], "other": [["count"], " actions"] }]],
-  "6cce8921d6f40791": "Regarder",
   "61276c283e6cbb9a": ["Vue en direct indisponible : ", { "i": 1, "v": "v" }],
-  "c6eb49cdc8bbd40f": ["cadre sur l’espace de travail ", { "i": 1, "v": "v" }],
-  "87e2b1d20e52e73b": "Y aller",
   "c9e33e578db39fb1": "Agents de bureau",
-  "73ab5035cc34a615": "déconnecté",
-  "804515e54f337959": "Connexion à hyprnav perdue ; cette liste peut être obsolète.",
   "094915e833c2b842": "Échec de l’emplacement de navigateur Hyprnav",
   "d6ad3ab336b1141c": "Échec de la synchronisation Hyprnav",
   "ea0fafd4c3243df5": "Hyprnav n’a pas pu synchroniser le worktree actif.",
@@ -13391,5 +13386,10 @@
   "9d2acc443ef78fba": ["La référence d’app de ce lien a une valeur de détail de plus de ", ["max"], " caractères, T3 Code ne l’a donc pas ouvert."],
   "fd2b8f774e58f290": ["De ", ["app"]],
   "50e68720d55c0998": "D’une autre app",
-  "7b57448fdda498bb": ["Référence d’app, ", ["label"]]
+  "7b57448fdda498bb": ["Référence d’app, ", ["label"]],
+  "f46d58376f4e65f4": "La capture d’écran n’est pas disponible dans ce navigateur.",
+  "86a3a17ab96d0adc": ["espace de travail ", ["workspace"]],
+  "9afc4f5235e2c8b5": "Regarder la vue en direct",
+  "76044a23aaf672cd": ["Aller à ", ["agent"]],
+  "7a537f7543d1a0f2": "Connexion à hyprnav perdue ; cette liste peut être obsolète."
 }

@@ -13160,13 +13160,8 @@
   "dd83640dc62cf7aa": "Gerenciado",
   "967487b07cc1da7e": "Workspace fixo",
   "42dda6495686f82c": [["count", "plural", { "one": [["count"], " ação"], "other": [["count"], " ações"] }]],
-  "6cce8921d6f40791": "Assistir",
   "61276c283e6cbb9a": ["Visualização ao vivo indisponível: ", { "i": 1, "v": "v" }],
-  "c6eb49cdc8bbd40f": ["frame no workspace ", { "i": 1, "v": "v" }],
-  "87e2b1d20e52e73b": "Ir até lá",
   "c9e33e578db39fb1": "Agentes de desktop",
-  "73ab5035cc34a615": "desconectado",
-  "804515e54f337959": "A conexão com o hyprnav foi perdida; esta lista pode estar desatualizada.",
   "094915e833c2b842": "Falha no slot de navegador do Hyprnav",
   "d6ad3ab336b1141c": "Falha na sincronização com o Hyprnav",
   "ea0fafd4c3243df5": "O Hyprnav não conseguiu sincronizar o worktree ativo.",
@@ -13292,5 +13287,10 @@
   "9d2acc443ef78fba": ["A referência de app deste link tem um valor de detalhe com mais de ", ["max"], " caracteres, então o T3 Code não o abriu."],
   "fd2b8f774e58f290": ["De ", ["app"]],
   "50e68720d55c0998": "De outro app",
-  "7b57448fdda498bb": ["Referência de app, ", ["label"]]
+  "7b57448fdda498bb": ["Referência de app, ", ["label"]],
+  "f46d58376f4e65f4": "A captura de tela não está disponível neste navegador.",
+  "86a3a17ab96d0adc": ["workspace ", ["workspace"]],
+  "9afc4f5235e2c8b5": "Assistir à visualização ao vivo",
+  "76044a23aaf672cd": ["Ir para ", ["agent"]],
+  "7a537f7543d1a0f2": "A conexão com o hyprnav foi perdida; esta lista pode estar desatualizada."
 }
