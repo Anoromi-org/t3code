@@ -188,7 +188,12 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
   };
 
   const onKeyUp = (event: KeyboardEvent) => {
-    if (event.key === "Control") dispatch({ type: "commit" });
+    if (
+      event.key === "Control" ||
+      (!event.ctrlKey && event.key !== "ArrowUp" && event.key !== "ArrowDown")
+    ) {
+      dispatch({ type: "commit" });
+    }
   };
   const onBlur = () => dispatch({ type: "cancel" });
   // Once shown, the list's own backdrop takes outside presses.

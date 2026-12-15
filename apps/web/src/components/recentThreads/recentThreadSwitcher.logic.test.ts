@@ -56,3 +56,18 @@ it("cycles when Ctrl+Enter is bound to the next thread", () => {
     backwards: false,
   });
 });
+
+it("steps with ArrowDown, ArrowUp, and ISO_Left_Tab while Control is held", () => {
+  assert.deepEqual(switcherKeyEvent({ key: "ArrowDown", ctrlKey: true, shiftKey: false }, null), {
+    type: "tab",
+    backwards: false,
+  });
+  assert.deepEqual(switcherKeyEvent({ key: "ArrowUp", ctrlKey: true, shiftKey: false }, null), {
+    type: "tab",
+    backwards: true,
+  });
+  assert.deepEqual(switcherKeyEvent({ key: "ISO_Left_Tab", ctrlKey: true, shiftKey: true }, null), {
+    type: "tab",
+    backwards: true,
+  });
+});
