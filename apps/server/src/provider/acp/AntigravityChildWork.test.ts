@@ -783,6 +783,153 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
   );
 
   it.effect(
+    "stops tracking detached children after system stop-all or subagent error notices until revived",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profile = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-system-stop-" });
+        const neverReported = "0a591388-d9d9-439d-a2a0-90932fd25b39";
+        const errored = "ca84206c-405d-4b69-ac23-43260c750580";
+        const writeJson = (segments: ReadonlyArray<string>, value: unknown) => {
+          const file = path.join(profile, "antigravity-acp", "brain", ...segments);
+          return fs
+            .makeDirectory(path.dirname(file), { recursive: true })
+            .pipe(Effect.andThen(fs.writeFileString(file, JSON.stringify(value))));
+        };
+
+        // Child 1 reported once, received a follow-up instruction, then was stopped by force-cancel.
+        yield* writeJson([ROOT, ".system_generated", "subagents", `${CHILD}.json`], {
+          conversationId: CHILD,
+          subagentDescriptor: { typeName: "self", role: "Planner" },
+          state: "SUBAGENT_STATE_ALIVE",
+        });
+        yield* writeJson([CHILD, ".system_generated", "messages", "launch.json"], {
+          sender: ROOT,
+          timestamp: "2026-12-09T06:22:16.000Z",
+          content: "Write plan",
+          sourceMetadata: {
+            tool: {
+              conversationId: ROOT,
+              toolCall: { id: "call_reinstructed", name: "invoke_subagent" },
+            },
+          },
+        });
+        yield* writeJson([ROOT, ".system_generated", "messages", "report.json"], {
+          sender: CHILD,
+          timestamp: "2026-12-09T06:27:19.000Z",
+          content: "Plan ready",
+        });
+        yield* writeJson([CHILD, ".system_generated", "messages", "followup.json"], {
+          sender: ROOT,
+          timestamp: "2026-12-09T06:31:46.000Z",
+          content: "Implement now",
+        });
+        yield* writeJson([CHILD, ".system_generated", "logs", "transcript.jsonl"], {
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          created_at: "2026-12-09T06:32:00Z",
+        });
+
+        // Child 2 never reported before the force-cancellation notice arrived.
+        yield* writeJson([ROOT, ".system_generated", "subagents", `${neverReported}.json`], {
+          conversationId: neverReported,
+          subagentDescriptor: { typeName: "self", role: "Helper" },
+          state: "SUBAGENT_STATE_ALIVE",
+        });
+        yield* writeJson([neverReported, ".system_generated", "messages", "launch.json"], {
+          sender: ROOT,
+          timestamp: "2026-12-09T06:35:00.000Z",
+          content: "Inspect logs",
+          sourceMetadata: {
+            tool: {
+              conversationId: ROOT,
+              toolCall: { id: "call_unreported", name: "invoke_subagent" },
+            },
+          },
+        });
+        yield* writeJson([neverReported, ".system_generated", "logs", "transcript.jsonl"], {
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          created_at: "2026-12-09T06:36:00Z",
+        });
+
+        // Global stop notice with root conversationId metadata still stops every earlier child.
+        yield* writeJson([ROOT, ".system_generated", "messages", "stop.json"], {
+          sender: "system",
+          priority: "MESSAGE_PRIORITY_LOW",
+          timestamp: "2026-12-09T06:44:41.000Z",
+          content:
+            "[Notice] All your subagents and background tasks have been stopped due to user force cancellation. If you want a subagent to continue working, it needs to be revived by sending it a new message.",
+          sourceMetadata: {
+            conversationId: ROOT,
+            rootConversationId: ROOT,
+          },
+        });
+
+        expect(
+          yield* readAntigravityChildrenAtWork({
+            profileDirectory: profile,
+            rootSessionId: ROOT,
+            toolCallIds: ["call_reinstructed", "call_unreported"],
+          }),
+        ).toEqual({ atWork: [], parked: [], ended: [] });
+        expect(
+          yield* readAntigravityDetachedChildrenAtWork({
+            profileDirectory: profile,
+            rootSessionId: ROOT,
+          }),
+        ).toEqual([]);
+
+        // Reviving child 1 after the stop notice makes it active again; a sibling error notice
+        // only clears the errored sibling.
+        yield* writeJson([CHILD, ".system_generated", "messages", "revive.json"], {
+          sender: ROOT,
+          timestamp: "2026-12-09T07:00:00.000Z",
+          content: "Resume implementation",
+        });
+        yield* writeJson([ROOT, ".system_generated", "subagents", `${errored}.json`], {
+          conversationId: errored,
+          subagentDescriptor: { typeName: "self", role: "Fixer" },
+          state: "SUBAGENT_STATE_ALIVE",
+        });
+        yield* writeJson([errored, ".system_generated", "messages", "launch.json"], {
+          sender: ROOT,
+          timestamp: "2026-12-09T07:01:00.000Z",
+          content: "Fix blockers",
+          sourceMetadata: {
+            tool: {
+              conversationId: ROOT,
+              toolCall: { id: "call_errored", name: "invoke_subagent" },
+            },
+          },
+        });
+        yield* writeJson([ROOT, ".system_generated", "messages", "error.json"], {
+          sender: "system",
+          priority: "MESSAGE_PRIORITY_HIGH",
+          timestamp: "2026-12-09T07:02:00.000Z",
+          content: `The subagent Fixer (self) with id "${errored}" encountered an error and has either stopped or failed to start execution: UNAVAILABLE (code 503)`,
+        });
+
+        expect(
+          yield* readAntigravityChildrenAtWork({
+            profileDirectory: profile,
+            rootSessionId: ROOT,
+            toolCallIds: ["call_reinstructed", "call_unreported", "call_errored"],
+          }),
+        ).toEqual({ atWork: ["call_reinstructed"], parked: [], ended: [] });
+        expect(
+          (yield* readAntigravityDetachedChildrenAtWork({
+            profileDirectory: profile,
+            rootSessionId: ROOT,
+          })).map((child) => child.nativeTaskId),
+        ).toEqual(["call_reinstructed"]);
+      }),
+  );
+
+  it.effect(
     "detects undelivered low-priority background task cancellations unless system stopped them",
     () =>
       Effect.gen(function* () {
