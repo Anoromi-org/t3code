@@ -9,6 +9,19 @@
 let
   cfg = config.programs.t3code;
   system = pkgs.stdenv.hostPlatform.system;
+  # Evaluate the dev runtime from the importing config's nixpkgs at Home Manager
+  # build time so Electron's glibc matches the host GPU driver (non-nixos-gpu)
+  # without running `nix develop` on launch.
+  localPnpm = pkgs.callPackage "${self.outPath}/nix/pnpm.nix" { };
+  localElectron = pkgs.callPackage "${self.outPath}/nix/electron.nix" { };
+  localDevEnv = import "${self.outPath}/nix/dev-env.nix" {
+    inherit pkgs;
+    pnpm = localPnpm;
+    t3codeElectron = localElectron;
+  };
+  localEnvExports = lib.concatStringsSep "\n" (
+    lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}") localDevEnv.env
+  );
   localLauncher = pkgs.writeShellApplication {
     name = cfg.local.commandName;
     # Keep writeShellApplication from changing PATH before the user environment
@@ -41,21 +54,12 @@ let
       # shellcheck disable=SC1091
       source ${lib.escapeShellArg "${self.outPath}/nix/local-launch-environment.sh"}
       t3code_capture_local_launch_environment
-      export PATH=${
-        lib.makeBinPath [
-          pkgs.bashInteractive
-          pkgs.coreutils
-          pkgs.nix
-          pkgs.util-linux
-        ]
-      }:"$PATH"
+      export PATH=${lib.escapeShellArg localDevEnv.runtimePath}:"$PATH"
+      ${localEnvExports}
+      # shellcheck disable=SC1091
+      source ${lib.escapeShellArg "${localDevEnv.pkgConfigEnv}"}
 
-      # Build the dev shell from the importing config's nixpkgs so Electron's
-      # glibc matches the host GPU driver (non-nixos-gpu) built from it.
-      t3code_run_local_launch ${lib.getExe pkgs.nix} develop --impure \
-        --override-input nixpkgs ${lib.escapeShellArg "path:${pkgs.path}"} \
-        ${lib.escapeShellArg "${self.outPath}#default"} \
-        --command bash "$repo_root/scripts/run-local-desktop.sh" "$repo_root" "$@"
+      t3code_run_local_launch ${lib.getExe pkgs.bashInteractive} "$repo_root/scripts/run-local-desktop.sh" "$repo_root" "$@"
     '';
   };
   # Picks which checkout the local launcher runs. Candidates are the current

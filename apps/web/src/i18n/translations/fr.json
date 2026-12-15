@@ -23971,5 +23971,17 @@
   "86a3a17ab96d0adc": ["espace de travail ", ["workspace"]],
   "9afc4f5235e2c8b5": "Regarder la vue en direct",
   "76044a23aaf672cd": ["Aller à ", ["agent"]],
-  "7a537f7543d1a0f2": "Connexion à hyprnav perdue ; cette liste peut être obsolète."
+  "7a537f7543d1a0f2": "Connexion à hyprnav perdue ; cette liste peut être obsolète.",
+  "99ba5a895978689c": "Impossible de redémarrer le build local",
+  "2e9e3e3ea003397e": "Échec du build local.",
+  "6ff08cb299ae4e68": "Échec de la recompilation locale",
+  "b686f7c6dd3c599e": "Échec du build local. Cliquer pour réessayer.",
+  "28357185d97012fa": "Recompile et redémarre T3 Code depuis le dépôt local. Revient automatiquement en arrière si le démarrage échoue.",
+  "c8a42fa28fd38bd3": "Retour au build précédent effectué",
+  "c57161a75e4747b8": "Fermer la notification de retour en arrière",
+  "8af9627e12b41b81": "Retour au build précédent effectué",
+  "9967f631aa00cd68": "Compilation des modifications locales…",
+  "65eb7c5a0dbbc150": "Réessayer le build local",
+  "3bd0d6005a571bca": "Redémarrer et appliquer",
+  "cd6de28fd82e21bc": [["message"], " (Journal : ", ["logPath"], ")"]
 }

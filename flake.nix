@@ -50,29 +50,13 @@
           pkgs = mkPkgs system;
           pnpm = mkPnpm pkgs;
           t3codeElectron = mkElectron pkgs;
+          devEnv = import ./nix/dev-env.nix {
+            inherit pkgs pnpm t3codeElectron;
+          };
         in
         {
           default = pkgs.mkShell {
-            packages = [
-              pkgs.git
-              t3codeElectron
-              pkgs.nodejs_26
-              pkgs.libsecret
-              pkgs.openssl
-              pkgs.pkg-config
-              pnpm
-              pkgs.python3
-              pkgs.xdg-utils
-            ];
-            env = {
-              ELECTRON_SKIP_BINARY_DOWNLOAD = "1";
-              T3CODE_DESKTOP_ELECTRON_PATH = pkgs.lib.getExe t3codeElectron;
-              npm_config_nodedir = pkgs.electron_44.headers;
-              OPENSSL_DIR = "${pkgs.openssl.dev}";
-              OPENSSL_INCLUDE_DIR = "${pkgs.openssl.dev}/include";
-              OPENSSL_LIB_DIR = "${pkgs.openssl.out}/lib";
-              SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
-            };
+            inherit (devEnv) packages env;
           };
         }
       );

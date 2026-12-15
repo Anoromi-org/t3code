@@ -23700,5 +23700,17 @@
   "86a3a17ab96d0adc": ["arbetsyta ", ["workspace"]],
   "9afc4f5235e2c8b5": "Titta på liveview",
   "76044a23aaf672cd": ["Gå till ", ["agent"]],
-  "7a537f7543d1a0f2": "Anslutningen till hyprnav bröts, listan kan vara inaktuell."
+  "7a537f7543d1a0f2": "Anslutningen till hyprnav bröts, listan kan vara inaktuell.",
+  "99ba5a895978689c": "Kunde inte starta om lokalt bygge",
+  "2e9e3e3ea003397e": "Lokalt bygge misslyckades.",
+  "6ff08cb299ae4e68": "Lokal ombyggnad misslyckades",
+  "b686f7c6dd3c599e": "Lokalt bygge misslyckades. Klicka för att försöka igen.",
+  "28357185d97012fa": "Bygger om och startar om T3 Code från den lokala utcheckningen. Återställer automatiskt om starten misslyckas.",
+  "c8a42fa28fd38bd3": "Återställd till föregående bygge",
+  "c57161a75e4747b8": "Stäng återställningsmeddelande",
+  "8af9627e12b41b81": "Återställd till föregående bygge",
+  "9967f631aa00cd68": "Bygger lokala ändringar…",
+  "65eb7c5a0dbbc150": "Försök igen med lokalt bygge",
+  "3bd0d6005a571bca": "Starta om och tillämpa",
+  "cd6de28fd82e21bc": [["message"], " (Logg: ", ["logPath"], ")"]
 }

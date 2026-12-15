@@ -8,6 +8,7 @@ import {
   projectCapturedLaunchEnvironment,
   resolveElectronRuntimeEnvironment,
   T3CODE_LOCAL_LAUNCH_ENV_FILE,
+  T3CODE_LOCAL_LAUNCH_ENV_KEEP,
 } from "./launch-environment.mjs";
 
 const REQUIRED_ENV = {
@@ -120,6 +121,36 @@ describe("local desktop launch environment", () => {
         }),
       ).rejects.toThrow("Unable to restore the pre-Nix launch environment");
       await expect(NodeFSP.stat(filePath)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves the snapshot across supervised restarts when T3CODE_LOCAL_LAUNCH_ENV_KEEP=1", async () => {
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3code-launch-env-"));
+    const filePath = NodePath.join(directory, "environment");
+    try {
+      await NodeFSP.writeFile(filePath, snapshot({ ...REQUIRED_ENV, USER_MARKER: "captured" }), {
+        mode: 0o600,
+      });
+
+      const resolved = await resolveElectronRuntimeEnvironment({
+        ...REQUIRED_ENV,
+        OPENSSL_DIR: "/nix/store/openssl",
+        [T3CODE_LOCAL_LAUNCH_ENV_FILE]: filePath,
+        [T3CODE_LOCAL_LAUNCH_ENV_KEEP]: "1",
+        T3CODE_LOCAL_SUPERVISED: "1",
+        T3CODE_LOCAL_SUPERVISOR_SOCKET: "/tmp/sup.sock",
+        T3CODE_LOCAL_BUILD_FINGERPRINT: "abc123",
+      });
+      expect(resolved).toEqual({
+        ...REQUIRED_ENV,
+        USER_MARKER: "captured",
+        T3CODE_LOCAL_SUPERVISED: "1",
+        T3CODE_LOCAL_SUPERVISOR_SOCKET: "/tmp/sup.sock",
+        T3CODE_LOCAL_BUILD_FINGERPRINT: "abc123",
+      });
+      await expect(NodeFSP.stat(filePath)).resolves.toBeDefined();
     } finally {
       await NodeFSP.rm(directory, { recursive: true, force: true });
     }

@@ -65,6 +65,11 @@ export const DesktopConfig = Config.all({
   mockUpdateServerPort: Config.Port("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(
     Config.withDefault(3000),
   ),
+  localSupervised: optionalBoolean("T3CODE_LOCAL_SUPERVISED"),
+  localSupervisorSocket: trimmedString("T3CODE_LOCAL_SUPERVISOR_SOCKET"),
+  localBuildFingerprint: trimmedString("T3CODE_LOCAL_BUILD_FINGERPRINT"),
+  localRollbackReason: trimmedString("T3CODE_LOCAL_ROLLBACK_REASON"),
+  localRollbackLogPath: trimmedString("T3CODE_LOCAL_ROLLBACK_LOG_PATH"),
 });
 
 export const layerTest = (env: Readonly<Record<string, string | undefined>>) =>

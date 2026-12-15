@@ -23926,5 +23926,17 @@
   "86a3a17ab96d0adc": ["Arbeitsbereich ", ["workspace"]],
   "9afc4f5235e2c8b5": "Live-Ansicht beobachten",
   "76044a23aaf672cd": ["Wechseln zu ", ["agent"]],
-  "7a537f7543d1a0f2": "Verbindung zu hyprnav verloren, diese Liste ist eventuell veraltet."
+  "7a537f7543d1a0f2": "Verbindung zu hyprnav verloren, diese Liste ist eventuell veraltet.",
+  "99ba5a895978689c": "Lokaler Build konnte nicht neu gestartet werden",
+  "2e9e3e3ea003397e": "Lokaler Build fehlgeschlagen.",
+  "6ff08cb299ae4e68": "Lokaler Neubau fehlgeschlagen",
+  "b686f7c6dd3c599e": "Lokaler Build fehlgeschlagen. Zum Wiederholen klicken.",
+  "28357185d97012fa": "T3 Code aus dem lokalen Checkout neu bauen und neu starten. Kehrt automatisch zurück, falls der Start fehlschlägt.",
+  "c8a42fa28fd38bd3": "Auf vorherigen Build zurückgesetzt",
+  "c57161a75e4747b8": "Hinweis zur Zurücksetzung schließen",
+  "8af9627e12b41b81": "Auf vorherigen Build zurückgesetzt",
+  "9967f631aa00cd68": "Lokale Änderungen werden gebaut…",
+  "65eb7c5a0dbbc150": "Lokalen Build wiederholen",
+  "3bd0d6005a571bca": "Neu starten & Änderungen anwenden",
+  "cd6de28fd82e21bc": [["message"], " (Protokoll: ", ["logPath"], ")"]
 }

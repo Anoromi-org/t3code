@@ -23559,5 +23559,17 @@
   "86a3a17ab96d0adc": ["workspace ", ["workspace"]],
   "9afc4f5235e2c8b5": "Watch live view",
   "76044a23aaf672cd": ["Go to ", ["agent"]],
-  "7a537f7543d1a0f2": "Lost the connection to hyprnav; this list may be stale."
+  "7a537f7543d1a0f2": "Lost the connection to hyprnav; this list may be stale.",
+  "99ba5a895978689c": "Could not restart local build",
+  "2e9e3e3ea003397e": "Local build failed.",
+  "6ff08cb299ae4e68": "Local rebuild failed",
+  "b686f7c6dd3c599e": "Local build failed. Click to retry.",
+  "28357185d97012fa": "Rebuild and restart T3 Code from the local checkout. Rolls back automatically if startup fails.",
+  "c8a42fa28fd38bd3": "Rolled back to previous build",
+  "c57161a75e4747b8": "Dismiss rollback notice",
+  "8af9627e12b41b81": "Rolled back to previous build",
+  "9967f631aa00cd68": "Building local changes…",
+  "65eb7c5a0dbbc150": "Retry local rebuild",
+  "3bd0d6005a571bca": "Restart & apply changes",
+  "cd6de28fd82e21bc": [["message"], " (Log: ", ["logPath"], ")"]
 }

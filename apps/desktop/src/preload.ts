@@ -51,6 +51,7 @@ const clientPlatform = process.platform;
 // oxlint-disable t3code/no-global-process-runtime -- Electron preload runtime boundary.
 const canUseHyprlandIntegrations =
   process.platform === "linux" && Boolean(process.env.HYPRLAND_INSTANCE_SIGNATURE);
+const isLocalSupervisedBuild = process.env.T3CODE_LOCAL_SUPERVISED === "1";
 // oxlint-enable t3code/no-global-process-runtime
 
 if (clientPlatform === "darwin") {
@@ -422,6 +423,31 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.UPDATE_STATE_CHANNEL, wrappedListener);
     };
   },
+  ...(isLocalSupervisedBuild
+    ? {
+        localBuild: {
+          getState: () => ipcRenderer.invoke(IpcChannels.LOCAL_BUILD_GET_STATE_CHANNEL),
+          checkForChanges: () => ipcRenderer.invoke(IpcChannels.LOCAL_BUILD_CHECK_CHANGES_CHANNEL),
+          restartAndApply: () =>
+            ipcRenderer.invoke(IpcChannels.LOCAL_BUILD_RESTART_AND_APPLY_CHANNEL),
+          dismissRollback: () =>
+            ipcRenderer.invoke(IpcChannels.LOCAL_BUILD_DISMISS_ROLLBACK_CHANNEL),
+          onStateChange: (
+            listener: Parameters<NonNullable<DesktopBridge["localBuild"]>["onStateChange"]>[0],
+          ) => {
+            const wrappedListener = (_event: Electron.IpcRendererEvent, state: unknown) => {
+              if (typeof state !== "object" || state === null) return;
+              listener(state as Parameters<typeof listener>[0]);
+            };
+
+            ipcRenderer.on(IpcChannels.LOCAL_BUILD_STATE_CHANNEL, wrappedListener);
+            return () => {
+              ipcRenderer.removeListener(IpcChannels.LOCAL_BUILD_STATE_CHANNEL, wrappedListener);
+            };
+          },
+        },
+      }
+    : {}),
   webLinks: {
     setReady: (ready) => ipcRenderer.invoke(IpcChannels.WEB_LINK_READY_CHANNEL, ready),
     onOpen: (listener) => {
