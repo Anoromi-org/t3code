@@ -168,9 +168,13 @@ const makeTestRelay = Effect.fnUntraced(function* (
   options: {
     readonly respond?: (attempt: number) => Response | Promise<Response>;
     readonly linked?: boolean;
-    readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
+    readonly readShell?: (
+      threadId: ThreadId,
+    ) => Effect.Effect<(OrchestrationV2ThreadShell & { readonly mutedByBot?: boolean }) | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
-    readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly catchUpThreads?: ReadonlyArray<
+      OrchestrationV2ThreadShell & { readonly mutedByBot?: boolean }
+    >;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
   } = {},
 ) {
@@ -1323,5 +1327,47 @@ it.effect("catches up after startup without polling after success", () =>
     assert.equal(catchUp.activitySnapshotReads, 3);
     assert.equal(publications.length, 2);
     assert.equal(publications[1]?.state?.threadId, THREAD_ID);
+  }),
+);
+
+it.effect("suppresses mobile push notifications for bot-watched threads and quiet bot wakes", () =>
+  Effect.gen(function* () {
+    const botThreadId = ThreadId.make("thread-bot");
+    const mutedThread = { ...shell({ status: "completed" }), mutedByBot: true };
+    const quietBotWake = shell({
+      id: botThreadId,
+      status: "completed",
+      latestRunBackgroundWake: true,
+      bot: {
+        instructions: "Watch threads quietly.",
+        subscription: { kind: "all_projects" },
+        watchedThreadIds: [THREAD_ID],
+        ignoredThreadIds: [],
+      },
+    });
+    const threadsById = new Map<
+      ThreadId,
+      OrchestrationV2ThreadShell & { readonly mutedByBot?: boolean }
+    >([
+      [THREAD_ID, mutedThread],
+      [botThreadId, quietBotWake],
+    ]);
+    const { relay, publications } = yield* makeTestRelay({
+      catchUpThreads: [mutedThread, quietBotWake],
+      readShell: (id) => Effect.succeed(threadsById.get(id) ?? null),
+    });
+    yield* relay.start();
+    yield* TestClock.adjust("1 second");
+    yield* relay.drain;
+    assert.equal(publications.length, 0);
+
+    yield* relay.publishThread(THREAD_ID);
+    yield* relay.publishThread(botThreadId);
+    yield* TestClock.adjust("5 seconds");
+    yield* relay.drain;
+    assert.deepEqual(
+      publications.map((publication) => publication.state),
+      [null, null],
+    );
   }),
 );

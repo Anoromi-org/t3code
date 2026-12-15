@@ -34,6 +34,13 @@ import {
   providerErrorPresentation,
   workEntryIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
+import {
+  ASYNC_ANSWER_MESSAGE_ID_PREFIX,
+  projectRelocatedAsyncAnswerRow,
+  resolveAsyncQuestionAnswers,
+  withoutQuestionAnswer,
+  type ProjectedUserMessageRow,
+} from "@t3tools/client-runtime/work-log/user-input";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type {
@@ -72,6 +79,7 @@ export type WorkLogToolLifecycleStatus =
 
 export interface WorkLogEntry {
   readonly questionAnswer?: import("@t3tools/contracts/providerPolicy").UserInputAttachmentAnswerPayload;
+  readonly startsResponse?: boolean;
   readonly id: string;
   readonly createdAt: string;
   readonly runId?: RunId | null;
@@ -589,13 +597,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     return undefined;
   };
 
-  // An answer that started a later run stays a normal message at that run's position.
-  const foldedAnswerRunIdByMessageId = new Map<string, OrchestrationV2TurnItem["runId"]>(
-    input.visibleTurnItems.flatMap(({ item }) =>
-      item.type === "user_input_request" && item.questionAnswer
-        ? [[`async-answer:${item.questionAnswer.requestId}`, item.runId] as const]
-        : [],
-    ),
+  const { answeredQuestionByMessageId, relocatedQuestionRequestIds } = resolveAsyncQuestionAnswers(
+    input.visibleTurnItems,
   );
   for (const row of input.visibleTurnItems) {
     const { item } = row;
@@ -608,14 +611,31 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       item.status === "pending"
     )
       continue;
-    if (
-      item.type === "user_message" &&
-      foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId
-    )
+    const answeredQuestionRow =
+      item.type === "user_message" ? answeredQuestionByMessageId.get(item.messageId) : undefined;
+    if (answeredQuestionRow !== undefined && answeredQuestionRow.item.runId === item.runId) {
       continue;
+    }
     const createdAt = projectedItemCreatedAt(row);
     const attempt = resolveAttempt(item);
     const attemptMetadata = attempt === undefined ? {} : { attempt };
+    if (item.type === "user_message" && answeredQuestionRow !== undefined) {
+      const relocatedRow = projectRelocatedAsyncAnswerRow(
+        row as ProjectedUserMessageRow,
+        answeredQuestionRow,
+      );
+      const startsResponse =
+        item.inputIntent !== "steer" && item.inputIntent !== "promoted_queued_to_steer";
+      const workEntry = projectedWorkEntry(relocatedRow, input.resolve ?? mSource, input.locale);
+      entries.push({
+        id: item.id,
+        kind: "work",
+        createdAt,
+        entry: startsResponse ? { ...workEntry, startsResponse: true } : workEntry,
+        ...attemptMetadata,
+      });
+      continue;
+    }
     if (item.type === "notification") {
       entries.push({
         id: item.id,
@@ -765,13 +785,17 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
+    const effectiveRow =
+      item.type === "user_input_request" && relocatedQuestionRequestIds.has(item.requestId)
+        ? { ...row, item: withoutQuestionAnswer(item) }
+        : row;
     entries.push({
       id: item.id,
       kind: "work",
       createdAt,
       entry:
-        reusableWorkEntries?.get(row) ??
-        projectedWorkEntry(row, input.resolve ?? mSource, input.locale),
+        (effectiveRow === row ? reusableWorkEntries?.get(row) : undefined) ??
+        projectedWorkEntry(effectiveRow, input.resolve ?? mSource, input.locale),
       ...attemptMetadata,
     });
 
@@ -794,7 +818,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
 
   const retainedMessageIds = new Set([
     ...committedMessageIds,
-    ...foldedAnswerRunIdByMessageId.keys(),
+    ...answeredQuestionByMessageId.keys(),
   ]);
   for (const message of input.anchoredMessages ?? []) {
     if (retainedMessageIds.has(message.id)) continue;
@@ -1029,7 +1053,8 @@ function reuseTimelineEntries(
       .some(
         ({ item }) =>
           (item.type === "user_input_request" && item.questionAnswer !== undefined) ||
-          (item.type === "user_message" && item.messageId.startsWith("async-answer:")),
+          (item.type === "user_message" &&
+            item.messageId.startsWith(ASYNC_ANSWER_MESSAGE_ID_PREFIX)),
       )
   )
     return null;

@@ -55,7 +55,11 @@ import {
   revertThreadCheckpoint,
   setThreadInteractionMode,
   setThreadRuntimeMode,
+  setThreadBot,
+  createThread,
   setThreadGroup,
+  updateThreadBotPins,
+  updateThreadBotWatchlist,
   setThreadToolOverrides,
   pinThread,
   reorderPinnedThread,
@@ -265,6 +269,8 @@ export function createThreadEnvironmentAtoms<R, E>(
   const sent = {
     armTitleRegeneration: threadCommand("regenerate-title", armTitleRegeneration),
 
+    // Fork: bot threads start from a config dialog, not a first message.
+    create: threadCommand("create", createThread),
     delete: threadCommand("delete", deleteThread),
     closeGuestShare: threadCommand("close-guest-share", closeGuestShare),
     resolveGuestMessage: threadCommand("resolve-guest-message", resolveGuestMessage),
@@ -306,6 +312,9 @@ export function createThreadEnvironmentAtoms<R, E>(
     stopSession: threadCommand("stop-session", stopThreadSession),
     forkFromRun: threadCommand("fork-from-run", forkThreadFromRun, (input) => input.sourceThreadId),
     forkSideChat: threadCommand("fork-side-chat", forkSideChat, (input) => input.sourceThreadId),
+    setBot: threadCommand("set-bot", setThreadBot),
+    updateBotWatchlist: threadCommand("update-bot-watchlist", updateThreadBotWatchlist),
+    updateBotPins: threadCommand("update-bot-pins", updateThreadBotPins),
     mergeBack: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:merge-back",
       execute: mergeThreadBack,

@@ -27,6 +27,7 @@ import {
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -53,6 +54,8 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import type { OrchestrationV2ThreadBotConfig } from "@t3tools/contracts/orchestrationV2";
+import { BotIcon, PinIcon, SlidersHorizontalIcon } from "lucide-react";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -69,6 +72,9 @@ interface ChatHeaderProps {
   /** The origin thread, for its own menu. Omitted when the thread came from a workflow run. */
   originThreadEnvironmentId?: EnvironmentId | undefined;
   originThreadId?: ThreadId | undefined;
+  activeThreadBot?: OrchestrationV2ThreadBotConfig | null | undefined;
+  onConfigureBot?: (() => void) | undefined;
+  onShowBotPins?: (() => void) | undefined;
   rightPanelOpen: boolean;
   /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
   onNewThreadInProject?: (() => void) | undefined;
@@ -98,6 +104,9 @@ export const ChatHeader = memo(function ChatHeader({
   onOpenOrigin,
   originThreadEnvironmentId,
   originThreadId,
+  activeThreadBot,
+  onConfigureBot,
+  onShowBotPins,
   rightPanelOpen,
   onNewThreadInProject,
   onOpenProjectSettings,
@@ -444,6 +453,9 @@ export const ChatHeader = memo(function ChatHeader({
               }
               label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
             >
+              {activeThreadBot ? (
+                <BotIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
+              ) : null}
               <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </h2>
@@ -484,6 +496,46 @@ export const ChatHeader = memo(function ChatHeader({
               </T>
             </SharedTooltipTrigger>
           ) : null}
+          {activeThreadBot && onConfigureBot ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              onClick={onConfigureBot}
+              data-testid="chat-header-configure-bot"
+              className="ml-1.5 shrink-0"
+            >
+              <SlidersHorizontalIcon aria-hidden className="size-3.5" />
+              <span>
+                {(() => {
+                  const watchCount = activeThreadBot.watchedThreadIds.length;
+                  if (watchCount > 0) {
+                    return gt`${{ count: watchCount }} watching`;
+                  }
+                  return gt`Configure`;
+                })()}
+              </span>
+            </Button>
+          ) : null}
+          {activeThreadBot && onShowBotPins
+            ? (() => {
+                const pinCount = activeThreadBot.pins?.length ?? 0;
+                if (pinCount === 0) return null;
+                return (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost-muted"
+                    onClick={onShowBotPins}
+                    data-testid="chat-header-bot-pins"
+                    className="ml-0.5 shrink-0"
+                  >
+                    <PinIcon aria-hidden className="size-3.5" />
+                    <span>{gt`${{ count: pinCount }} pinned`}</span>
+                  </Button>
+                );
+              })()
+            : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

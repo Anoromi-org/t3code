@@ -1143,6 +1143,69 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     outline: none;
   }
 
+  @keyframes bot-pin-target-highlight {
+    0% {
+      background-color: color-mix(in oklab, var(--color-primary) 12%, transparent);
+      box-shadow:
+        inset 2px 0 0 color-mix(in oklab, var(--color-primary) 75%, transparent),
+        inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 22%, transparent);
+    }
+    70% {
+      background-color: color-mix(in oklab, var(--color-primary) 9%, transparent);
+      box-shadow:
+        inset 2px 0 0 color-mix(in oklab, var(--color-primary) 60%, transparent),
+        inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 16%, transparent);
+    }
+    100% {
+      background-color: transparent;
+      box-shadow:
+        inset 2px 0 0 transparent,
+        inset 0 0 0 1px transparent;
+    }
+  }
+
+  @keyframes bot-pin-target-highlight-alt {
+    0% {
+      background-color: color-mix(in oklab, var(--color-primary) 12%, transparent);
+      box-shadow:
+        inset 2px 0 0 color-mix(in oklab, var(--color-primary) 75%, transparent),
+        inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 22%, transparent);
+    }
+    70% {
+      background-color: color-mix(in oklab, var(--color-primary) 9%, transparent);
+      box-shadow:
+        inset 2px 0 0 color-mix(in oklab, var(--color-primary) 60%, transparent),
+        inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 16%, transparent);
+    }
+    100% {
+      background-color: transparent;
+      box-shadow:
+        inset 2px 0 0 transparent,
+        inset 0 0 0 1px transparent;
+    }
+  }
+
+  [data-bot-pin-highlighted="a"] {
+    border-radius: 0.5rem;
+    animation: bot-pin-target-highlight 1800ms ease-out forwards;
+  }
+
+  [data-bot-pin-highlighted="b"] {
+    border-radius: 0.5rem;
+    animation: bot-pin-target-highlight-alt 1800ms ease-out forwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-bot-pin-highlighted="a"],
+    [data-bot-pin-highlighted="b"] {
+      animation: none;
+      background-color: color-mix(in oklab, var(--color-primary) 10%, transparent);
+      box-shadow:
+        inset 2px 0 0 color-mix(in oklab, var(--color-primary) 70%, transparent),
+        inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 20%, transparent);
+    }
+  }
+
   [data-preview-panel-mode="inline"] [data-right-panel-surface-content] [data-surface-subheader] {
     height: calc(var(--spacing) * 7);
     min-height: calc(var(--spacing) * 7);

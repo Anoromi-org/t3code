@@ -172,6 +172,7 @@ export function providerErrorPresentation(
 
 export interface WorkLogPresentationEntry {
   readonly questionAnswer?: import("@t3tools/contracts/providerPolicy").UserInputAttachmentAnswerPayload;
+  readonly startsResponse?: boolean;
   readonly id: string;
   readonly createdAt: string;
   readonly label: string;

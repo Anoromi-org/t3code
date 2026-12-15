@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -125,6 +125,7 @@ import {
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import { showBotPinsPanel } from "./chat/botPinJumpStore";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -139,6 +140,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
+import { useBotDialogStore } from "../botDialogStore";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
@@ -1573,6 +1575,43 @@ function OpenCommandPaletteDialog(props: {
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
       groups: [{ value: NEW_THREAD_IN_GROUP, label: gt`Projects`, items: projectThreadItems }],
+    });
+  }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:bots-add",
+    searchTerms: ["bot", "add bot", "new bot", "inbox", "create bot"],
+    title: gt`Add bot`,
+    icon: <BotIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      useBotDialogStore.getState().openAddBotDialog();
+    },
+  });
+
+  if (activeThread !== null && activeThread.bot !== undefined) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    const pinCount = activeThread.bot.pins?.length ?? 0;
+    actionItems.push({
+      kind: "action",
+      value: "action:bot-show-pins",
+      searchTerms: ["bot", "pins", "pinned", "handoffs", "details"],
+      title: gt`Show bot pins`,
+      ...(pinCount > 0
+        ? {
+            description: gt`${plural(
+              { count: pinCount },
+              {
+                one: part`${{ count: pinCount }} active pin`,
+                other: part`${{ count: pinCount }} active pins`,
+              },
+            )}`,
+          }
+        : {}),
+      icon: <PinIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        showBotPinsPanel(threadRef);
+      },
     });
   }
 

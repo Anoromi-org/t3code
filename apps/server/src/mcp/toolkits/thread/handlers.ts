@@ -2,7 +2,7 @@ import { graphemePrefixByCodePoints } from "@t3tools/shared/graphemes";
 
 import {
   type CommandId,
-  type RuntimeRequestId,
+  RuntimeRequestId,
   type RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
@@ -13,6 +13,7 @@ import type {
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -38,6 +39,7 @@ import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
+import { effectiveThreadBot } from "@t3tools/contracts/orchestrationV2";
 
 function cutQueuedText(text: string, limit: number) {
   const kept = graphemePrefixByCodePoints(text, limit);
@@ -577,5 +579,182 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         .pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };
     }),
+  ),
+  t3_bot_watchlist: McpToolAccess.either(
+    (input) => input.action === "list",
+    McpToolAccess.reads(() =>
+      Effect.gen(function* () {
+        const { projection } = yield* readThread(undefined);
+        const currentBot = effectiveThreadBot(projection.thread);
+        if (currentBot === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "t3_bot_watchlist can only be called from a bot thread.",
+          });
+        }
+        return {
+          subscription: currentBot.subscription,
+          watchedThreadIds: currentBot.watchedThreadIds,
+          ignoredThreadIds: currentBot.ignoredThreadIds,
+        };
+      }),
+    ),
+    McpToolAccess.writesThreads(
+      () => [undefined],
+      (input) =>
+        Effect.gen(function* () {
+          const { threads, projection } = yield* readThread(undefined);
+          const currentBot = effectiveThreadBot(projection.thread);
+          if (currentBot === undefined) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "t3_bot_watchlist can only be called from a bot thread.",
+            });
+          }
+          if (input.action === "list") {
+            return {
+              subscription: currentBot.subscription,
+              watchedThreadIds: currentBot.watchedThreadIds,
+              ignoredThreadIds: currentBot.ignoredThreadIds,
+            };
+          }
+          if (input.threadId === undefined) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: `${input.action} requires threadId.`,
+            });
+          }
+          if (input.threadId === projection.thread.id) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "A bot cannot watch or ignore itself.",
+            });
+          }
+          yield* threads
+            .dispatch({
+              type: "thread.bot.watchlist.update",
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              action: input.action,
+              targetThreadId: input.threadId,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          const { projection: updated } = yield* readThread(projection.thread.id);
+          const updatedBot = effectiveThreadBot(updated.thread) ?? currentBot;
+          return {
+            subscription: updatedBot.subscription,
+            watchedThreadIds: updatedBot.watchedThreadIds,
+            ignoredThreadIds: updatedBot.ignoredThreadIds,
+          };
+        }),
+    ),
+  ),
+  t3_bot_ask_user: McpToolAccess.writesThreads(
+    () => [undefined],
+    (input) =>
+      Effect.gen(function* () {
+        const { threads, projection } = yield* readThread(undefined);
+        if (effectiveThreadBot(projection.thread) === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "t3_bot_ask_user can only be called from a bot thread.",
+          });
+        }
+        const random = yield* SecureRandom.SecureRandom;
+        const bytes = yield* random.randomBytes(8);
+        const token = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        const requestId = RuntimeRequestId.make(`bot-ask:${token}`);
+        const options = (input.options ?? []).map((option) => ({
+          label: option.label,
+          description: option.description?.trim() || option.label,
+        }));
+        const result = yield* threads
+          .dispatch({
+            type: "thread.user-input.open",
+            commandId: yield* newCommandId(),
+            threadId: projection.thread.id,
+            requestId,
+            questions: [
+              {
+                id: "bot_question",
+                header: input.header,
+                question: input.question,
+                options,
+                allowCustomAnswer: true,
+              },
+            ],
+            ...(input.replacePending === undefined ? {} : { replacePending: input.replacePending }),
+          })
+          .pipe(Effect.mapError(dispatchFailure));
+        return { requestId, sequence: result.sequence };
+      }),
+  ),
+  t3_bot_pins: McpToolAccess.either(
+    (input) => input.action === "list",
+    McpToolAccess.reads(() =>
+      Effect.gen(function* () {
+        const { projection } = yield* readThread(undefined);
+        const currentBot = effectiveThreadBot(projection.thread);
+        if (currentBot === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "t3_bot_pins can only be called from a bot thread.",
+          });
+        }
+        return {
+          pins: currentBot.pins ?? [],
+        };
+      }),
+    ),
+    McpToolAccess.writesThreads(
+      () => [undefined],
+      (input) =>
+        Effect.gen(function* () {
+          const { threads, projection } = yield* readThread(undefined);
+          const currentBot = effectiveThreadBot(projection.thread);
+          if (currentBot === undefined) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "t3_bot_pins can only be called from a bot thread.",
+            });
+          }
+          if (input.action === "list") {
+            return {
+              pins: currentBot.pins ?? [],
+            };
+          }
+          if (input.action === "pin") {
+            if (input.title === undefined) {
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: "pin requires title.",
+              });
+            }
+          } else if (input.id === undefined) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "unpin requires id.",
+            });
+          }
+          yield* threads
+            .dispatch({
+              type: "thread.bot.pins.update",
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              action: input.action,
+              ...(input.id === undefined ? {} : { id: input.id }),
+              ...(input.title === undefined ? {} : { title: input.title }),
+              ...(input.detail === undefined ? {} : { detail: input.detail }),
+              ...(input.runId === undefined ? {} : { runId: input.runId }),
+              ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          const { projection: updated } = yield* readThread(projection.thread.id);
+          const updatedBot = effectiveThreadBot(updated.thread) ?? currentBot;
+          return {
+            pins: updatedBot.pins ?? [],
+          };
+        }),
+    ),
   ),
 });

@@ -129,6 +129,8 @@ import {
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
+import { clearBotPinJump, useBotPinJumpRequest } from "./botPinJumpStore";
+import { resolveBotPinJumpTarget } from "./ThreadDetailsBotPins.logic";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
@@ -878,6 +880,69 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
+  const botPinJumpRequest = useBotPinJumpRequest(routeThreadKey);
+  const [expandedPinJumpKey, setExpandedPinJumpKey] = useState<string | null>(null);
+  if (botPinJumpRequest === null && expandedPinJumpKey !== null) setExpandedPinJumpKey(null);
+  const [pinJumpHistoryExhaustedId, setPinJumpHistoryExhaustedId] = useState<number | null>(null);
+  if (
+    pinJumpHistoryExhaustedId !== null &&
+    botPinJumpRequest?.requestId !== pinJumpHistoryExhaustedId
+  ) {
+    setPinJumpHistoryExhaustedId(null);
+  }
+  const canLoadMoreForPinJump =
+    historyControls !== undefined &&
+    pinJumpHistoryExhaustedId !== botPinJumpRequest?.requestId &&
+    (historyControls.hasMoreHistory || (historyControls.gaps?.length ?? 0) > 0);
+  const botPinJumpTarget =
+    botPinJumpRequest !== null
+      ? resolveBotPinJumpTarget({
+          request: botPinJumpRequest,
+          entries: timelineEntries,
+          rows,
+          canLoadMoreHistory: canLoadMoreForPinJump,
+        })
+      : null;
+  if (botPinJumpRequest !== null && botPinJumpTarget?.status === "folded") {
+    const foldKey = `${botPinJumpRequest.requestId}:${botPinJumpTarget.entryId}`;
+    if (expandedPinJumpKey !== foldKey) {
+      setExpandedPinJumpKey(foldKey);
+      const pinFoldRunId = (
+        findFoldRunIds ??
+        timelineTurnFoldRunIdsByEntryId(
+          {
+            timelineEntries,
+            latestRun,
+            runningRunId,
+            isWorking,
+            runlessWorkActive,
+            toolCallVisibility,
+            revealedMessageId,
+          },
+          m,
+        )
+      ).get(botPinJumpTarget.entryId);
+      if (pinFoldRunId) {
+        setRunFolds((folds) => expandRunFold(folds, pinFoldRunId));
+      }
+      if (botPinJumpTarget.attemptId) {
+        const attemptId = botPinJumpTarget.attemptId;
+        setExpandedAttemptIds((previous) =>
+          previous.has(attemptId) ? previous : new Set(previous).add(attemptId),
+        );
+      }
+    }
+  }
+  const [botPinHighlight, setBotPinHighlight] = useState<{
+    readonly threadKey: string;
+    readonly rowId: string;
+    readonly variant: "a" | "b";
+  } | null>(null);
+  const activeBotPinHighlight =
+    botPinHighlight !== null && botPinHighlight.threadKey === routeThreadKey
+      ? botPinHighlight
+      : null;
+  const botPinPositioning = botPinJumpRequest !== null;
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex = restoringThreadPosition
@@ -1018,6 +1083,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     ...(firstMessageRow ? [firstMessageRow.id] : []),
     ...(lastMessageRow && lastMessageRow !== firstMessageRow ? [lastMessageRow.id] : []),
     ...(citationAlwaysRender?.keys ?? []),
+    ...(botPinJumpTarget?.status === "found" ? [botPinJumpTarget.rowId] : []),
+    ...(activeBotPinHighlight !== null ? [activeBotPinHighlight.rowId] : []),
     ...(fullscreenAppRowId === null ? [] : [fullscreenAppRowId]),
     ...new Set(
       [...playingAudioRows].filter(([audio]) => audio.isConnected).map(([, rowId]) => rowId),
@@ -1195,6 +1262,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     settlingListIdentity !== null ||
     findActive ||
     citationPositioning ||
+    botPinPositioning ||
     anchoredEndSpace !== undefined;
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
     INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
@@ -1401,6 +1469,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   });
   const maintainScrollAtEnd =
     citationPositioning ||
+    botPinPositioning ||
     (restoringThreadPosition && opensAwayFromEnd) ||
     anchoredEndSpace ||
     !liveFollowEnabled ||
@@ -1657,6 +1726,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       !anchoredEndSpace &&
       !findActive &&
       !citationPositioning &&
+      !botPinPositioning &&
       !restoringThreadPosition,
   );
   // Stable so the list attaches once per mount, not on every render.
@@ -1790,6 +1860,135 @@ const ConversationTimeline = memo(function ConversationTimeline({
     contentInsetEndAdjustment,
   });
 
+  const handledBotPinJumpIdRef = useRef<number | null>(null);
+  const botPinHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const botPinHistoryPagesRef = useRef<{ requestId: number; cursors: Set<string> }>({
+    requestId: -1,
+    cursors: new Set(),
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears any pending bot pin highlight timer on unmount
+  useEffect(
+    () => () => {
+      if (botPinHighlightTimerRef.current !== null) {
+        clearTimeout(botPinHighlightTimerRef.current);
+        botPinHighlightTimerRef.current = null;
+      }
+    },
+    [],
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pages history and scrolls LegendList to a jumped-to bot pin row, then flashes a highlight
+  useEffect(() => {
+    if (botPinJumpRequest === null || restoringThreadPosition) return;
+    if (botPinHistoryPagesRef.current.requestId !== botPinJumpRequest.requestId) {
+      botPinHistoryPagesRef.current = {
+        requestId: botPinJumpRequest.requestId,
+        cursors: new Set(),
+      };
+    }
+    if (botPinJumpTarget === null || botPinJumpTarget.status === "missing") {
+      clearBotPinJump(botPinJumpRequest.requestId);
+      return;
+    }
+    if (botPinJumpTarget.status === "folded") {
+      return;
+    }
+    if (botPinJumpTarget.status === "unloaded") {
+      if (!historyControls || historyControls.loading) return;
+      const cursor = `${rows[0]?.id ?? "empty"}:${rows.length}:${historyControls.gaps?.length ?? 0}`;
+      const seen = botPinHistoryPagesRef.current.cursors;
+      if (historyControls.error !== null || seen.has(cursor) || seen.size >= 20) {
+        setPinJumpHistoryExhaustedId(botPinJumpRequest.requestId);
+        return;
+      }
+      seen.add(cursor);
+      historyControls.onLoadEarlier(
+        botPinJumpRequest.messageId ?? botPinJumpRequest.runId,
+        botPinJumpRequest.runId ?? null,
+      );
+      return;
+    }
+    if (!findListReady) return;
+    if (handledBotPinJumpIdRef.current === botPinJumpRequest.requestId) return;
+    handledBotPinJumpIdRef.current = botPinJumpRequest.requestId;
+
+    const { rowIndex, rowId } = botPinJumpTarget;
+    const requestId = botPinJumpRequest.requestId;
+    const threadKey = routeThreadKey;
+    viewportRef.current?.navigate({ releasesFollow: true });
+    const list = listRef.current;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const triggerHighlight = () => {
+      if (handledBotPinJumpIdRef.current !== requestId) return;
+      setBotPinHighlight({
+        threadKey,
+        rowId,
+        variant: requestId % 2 === 0 ? "a" : "b",
+      });
+      if (botPinHighlightTimerRef.current !== null) {
+        clearTimeout(botPinHighlightTimerRef.current);
+      }
+      botPinHighlightTimerRef.current = setTimeout(() => {
+        botPinHighlightTimerRef.current = null;
+        setBotPinHighlight((current) =>
+          current?.threadKey === threadKey && current.rowId === rowId ? null : current,
+        );
+        clearBotPinJump(requestId);
+      }, 1850);
+    };
+    if (list) {
+      void list
+        .scrollToIndex({
+          index: rowIndex,
+          animated: !reducedMotion,
+          viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+        })
+        .then(() => {
+          if (handledBotPinJumpIdRef.current !== requestId) return;
+          const viewport = timelineViewportElement;
+          const rowElement = viewport?.querySelector<HTMLElement>(
+            `[data-timeline-row-id="${CSS.escape(rowId)}"]`,
+          );
+          if (viewport && !rowElement) {
+            void listRef.current
+              ?.scrollToIndex({
+                index: rowIndex,
+                animated: false,
+                viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+              })
+              .then(triggerHighlight);
+            return;
+          }
+          if (viewport && rowElement) {
+            const rect = rowElement.getBoundingClientRect();
+            const viewportRect = viewport.getBoundingClientRect();
+            if (rect.bottom < viewportRect.top || rect.top > viewportRect.bottom) {
+              void listRef.current
+                ?.scrollToIndex({
+                  index: rowIndex,
+                  animated: false,
+                  viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+                })
+                .then(triggerHighlight);
+              return;
+            }
+          }
+          triggerHighlight();
+        });
+    } else {
+      triggerHighlight();
+    }
+  }, [
+    botPinJumpRequest,
+    botPinJumpTarget,
+    findListReady,
+    historyControls,
+    listRef,
+    restoringThreadPosition,
+    routeThreadKey,
+    rows,
+    timelineViewportElement,
+  ]);
+
   // LegendList moves rows one commit late; per-row providers prevent thread context leaks.
   const onAudioPlaybackChange = (rowId: string, event: SyntheticEvent) => {
     const audio = event.target;
@@ -1840,7 +2039,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            <TimelineRowContent
+              row={item}
+              botPinHighlight={
+                activeBotPinHighlight?.rowId === item.id ? activeBotPinHighlight.variant : undefined
+              }
+            />
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -1851,6 +2055,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
+    botPinHighlightKey:
+      activeBotPinHighlight === null
+        ? ""
+        : `${activeBotPinHighlight.rowId}:${activeBotPinHighlight.variant}`,
   };
   const timelineListFooter = (
     <TimelineListFooter
@@ -1966,7 +2174,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               // A restore owns the scroll position until it lands. Anchoring would
               // move it for the previous thread's header as the list swaps threads.
               maintainVisibleContentPosition={
-                findActive || citationPositioning || restoringThreadPosition
+                findActive || citationPositioning || botPinPositioning || restoringThreadPosition
                   ? false
                   : maintainVisibleContentPosition
               }
@@ -2164,7 +2372,13 @@ function getItemType(item: MessagesTimelineRow) {
     : `message:${item.message.id}`;
 }
 
-const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+const TimelineRowContent = memo(function TimelineRowContent({
+  row,
+  botPinHighlight,
+}: {
+  row: TimelineRow;
+  botPinHighlight?: "a" | "b" | undefined;
+}) {
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&
@@ -2214,47 +2428,51 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       }
       data-message-role={row.kind === "message" ? row.message.role : undefined}
     >
-      {isWorkLogRow ? (
-        <WorkLogBlock
-          continues={row.continuesWorkLog}
-          layout={
-            isExpandedToolGroup
-              ? "group-content"
-              : isExpandedToolGroupHeader
-                ? "group-header"
-                : "standalone"
-          }
-        >
-          {row.kind === "work" ? (
-            <WorkGroupSection
-              anchorKey={row.id}
-              groupedEntries={row.groupedEntries}
-              isExpandedToolGroup={row.isExpandedToolGroup}
-              displayLabel={row.displayLabel}
-            />
-          ) : null}
-          {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
-          {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
-          {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
-        </WorkLogBlock>
-      ) : null}
-      {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
-      {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
-      {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
-      {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
-      {row.kind === "message" && row.message.role === "assistant" ? (
-        <AssistantTimelineRow row={row} />
-      ) : null}
-      {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
-      {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
-      {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
-      {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
-      {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
-      {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
-      {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
-      {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
-      {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
-      {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
+      <div data-bot-pin-highlighted={botPinHighlight}>
+        {isWorkLogRow ? (
+          <WorkLogBlock
+            continues={row.continuesWorkLog}
+            layout={
+              isExpandedToolGroup
+                ? "group-content"
+                : isExpandedToolGroupHeader
+                  ? "group-header"
+                  : "standalone"
+            }
+          >
+            {row.kind === "work" ? (
+              <WorkGroupSection
+                anchorKey={row.id}
+                groupedEntries={row.groupedEntries}
+                isExpandedToolGroup={row.isExpandedToolGroup}
+                displayLabel={row.displayLabel}
+              />
+            ) : null}
+            {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
+            {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
+            {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
+          </WorkLogBlock>
+        ) : null}
+        {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
+        {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
+        {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
+        {row.kind === "message" && row.message.role === "user" ? (
+          <UserMessageRow row={row} />
+        ) : null}
+        {row.kind === "message" && row.message.role === "assistant" ? (
+          <AssistantTimelineRow row={row} />
+        ) : null}
+        {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
+        {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
+        {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
+        {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
+        {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
+        {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
+        {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
+        {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
+        {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
+        {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
+      </div>
     </div>
   );
 });

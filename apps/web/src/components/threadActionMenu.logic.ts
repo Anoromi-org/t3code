@@ -9,6 +9,7 @@ import type { MessageResolver } from "../i18n/messages";
 export type ThreadActionMenuId =
   | "find"
   | "popout"
+  | "configure-bot"
   | "new-thread-on-branch"
   | "turn-into-project"
   | "project-settings"
@@ -142,6 +143,7 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  readonly isBot?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
 }
@@ -166,6 +168,7 @@ export type SidebarThreadMenuState = Omit<
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
     "find",
+    "configure-bot",
     "organize",
     "hand-off",
     "popout",
@@ -465,6 +468,9 @@ export function buildSidebarThreadMenuItems(
       : []),
   ];
   const groupedItems = joinMenuGroups([
+    ...(state.isBot
+      ? [[{ id: "configure-bot" as const, label: resolve(msg("Configure bot")) }]]
+      : []),
     status,
     [
       {
@@ -540,6 +546,9 @@ export function buildThreadActionMenuItems(
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+    ...(state.isBot
+      ? [{ id: "configure-bot" as const, label: resolve(msg("Configure bot")), icon: "settings" }]
+      : []),
     // The way back leads a popped-out thread's menu.
     ...(state.canPopout && state.isPoppedOut
       ? [

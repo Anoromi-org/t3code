@@ -38,6 +38,7 @@ import {
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
+import { collectBotWatchedThreadIds } from "../lib/botWatchers";
 import {
   resolveThreadListStatus,
   type ThreadListStatus,
@@ -386,6 +387,7 @@ export function startThreadNotifications(
       environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
     );
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
+    const botWatchedThreadIds = collectBotWatchedThreadIds(threads);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
       const sideChat = rawThread.lineage.sideChat === true;
@@ -461,6 +463,7 @@ export function startThreadNotifications(
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
           !inProjectScope(environmentId, state.thread),
+        muted: botWatchedThreadIds.has(state.thread.id),
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }

@@ -1097,6 +1097,178 @@ describe("native provider presentation in the v2 timeline", () => {
     ).toBe("message");
   });
 
+  it("relocates a later-run async answer's question card without rendering a raw user bubble", () => {
+    const requestId = RuntimeRequestId.make("bot-ask-question");
+    const questionAnswer = {
+      requestId,
+      questionTextById: { bot_question: "Should we keep JWT or switch to sessions?" },
+      answers: { bot_question: "Keep JWT" },
+      attachmentsByQuestionId: {},
+    };
+    const inRun = (item: OrchestrationV2TurnItem, runId: string, ordinal: number) =>
+      visible({ ...item, runId: RunId.make(runId), ordinal });
+    const question = inRun(
+      {
+        ...base,
+        id: TurnItemId.make("bot-question-item"),
+        type: "user_input_request",
+        requestId,
+        title: "Auth strategy",
+        questions: [
+          {
+            id: "bot_question",
+            header: "Auth strategy",
+            question: "Should we keep JWT or switch to sessions?",
+            options: [{ label: "Keep JWT", description: "Preserve mobile compatibility" }],
+          },
+        ],
+        questionAnswer,
+      },
+      "run-8",
+      1,
+    );
+    const interveningUser = inRun(
+      {
+        ...base,
+        id: TurnItemId.make("intervening-user"),
+        type: "user_message",
+        messageId: MessageId.make("intervening-user"),
+        inputIntent: "turn_start",
+        text: "Check lint",
+        createdBy: "user",
+        creationSource: "web",
+        attachments: [],
+      },
+      "run-9",
+      2,
+    );
+    const interveningReply = inRun(
+      {
+        ...base,
+        id: TurnItemId.make("intervening-reply"),
+        type: "assistant_message",
+        messageId: MessageId.make("intervening-reply"),
+        text: "Lint passed.",
+        streaming: false,
+      },
+      "run-9",
+      3,
+    );
+    const answerReply = inRun(
+      {
+        ...base,
+        id: TurnItemId.make("async-answer-item"),
+        type: "user_message",
+        messageId: MessageId.make(`async-answer:${requestId}`),
+        inputIntent: "turn_start",
+        text: "Should we keep JWT or switch to sessions?\nKeep JWT",
+        createdBy: "user",
+        creationSource: "server",
+        attachments: [],
+      },
+      "run-10",
+      4,
+    );
+    const run10Tool = inRun(
+      {
+        ...base,
+        id: TurnItemId.make("run-10-tool"),
+        type: "command_execution",
+        input: "echo respond",
+      },
+      "run-10",
+      5,
+    );
+    const run10Reply = inRun(
+      {
+        ...base,
+        id: TurnItemId.make("run-10-reply"),
+        type: "assistant_message",
+        messageId: MessageId.make("run-10-reply"),
+        text: "Keeping JWT.",
+        streaming: false,
+      },
+      "run-10",
+      6,
+    );
+
+    const settledPrefix = [question, interveningUser, interveningReply];
+    const fullItems = [...settledPrefix, answerReply, run10Tool, run10Reply];
+    const previous = deriveTimelineEntriesFromVisibleTurnItemsWithState({
+      visibleTurnItems: settledPrefix,
+      optimisticMessages: [],
+    });
+    const next = deriveTimelineEntriesFromVisibleTurnItemsWithState(
+      { visibleTurnItems: fullItems, optimisticMessages: [] },
+      previous,
+    );
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: fullItems,
+      optimisticMessages: [],
+    });
+    expect(next.entries).toEqual(entries);
+    expect(
+      entries.flatMap((entry) => (entry.kind === "message" ? [entry.message.id] : [])),
+    ).toEqual(["intervening-user", "intervening-reply", "run-10-reply"]);
+    const answeredEntries = entries.flatMap((entry) =>
+      entry.kind === "work" && entry.entry.questionAnswer !== undefined ? [entry] : [],
+    );
+    expect(answeredEntries).toHaveLength(1);
+    expect(answeredEntries[0]).toMatchObject({
+      id: TurnItemId.make("async-answer-item"),
+      kind: "work",
+      entry: {
+        runId: RunId.make("run-10"),
+        questionAnswer,
+        startsResponse: true,
+      },
+    });
+    // Run 10's work fold sits after the relocated answered-question row, not before it.
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: entries,
+      latestRun: {
+        runId: RunId.make("run-10"),
+        status: "completed",
+        startedAt: DateTime.formatIso(timestamp),
+        completedAt: DateTime.formatIso(timestamp),
+      },
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const answerRowIndex = rows.findIndex(
+      (row) =>
+        row.kind === "work" &&
+        row.groupedEntries.some((entry) => entry.questionAnswer !== undefined),
+    );
+    const run10FoldIndex = rows.findIndex(
+      (row) => row.kind === "turn-fold" && row.runId === RunId.make("run-10"),
+    );
+    expect(answerRowIndex).toBeGreaterThan(-1);
+    expect(run10FoldIndex).toBeGreaterThan(answerRowIndex);
+
+    // A pending queued async answer keeps the answer visible on the original request until it starts.
+    const pendingQueuedAnswer = inRun(
+      {
+        ...answerReply.item,
+        inputIntent: "queued_turn",
+        status: "pending",
+      } as OrchestrationV2TurnItem,
+      "run-10",
+      4,
+    );
+    const pendingEntries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [...settledPrefix, pendingQueuedAnswer],
+      optimisticMessages: [],
+    });
+    expect(
+      pendingEntries.flatMap((entry) =>
+        entry.kind === "work" && entry.entry.questionAnswer !== undefined ? [entry.id] : [],
+      ),
+    ).toEqual([TurnItemId.make("bot-question-item")]);
+  });
+
   it("excludes checkpoint-only work from the timeline", () => {
     const message: OrchestrationV2TurnItem = {
       ...base,

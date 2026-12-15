@@ -518,6 +518,12 @@ import {
 import { isAnyCommandSurfaceOpen } from "../commandSurface";
 import { ProjectActionsPanelControl } from "./ProjectActionsPanelControl";
 import type { GitActionRequest, GitActionRequestKind } from "./ProjectActionsPanel.logic";
+import { BellOffIcon } from "lucide-react";
+import { environmentThreadShells } from "../state/threads";
+import { buildManagingBotMap } from "../lib/botWatchers";
+import { useBotDialogStore } from "../botDialogStore";
+import { showBotPinsPanel } from "./chat/botPinJumpStore";
+import { Button } from "./ui/button";
 
 const EMPTY_FEEDBACK_SUBMISSIONS: ReadonlyArray<CodexFeedbackSubmission> = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
@@ -668,6 +674,8 @@ export default function ChatView(props: ChatViewProps) {
   const setThreadInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode, {
     reportFailure: false,
   });
+  const updateThreadBotWatchlist = useOrchestrationCommand(threadEnvironment.updateBotWatchlist);
+  const allThreadShells = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
@@ -2411,6 +2419,16 @@ export default function ChatView(props: ChatViewProps) {
       .getState()
       .setThreadPanelOpen(activeThreadRef, threadPanelPresentation, true);
   });
+  const handleConfigureBotStable = useStableCallback(() => {
+    if (activeThreadRef !== null) {
+      useBotDialogStore.getState().openBotConfig(activeThreadRef);
+    }
+  });
+  const handleShowBotPinsStable = useStableCallback(() => {
+    if (activeThreadRef !== null) {
+      showBotPinsPanel(activeThreadRef, threadPanelPresentation);
+    }
+  });
   const handleRequestedGitActionStable = useStableCallback((requestId: string) => {
     setRequestedGitAction((current) => (current?.requestId === requestId ? null : current));
   });
@@ -3315,6 +3333,70 @@ export default function ChatView(props: ChatViewProps) {
           ),
         ]
       : [];
+    const activeManagingBot =
+      isServerThread && activeThread !== undefined && activeThreadShell?.bot === undefined
+        ? (buildManagingBotMap(allThreadShells).get(
+            `${activeThread.environmentId}:${activeThread.id}`,
+          ) ?? null)
+        : null;
+    const botManagedItems: ComposerBannerStackItem[] =
+      activeManagingBot === null || activeThread === undefined
+        ? []
+        : [
+            {
+              id: `bot-watched:${activeManagingBot.id}`,
+              variant: "default",
+              group: "attention",
+              icon: <BellOffIcon className="size-3.5 text-muted-foreground" />,
+              title: gt`Muted · watched by ${{ bot: activeManagingBot.title }}`,
+              actions: (
+                <div className="flex items-center gap-1">
+                  {!(
+                    embedded &&
+                    parentPanel &&
+                    scopedThreadKey(parentPanel.hostRef) ===
+                      scopedThreadKey(
+                        scopeThreadRef(activeManagingBot.environmentId, activeManagingBot.id),
+                      )
+                  ) ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => {
+                        void navigate({
+                          to: "/$environmentId/$threadId",
+                          params: {
+                            environmentId: activeManagingBot.environmentId,
+                            threadId: activeManagingBot.id,
+                          },
+                        });
+                      }}
+                    >
+                      {gt`Open bot`}
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      void updateThreadBotWatchlist({
+                        environmentId: activeManagingBot.environmentId,
+                        input: {
+                          threadId: activeManagingBot.id,
+                          action: "unwatch",
+                          targetThreadId: activeThread.id,
+                        },
+                      });
+                    }}
+                  >
+                    {gt`Unwatch`}
+                  </Button>
+                </div>
+              ),
+            },
+          ];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
@@ -3325,6 +3407,7 @@ export default function ChatView(props: ChatViewProps) {
         ...projectCloneItems,
         ...freshSessionItems,
         ...heldSendItems,
+        ...botManagedItems,
         ...systemComposerBannerItems,
         ...handoffItems,
       ];
@@ -3338,6 +3421,7 @@ export default function ChatView(props: ChatViewProps) {
       ...projectCloneItems,
       ...freshSessionItems,
       ...heldSendItems,
+      ...botManagedItems,
       ...systemComposerBannerItems,
       ...handoffItems,
       branchMismatchBannerItem(
@@ -4300,6 +4384,9 @@ export default function ChatView(props: ChatViewProps) {
               onOpenOrigin={openOriginStable}
               originThreadEnvironmentId={originRef?.environmentId}
               originThreadId={originRef?.threadId}
+              activeThreadBot={activeThreadShell?.bot ?? null}
+              onConfigureBot={handleConfigureBotStable}
+              onShowBotPins={handleShowBotPinsStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}

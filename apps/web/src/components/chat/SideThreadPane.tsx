@@ -211,6 +211,7 @@ export default function SideThreadPane(props: {
   if (liveKind !== null && liveKind !== shownKind) setShownKind(liveKind);
   const kind = liveKind ?? shownKind ?? "subagent";
   const isSideChat = kind === "side-chat";
+  const isSubagent = kind === "subagent" || kind === "provider-subagent";
   // A focused pane stays focusable when its chat comes back, or focus would drop to the page then.
   const [paneFocused, setPaneFocused] = useState(false);
   const canOperate = useEnvironmentScope(parentRef.environmentId, AuthOrchestrationOperateScope);
@@ -353,10 +354,10 @@ export default function SideThreadPane(props: {
     thread === null
       ? isSideChat
         ? gt`Side chat`
-        : gt`Subagent`
-      : isSideChat
-        ? thread.title
-        : formatSubagentDisplayTitle(thread.title);
+        : gt`Thread`
+      : isSubagent
+        ? formatSubagentDisplayTitle(thread.title)
+        : thread.title;
 
   return (
     <div

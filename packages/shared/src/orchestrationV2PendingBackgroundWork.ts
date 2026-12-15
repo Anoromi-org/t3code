@@ -127,13 +127,17 @@ export const isPullRequestWatchTask = (task: Pick<PendingBackgroundWorkTask, "ta
  * monitor to end. A pull request watch wakes only on news and holds while its checks run.
  */
 export function monitorHoldsWakeCompletion(
-  thread: Pick<OrchestrationV2ThreadShell, "latestRunBackgroundWake" | "pendingBackgroundTasks">,
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "latestRunBackgroundWake" | "pendingBackgroundTasks" | "bot"
+  >,
 ): boolean {
   return (
     thread.latestRunBackgroundWake === true &&
-    (thread.pendingBackgroundTasks ?? []).some(
-      (task) => task.kind === "monitor" && !isPullRequestWatchTask(task),
-    )
+    (thread.bot !== undefined ||
+      (thread.pendingBackgroundTasks ?? []).some(
+        (task) => task.kind === "monitor" && !isPullRequestWatchTask(task),
+      ))
   );
 }
 

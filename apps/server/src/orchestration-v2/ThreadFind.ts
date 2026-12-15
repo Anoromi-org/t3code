@@ -612,7 +612,8 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         const uncached: Array<FindPayload | RenderedDocument> = payloads.filter(
           (row) =>
             (row.type !== "user_input_request" || answeredCards.has(row.position)) &&
-            !(row.type === "user_message" && foldedAnswerRunIds.get(row.entryId) === row.runId),
+            // Fork: a relocated answer renders as its question card, so no answer matches twice.
+            !(row.type === "user_message" && foldedAnswerRunIds.has(row.entryId)),
         );
         if (fileSystem && config && data.visuals?.length) {
           for (const visual of data.visuals) {

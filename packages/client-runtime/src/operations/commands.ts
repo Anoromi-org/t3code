@@ -107,6 +107,18 @@ export interface DeleteProjectInput extends CommandMetadata {
   readonly snapshotSequence?: number;
 }
 
+export interface CreateThreadInput extends CommandMetadata {
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+  readonly title: string;
+  readonly modelSelection: ModelSelection;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+  readonly branch: string | null;
+  readonly worktreePath: string | null;
+  readonly bot?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2ThreadBotConfig;
+}
+
 export interface ThreadCommandInput extends CommandMetadata {
   readonly threadId: ThreadId;
 }
@@ -184,6 +196,28 @@ export interface SetThreadGroupInput extends ThreadCommandInput {
   readonly group: ThreadGroup | null;
   /** The group the caller saw. A thread that changed group since then rejects the edit. */
   readonly expectedGroup?: ThreadGroup | null;
+}
+
+export interface SetThreadBotInput extends ThreadCommandInput {
+  readonly instructions?: string;
+  readonly subscription?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2BotSubscriptionScope;
+  readonly watchedThreadIds?: ReadonlyArray<ThreadId>;
+  readonly ignoredThreadIds?: ReadonlyArray<ThreadId>;
+}
+
+export interface UpdateThreadBotWatchlistInput extends ThreadCommandInput {
+  readonly action: "watch" | "unwatch" | "ignore" | "unignore";
+  readonly targetThreadId: ThreadId;
+}
+
+export interface UpdateThreadBotPinsInput extends ThreadCommandInput {
+  readonly action: "pin" | "unpin";
+  readonly id?: string;
+  readonly title?: string;
+  readonly detail?: string;
+  readonly runId?: RunId;
+  readonly messageId?: MessageId;
+  readonly pinCreatedAt?: import("effect/DateTime").Utc;
 }
 
 interface StartThreadBootstrap {
@@ -612,6 +646,26 @@ export const deleteProject = Effect.fn("EnvironmentCommands.deleteProject")(func
   });
 });
 
+export const createThread = Effect.fn("EnvironmentCommands.createThread")(function* (
+  input: CreateThreadInput,
+) {
+  return yield* dispatch({
+    type: "thread.create",
+    commandId: yield* allocateCommandId(input),
+    createdBy: "user",
+    creationSource: input.creationSource ?? "web",
+    threadId: input.threadId,
+    projectId: input.projectId,
+    title: input.title,
+    modelSelection: input.modelSelection,
+    runtimeMode: input.runtimeMode,
+    interactionMode: input.interactionMode,
+    branch: input.branch,
+    worktreePath: input.worktreePath,
+    ...(input.bot === undefined ? {} : { bot: input.bot }),
+  });
+});
+
 function simpleThreadCommand(
   type:
     | "thread.archive"
@@ -894,6 +948,48 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
   });
 });
 
+export const setThreadBot = Effect.fn("EnvironmentCommands.setThreadBot")(function* (
+  input: SetThreadBotInput,
+) {
+  return yield* dispatch({
+    type: "thread.bot.set",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
+    ...(input.subscription === undefined ? {} : { subscription: input.subscription }),
+    ...(input.watchedThreadIds === undefined ? {} : { watchedThreadIds: input.watchedThreadIds }),
+    ...(input.ignoredThreadIds === undefined ? {} : { ignoredThreadIds: input.ignoredThreadIds }),
+  });
+});
+
+export const updateThreadBotWatchlist = Effect.fn("EnvironmentCommands.updateThreadBotWatchlist")(
+  function* (input: UpdateThreadBotWatchlistInput) {
+    return yield* dispatch({
+      type: "thread.bot.watchlist.update",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      action: input.action,
+      targetThreadId: input.targetThreadId,
+    });
+  },
+);
+
+export const updateThreadBotPins = Effect.fn("EnvironmentCommands.updateThreadBotPins")(function* (
+  input: UpdateThreadBotPinsInput,
+) {
+  return yield* dispatch({
+    type: "thread.bot.pins.update",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    action: input.action,
+    ...(input.id === undefined ? {} : { id: input.id }),
+    ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.detail === undefined ? {} : { detail: input.detail }),
+    ...(input.runId === undefined ? {} : { runId: input.runId }),
+    ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+    ...(input.pinCreatedAt === undefined ? {} : { createdAt: input.pinCreatedAt }),
+  });
+});
 // Servers without native resume dispatch command.text verbatim; newer ones clear
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";

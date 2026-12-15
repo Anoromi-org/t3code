@@ -82,6 +82,7 @@ import {
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
+import { formatBotTurnContext } from "./botInstructions.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
 import {
@@ -130,6 +131,7 @@ import {
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
 } from "./RestartBackgroundNote.ts";
+import { effectiveThreadBot } from "@t3tools/contracts/orchestrationV2";
 
 /**
  * Fork: what a resume needs to recover turns that happened outside T3 Code —
@@ -3620,7 +3622,12 @@ export const layer: Layer.Layer<
             ),
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, turnContext]
+          const activeBot = effectiveThreadBot(projection.thread);
+          const botContext =
+            activeBot === undefined || compact || slashCommand
+              ? ""
+              : formatBotTurnContext(activeBot, yield* DateTime.now);
+          const context = [botContext, delivery.context, sideChatContext, turnContext]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;

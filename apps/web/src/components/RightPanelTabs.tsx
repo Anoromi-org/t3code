@@ -128,6 +128,7 @@ import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { textDirection } from "~/textDirection";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { useQuietThreadProjection } from "~/state/entities";
 
 export interface RightPanelTabsHandle {
   closeSelectedTabs: () => boolean;
@@ -835,26 +836,30 @@ function sideChatTabState(shell: EnvironmentThreadShell | null) {
 }
 
 const NO_THREAD_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
-const selectIsSubagentTab = (shell: EnvironmentThreadShell | null) =>
-  shell !== null && shell.lineage.sideChat !== true;
-const selectSideChatTabTitle = (shell: EnvironmentThreadShell | null) =>
-  shell === null
+type SideTabThread = Pick<EnvironmentThreadShell, "lineage" | "title" | "bot">;
+const selectHasShell = (shell: EnvironmentThreadShell | null) => shell !== null;
+const isBotLikeSideTab = (thread: SideTabThread | null | undefined) =>
+  thread != null &&
+  (thread.lineage.relationshipToParent === "subagent" || thread.bot !== undefined);
+const selectSideChatTabTitle = (thread: SideTabThread | null | undefined) =>
+  thread == null
     ? null
-    : shell.lineage.sideChat === true
-      ? shell.title
-      : formatSubagentDisplayTitle(shell.title);
+    : thread.lineage.relationshipToParent === "subagent"
+      ? formatSubagentDisplayTitle(thread.title)
+      : thread.title;
 
-// Static dots: a side chat or subagent tab can stay open for a whole run.
+// Static dots: a side chat, subagent, or watched thread tab can stay open for a whole run.
 function SideChatTabIcon(props: { environmentId: EnvironmentId | null; threadId: ThreadId }) {
+  const ref =
+    props.environmentId === null ? null : scopeThreadRef(props.environmentId, props.threadId);
   const shellAtom =
-    props.environmentId === null
-      ? NO_THREAD_SHELL
-      : environmentThreadShells.quietThreadShellAtom(
-          scopeThreadRef(props.environmentId, props.threadId),
-        );
+    ref === null ? NO_THREAD_SHELL : environmentThreadShells.quietThreadShellAtom(ref);
   const state = useAtomValue(shellAtom, sideChatTabState);
-  const isSubagent = useAtomValue(shellAtom, selectIsSubagentTab);
-  const Icon = isSubagent ? Bot : MessagesSquare;
+  const shellIsBotLike = useAtomValue(shellAtom, isBotLikeSideTab);
+  const hasShell = useAtomValue(shellAtom, selectHasShell);
+  // A watched thread without a listed shell still shows what it is from its projection.
+  const projectionThread = useQuietThreadProjection(hasShell ? null : ref)?.projection.thread;
+  const Icon = shellIsBotLike || isBotLikeSideTab(projectionThread) ? Bot : MessagesSquare;
   return (
     <>
       <Icon className="size-3 shrink-0" />
@@ -1112,14 +1117,19 @@ function RightPanelTab(
       strip.style.removeProperty("--selected-tab-drag-transform");
     };
   }, [groupTranslation, tabListRef]);
-  const sideChatShellAtom =
+  const sideChatRef =
     surface.kind === "thread" && props.environmentId !== null
-      ? environmentThreadShells.quietThreadShellAtom(
-          scopeThreadRef(props.environmentId, surface.threadId),
-        )
-      : NO_THREAD_SHELL;
+      ? scopeThreadRef(props.environmentId, surface.threadId)
+      : null;
+  const sideChatShellAtom =
+    sideChatRef === null
+      ? NO_THREAD_SHELL
+      : environmentThreadShells.quietThreadShellAtom(sideChatRef);
   const sideChatTitle = useAtomValue(sideChatShellAtom, selectSideChatTabTitle);
-  const title = sideChatTitle ?? props.title;
+  const hasSideChatShell = useAtomValue(sideChatShellAtom, selectHasShell);
+  const sideChatProjectionThread = useQuietThreadProjection(hasSideChatShell ? null : sideChatRef)
+    ?.projection.thread;
+  const title = sideChatTitle ?? selectSideChatTabTitle(sideChatProjectionThread) ?? props.title;
   const sideChatState = useAtomValue(sideChatShellAtom, sideChatTabState);
   const subagentsTabState =
     surface.kind !== "subagents" ||

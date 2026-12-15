@@ -1271,7 +1271,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     const throughStart =
       range?.throughStart === true && !jumping && !fromGap && workAnchorId === undefined;
     const reachesTarget = (item: OrchestrationV2TurnItem) =>
-      item.id === throughEntryId || ("messageId" in item && item.messageId === throughEntryId);
+      item.id === throughEntryId ||
+      ("messageId" in item && item.messageId === throughEntryId) ||
+      item.runId === throughEntryId;
     if (current.status === "deleted" || Option.isNone(current.data)) return { _tag: "noop" };
     const alreadyLoaded =
       jumping && current.data.value.visibleTurnItems.some(({ item }) => reachesTarget(item));

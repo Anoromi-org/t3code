@@ -146,6 +146,23 @@ describe("createThreadNotificationGate", () => {
       ["thread", "completion"],
     ]);
   });
+
+  it("suppresses both attention and completion notifications while muted by a bot", () => {
+    const { notify, observe } = harness();
+    const muted = { ...visible, muted: true };
+    observe(working, muted);
+    observe({ ...working, attention: "run-1:user_input:req-1", requestId: "req-1" }, muted);
+    observe(completed(1), muted);
+    expect(notify).not.toHaveBeenCalled();
+
+    // Unmuting resumes normal notifications for subsequent attention and completions.
+    observe({ ...working, attention: "run-2:approval:req-2", requestId: "req-2" }, visible);
+    observe(completed(2), visible);
+    expect(notify.mock.calls).toEqual([
+      ["thread", "input"],
+      ["thread", "completion"],
+    ]);
+  });
 });
 
 describe("isSnoozedForNotification", () => {

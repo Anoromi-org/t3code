@@ -97,6 +97,9 @@ export function ThreadRelationshipIcon({
           anyInstanceBadge ? "-top-1" : "-bottom-1",
           status === "running" ||
             status === "in_progress" ||
+            status === "preparing" ||
+            status === "starting" ||
+            status === "queued" ||
             status === "pending" ||
             status === "waiting"
             ? "bg-info"

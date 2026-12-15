@@ -188,6 +188,7 @@ import {
 } from "./threadHistoryPaging.ts";
 import { resumingMessageCondition } from "./resumingMessage.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+import { effectiveThreadBot } from "@t3tools/contracts/orchestrationV2";
 
 export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(
   "ProjectionStoreApplyEventError",
@@ -1096,6 +1097,10 @@ export interface ProjectionStoreV2Shape {
     threadId?: ThreadId,
     options?: { readonly includeArchived?: boolean; readonly watchCandidatesOnly?: boolean },
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
+  readonly listBotThreads: () => Effect.Effect<
+    ReadonlyArray<OrchestrationV2AppThread>,
+    ProjectionStoreV2Error
+  >;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -1672,6 +1677,7 @@ export function applyToProjection(
     case "thread.active-reordered":
     case "thread.tags-updated":
     case "thread.tool-overrides-updated":
+    case "thread.bot-updated":
     case "thread.pull-request-synced":
     case "thread.issue-synced":
       return {
@@ -1870,7 +1876,9 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "latestRunId"
     | "hasActionableProposedPlan"
     | "runningSubagentCount"
-  >;
+  > & {
+    readonly mutedByBot?: boolean;
+  };
 
 type ShellThreadRow = {
   readonly thread_id: string;
@@ -2783,6 +2791,10 @@ export function threadShellFromProjection(
       ? {}
       : { toolOverrides: projection.thread.toolOverrides }),
     lastResultAt: projection.thread.lastResultAt ?? null,
+    ...(() => {
+      const bot = effectiveThreadBot(projection.thread);
+      return bot === undefined ? {} : { bot };
+    })(),
     lastVisitedAt: projection.thread.lastVisitedAt,
     opens: projection.thread.opens ?? null,
     titleRegeneration: projection.thread.titleRegeneration ?? null,
@@ -3067,6 +3079,10 @@ function shellFromState(input: {
       ? {}
       : { toolOverrides: input.state.thread.toolOverrides }),
     lastResultAt: input.state.thread.lastResultAt ?? null,
+    ...(() => {
+      const bot = effectiveThreadBot(input.state.thread);
+      return bot === undefined ? {} : { bot };
+    })(),
     lastVisitedAt: input.state.thread.lastVisitedAt,
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
@@ -3545,6 +3561,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "thread.active-reordered":
             case "thread.tags-updated":
             case "thread.tool-overrides-updated":
+            case "thread.bot-updated":
             case "thread.visited":
             case "thread.marked-unread":
             case "thread.metadata-updated":
@@ -4584,6 +4601,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             event.type !== "thread.active-reordered" &&
             event.type !== "thread.tags-updated" &&
             event.type !== "thread.tool-overrides-updated" &&
+            event.type !== "thread.bot-updated" &&
             event.type !== "thread.visited" &&
             event.type !== "thread.visit-recorded" &&
             event.type !== "thread.marked-unread" &&
@@ -12603,6 +12621,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             yield* sql<{ ordinal: number }>`
               SELECT ordinal FROM orchestration_v2_projection_turn_items
               WHERE turn_item_id = ${throughEntryId} AND thread_id = ${threadId}`,
+          ) ??
+          ordinalOf(
+            yield* sql<{ ordinal: number }>`
+              SELECT ordinal FROM orchestration_v2_projection_turn_items
+              WHERE thread_id = ${threadId} AND run_id = ${throughEntryId}
+              ORDER BY CASE WHEN type = 'assistant_message' THEN 0 ELSE 1 END, ordinal DESC
+              LIMIT 1`,
           );
         if (from === undefined || target === undefined || target >= from) return null;
         const [between] = yield* sql<{ rows: number }>`
@@ -12667,7 +12692,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           const reached = page.items.some(
             ({ item }) =>
               item.id === throughEntryId ||
-              ("messageId" in item && item.messageId === throughEntryId),
+              ("messageId" in item && item.messageId === throughEntryId) ||
+              item.runId === throughEntryId,
           );
           if (reached) {
             const { hasEarlierUserMessage: _, ...rest } = page;
@@ -14054,6 +14080,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       active: new Set<string>(),
       includeArchived: new Set<string>(),
     };
+    const listBotThreads: ProjectionStoreV2Shape["listBotThreads"] = Effect.fn(
+      "ProjectionStore.listBotThreads",
+    )(
+      function* () {
+        const rows = yield* sql<PayloadRow>`
+          SELECT payload_json
+          FROM orchestration_v2_projection_threads
+          WHERE deleted_at IS NULL
+            AND archived_at IS NULL
+            AND (CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.bot') END) IS NOT NULL
+            AND COALESCE(json_extract(payload_json, '$.lineage.relationshipToParent'), '') != 'subagent'
+            AND COALESCE(json_extract(payload_json, '$.lineage.sideChat'), 0) != 1
+            AND COALESCE(json_extract(payload_json, '$.lineage.workflowStep'), 0) != 1
+            AND json_extract(payload_json, '$.delegatedFrom') IS NULL
+          ORDER BY updated_at DESC, thread_id ASC
+        `;
+        const threads = yield* Effect.forEach(rows, (row) => decodeThreadPayload(row.payload_json));
+        return threads.filter((thread) => effectiveThreadBot(thread) !== undefined);
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
     const getThreadsWithPullRequests: ProjectionStoreV2Shape["getThreadsWithPullRequests"] =
       Effect.fn("ProjectionStore.getThreadsWithPullRequests")(
         function* (threadId, options) {
@@ -14588,15 +14635,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly completedAfter?: string;
         },
       ) {
-        const { threadRows, providerThreadRows, pendingTurnItemRows } = yield* sql.withTransaction(
-          Effect.gen(function* () {
-            let threadRows: ReadonlyArray<ShellThreadRow>;
-            if (threadId === undefined && options?.completedAfter !== undefined) {
-              const completedAfter = options.completedAfter;
-              const candidates = yield* sql<{
-                readonly thread_id: string;
-                readonly is_child: number;
-              }>`
+        const { threadRows, providerThreadRows, pendingTurnItemRows, watchedByBotIds } =
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              let threadRows: ReadonlyArray<ShellThreadRow>;
+              if (threadId === undefined && options?.completedAfter !== undefined) {
+                const completedAfter = options.completedAfter;
+                const candidates = yield* sql<{
+                  readonly thread_id: string;
+                  readonly is_child: number;
+                }>`
                 -- One active index walk for listed threads, subagents, and recently completed
                 -- side chats, so the live-work lists are built once.
                 SELECT t.thread_id, ${indexedField("$.lineage.relationshipToParent")} IS 'subagent' AS is_child
@@ -14645,50 +14693,73 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       AND json_extract(task.value, '$.needsUserAction') = 1
                   )
               `;
-              if (candidates.length === 0) {
-                return { threadRows: [], providerThreadRows: [], pendingTurnItemRows: [] };
+                if (candidates.length === 0) {
+                  return {
+                    threadRows: [],
+                    providerThreadRows: [],
+                    pendingTurnItemRows: [],
+                    watchedByBotIds: new Set<string>(),
+                  };
+                }
+                const candidateIds = candidates.map((row) => ThreadId.make(row.thread_id));
+                const childIds = new Set(
+                  candidates.flatMap((row) => (row.is_child === 1 ? [row.thread_id] : [])),
+                );
+                const fetchedRows = yield* selectShellThreadRows(undefined, {
+                  location: "active",
+                  threadIds: candidateIds,
+                  awarenessOnly: true,
+                });
+                threadRows =
+                  childIds.size === 0
+                    ? fetchedRows
+                    : [
+                        ...fetchedRows.filter((row) => !childIds.has(row.thread_id)),
+                        ...fetchedRows.filter((row) => childIds.has(row.thread_id)),
+                      ];
+              } else {
+                threadRows = yield* selectShellThreadRows(
+                  threadId,
+                  threadId === undefined
+                    ? { location: "active", listedOnly: true, awarenessOnly: true }
+                    : { awarenessOnly: true },
+                );
               }
-              const candidateIds = candidates.map((row) => ThreadId.make(row.thread_id));
-              const childIds = new Set(
-                candidates.flatMap((row) => (row.is_child === 1 ? [row.thread_id] : [])),
-              );
-              const fetchedRows = yield* selectShellThreadRows(undefined, {
-                location: "active",
-                threadIds: candidateIds,
-                awarenessOnly: true,
-              });
-              threadRows =
-                childIds.size === 0
-                  ? fetchedRows
-                  : [
-                      ...fetchedRows.filter((row) => !childIds.has(row.thread_id)),
-                      ...fetchedRows.filter((row) => childIds.has(row.thread_id)),
-                    ];
-            } else {
-              threadRows = yield* selectShellThreadRows(
-                threadId,
-                threadId === undefined
-                  ? { location: "active", listedOnly: true, awarenessOnly: true }
-                  : { awarenessOnly: true },
-              );
-            }
-            const ids = threadRows.map((row) => ThreadId.make(row.thread_id));
-            const providerThreadRows =
-              ids.length === 0 ? [] : yield* selectShellProviderThreadRows(ids);
-            const pendingTurnItemRows =
-              ids.length === 0
-                ? []
-                : yield* selectShellPendingTurnItemRows(
-                    ids,
-                    threadRows.flatMap((row) =>
-                      row.active_run_id !== null && row.active_run_status === "running"
-                        ? [row.active_run_id]
-                        : [],
-                    ),
-                  );
-            return { threadRows, providerThreadRows, pendingTurnItemRows };
-          }),
-        );
+              const ids = threadRows.map((row) => ThreadId.make(row.thread_id));
+              const providerThreadRows =
+                ids.length === 0 ? [] : yield* selectShellProviderThreadRows(ids);
+              const pendingTurnItemRows =
+                ids.length === 0
+                  ? []
+                  : yield* selectShellPendingTurnItemRows(
+                      ids,
+                      threadRows.flatMap((row) =>
+                        row.active_run_id !== null && row.active_run_status === "running"
+                          ? [row.active_run_id]
+                          : [],
+                      ),
+                    );
+              const watchedRows =
+                ids.length === 0
+                  ? []
+                  : yield* sql<{ readonly thread_id: string }>`
+                    SELECT DISTINCT w.value AS thread_id
+                    FROM orchestration_v2_projection_threads t,
+                         json_each(json_extract(t.payload_json, '$.bot.watchedThreadIds')) w
+                    WHERE t.deleted_at IS NULL
+                      AND t.archived_at IS NULL
+                      AND json_valid(t.payload_json)
+                      AND json_type(t.payload_json, '$.bot') IS NOT NULL
+                      AND json_type(t.payload_json, '$.bot.watchedThreadIds') = 'array'
+                      AND COALESCE(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') != 'subagent'
+                      AND COALESCE(json_extract(t.payload_json, '$.lineage.sideChat'), 0) != 1
+                      AND COALESCE(json_extract(t.payload_json, '$.lineage.workflowStep'), 0) != 1
+                      AND json_extract(t.payload_json, '$.delegatedFrom') IS NULL
+                  `;
+              const watchedByBotIds = new Set(watchedRows.map((row) => row.thread_id));
+              return { threadRows, providerThreadRows, pendingTurnItemRows, watchedByBotIds };
+            }),
+          );
         const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
           yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
         const threads = yield* Effect.forEach(threadRows, (row) =>
@@ -14699,35 +14770,40 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             providerThreadsByThreadId,
             pendingTurnItemsByThreadId,
           }).pipe(
-            Effect.map((state): AgentAwarenessThread => ({
-              id: state.thread.id,
-              projectId: state.thread.projectId,
-              creationSource: state.thread.creationSource,
-              archivedAt: state.thread.archivedAt,
-              snoozedUntil: state.thread.snoozedUntil ?? null,
-              snoozedAt: state.thread.snoozedAt ?? null,
-              pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
-              activeRunId: state.activeRunId,
-              latestRunId: state.latestRunId,
-              hasActionableProposedPlan: state.hasActionableProposedPlan,
-              title: state.thread.title,
-              lineage: state.thread.lineage,
-              ...(state.thread.delegatedFrom == null
-                ? {}
-                : { delegatedFrom: state.thread.delegatedFrom }),
-              modelSelection: state.thread.modelSelection,
-              settledOverride: state.thread.settledOverride,
-              updatedAt: state.updatedAt,
-              status: state.latestRunStatus,
-              activityRunStatus: state.activityRunStatus,
-              latestRunCompletedAt: state.latestRunCompletedAt,
-              latestRunStopRequested: state.latestRunStopRequested,
-              latestRunBackgroundWake: state.latestRunBackgroundWake,
-              latestRunQuiet: state.latestRunQuiet,
-              pendingRuntimeRequest: state.pendingRuntimeRequest,
-              pendingBackgroundTasks: state.pendingBackgroundTasks,
-              runningSubagentCount: state.runningSubagentCount,
-            })),
+            Effect.map((state): AgentAwarenessThread => {
+              const bot = effectiveThreadBot(state.thread);
+              return {
+                id: state.thread.id,
+                projectId: state.thread.projectId,
+                creationSource: state.thread.creationSource,
+                archivedAt: state.thread.archivedAt,
+                snoozedUntil: state.thread.snoozedUntil ?? null,
+                snoozedAt: state.thread.snoozedAt ?? null,
+                pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
+                activeRunId: state.activeRunId,
+                latestRunId: state.latestRunId,
+                hasActionableProposedPlan: state.hasActionableProposedPlan,
+                title: state.thread.title,
+                lineage: state.thread.lineage,
+                ...(bot === undefined ? {} : { bot }),
+                mutedByBot: watchedByBotIds.has(state.thread.id),
+                ...(state.thread.delegatedFrom == null
+                  ? {}
+                  : { delegatedFrom: state.thread.delegatedFrom }),
+                modelSelection: state.thread.modelSelection,
+                settledOverride: state.thread.settledOverride,
+                updatedAt: state.updatedAt,
+                status: state.latestRunStatus,
+                activityRunStatus: state.activityRunStatus,
+                latestRunCompletedAt: state.latestRunCompletedAt,
+                latestRunStopRequested: state.latestRunStopRequested,
+                latestRunBackgroundWake: state.latestRunBackgroundWake,
+                latestRunQuiet: state.latestRunQuiet,
+                pendingRuntimeRequest: state.pendingRuntimeRequest,
+                pendingBackgroundTasks: state.pendingBackgroundTasks,
+                runningSubagentCount: state.runningSubagentCount,
+              };
+            }),
           ),
         );
         return { threads };
@@ -15223,6 +15299,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       findThread: readOnReader(findThread),
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
+      listBotThreads: readOnReader(listBotThreads),
       getThreadTitles: readOnReader(getThreadTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),

@@ -52,6 +52,7 @@ import {
   hasSettledDelegatedChild,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { quietThreadShellList, threadFamilyRead } from "@t3tools/client-runtime/state/threads";
+import { effectiveThreadBot } from "@t3tools/contracts/orchestrationV2";
 
 const EMPTY_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
 const EMPTY_VISIBLE_TURN_ITEMS: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = Object.freeze([]);
@@ -682,6 +683,13 @@ export function selectThreadRelationshipShells(
   const current = threads.find((thread) => thread.id === threadId);
   const currentParentId = current === undefined ? null : shellParentThreadId(current);
   if (currentParentId !== null) named.add(currentParentId);
+  const currentBot =
+    (projection !== null ? effectiveThreadBot(projection.thread) : undefined) ??
+    (current !== undefined ? effectiveThreadBot(current) : undefined);
+  if (currentBot !== undefined) {
+    for (const watchedId of currentBot.watchedThreadIds) named.add(watchedId);
+    for (const previousId of currentBot.previousWatchedThreadIds ?? []) named.add(previousId);
+  }
   return threads.filter(
     (thread) => named.has(thread.id) || shellParentThreadId(thread) === threadId,
   );

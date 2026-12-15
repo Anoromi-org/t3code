@@ -53,4 +53,36 @@ describe("selectThreadRelationshipShells", () => {
       "transfer-source",
     ]);
   });
+
+  it("keeps watched and previously watched threads for a bot thread", () => {
+    const botShell = {
+      ...shell("bot"),
+      bot: {
+        instructions: "Manage releases.",
+        subscription: { kind: "none" as const },
+        watchedThreadIds: ["watched-active"],
+        ignoredThreadIds: ["ignored-thread"],
+        previousWatchedThreadIds: ["watched-previous"],
+      },
+    } as unknown as OrchestrationV2ThreadShell;
+    const threads = [
+      botShell,
+      shell("watched-active"),
+      shell("watched-previous"),
+      shell("ignored-thread"),
+      shell("unrelated"),
+    ];
+    const projection = {
+      thread: botShell,
+      subagents: [],
+      contextTransfers: [],
+    } as unknown as Pick<
+      OrchestrationV2ThreadProjection,
+      "thread" | "subagents" | "contextTransfers"
+    >;
+
+    expect(
+      selectThreadRelationshipShells(botShell.id, projection, threads).map((thread) => thread.id),
+    ).toEqual(["bot", "watched-active", "watched-previous"]);
+  });
 });
