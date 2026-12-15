@@ -36,6 +36,7 @@ import {
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   getQuestionAnswerHistory,
+  getQuestionTextPreview,
   userInputRequestQuestions,
 } from "@t3tools/client-runtime/work-log/user-input";
 import {
@@ -1479,11 +1480,13 @@ const WorkRow = memo(function WorkRow(props: {
   const notifiedThreadId =
     item.type === "notification" ? notificationChildThreadId(item.source) : undefined;
   const answer = row.workEntry.questionAnswer;
+  const questionHeading = answer ? getQuestionTextPreview(answer) : "";
   const answerPreview = answer
     ? getQuestionAnswerHistory(answer, userInputRequestQuestions(item), m).preview
     : null;
   const label =
-    readTitle || (row.groupStandIn?.label ?? workEntryRowLabel(row.workEntry, expanded, m));
+    readTitle ||
+    (row.groupStandIn?.label ?? (questionHeading || workEntryRowLabel(row.workEntry, expanded, m)));
   const usageLimit =
     item.type === "error" && item.failure.class === "usage_limit" && item.status !== "completed";
   const destructive =

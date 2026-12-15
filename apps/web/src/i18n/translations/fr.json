@@ -23983,5 +23983,61 @@
   "9967f631aa00cd68": "Compilation des modifications locales…",
   "65eb7c5a0dbbc150": "Réessayer le build local",
   "3bd0d6005a571bca": "Redémarrer et appliquer",
-  "cd6de28fd82e21bc": [["message"], " (Journal : ", ["logPath"], ")"]
+  "cd6de28fd82e21bc": [["message"], " (Journal : ", ["logPath"], ")"],
+  "3a1e3ea77940f516": "Nouveau bot",
+  "426df1de18b74783": "Impossible d’enregistrer le bot",
+  "a38f0f9a88e3b947": "Aucun environnement connecté",
+  "7c29afaf5d9fbdb8": "Connectez un environnement avant de créer un bot.",
+  "563b7873be3bc844": "Aucun projet disponible",
+  "75bfdd16e7b179b9": "Ajoutez un projet avant de créer un bot.",
+  "23a092c4b4b3534f": "Configurez au moins un fournisseur avant de créer un bot.",
+  "5204cbcfccabf024": "Impossible de créer le bot",
+  "5d41a28f73d0aa04": "Configurer le bot",
+  "2b866eaca681d0bd": "Ajouter un bot",
+  "a2de876249f1c62b": "Fil persistant avec des instructions métier.",
+  "a661d015353e7bd8": "ex. Release Bot",
+  "57d17c7d7a459fa5": "Ce que ce bot gère, ce qu’il peut piloter seul et quand vous consulter.",
+  "d290cf921347d28d": "Portée",
+  "92bab51fd3c52a35": "Projets sélectionnés",
+  "e2765dff6ccf59ed": "Liste d’attente",
+  "a55c24bb372f10ce": "Aucun fil n’est actuellement sur la liste d’attente de ce bot.",
+  "97eda172753b5655": "Retirer de la liste d’attente",
+  "34cb13b8060e4d46": ["Ignorés (", ["count"], ")"],
+  "38cff4f1fa314e4a": "Restaurer",
+  "a89c5bd5a756b71e": ["En sourdine · suivi par ", ["bot"]],
+  "8d7f717587d4fea0": "Ouvrir le bot",
+  "4b7c261bed05981a": "Ne plus suivre",
+  "a82582eb0a904a85": "Afficher les épingles du bot",
+  "deb01784de51d32e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " épingle active"],
+        "other": [["count"], " épingles actives"]
+      }
+    ]
+  ],
+  "876df69859454633": [["count"], " suivis"],
+  "99e618b6e7f2dc4e": [["count"], " épinglés"],
+  "a5a970be8e870836": "Impossible de restaurer l’épingle",
+  "50ea7fb75981b0c0": "Impossible de retirer l’épingle",
+  "ff6be43ab0a2e679": ["Épingle « ", ["title"], " » retirée"],
+  "9e134f4672efdbc6": ["Marquer « ", ["title"], " » comme terminé"],
+  "1488584bd0f8cc8f": "Épingles",
+  "bc884d96b7233154": "Aller au message épinglé",
+  "ef125284fb6d275a": "Ouvrir le fil suivi",
+  "316c1643b11ff73f": "Épingles",
+  "e11f7253ae68c247": "Bot",
+  "26e97448a98da88d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " épingle"],
+        "other": [["count"], " épingles"]
+      }
+    ]
+  ],
+  "da914895d0fd0bdb": ["En sourdine, géré par ", ["bot"]]
 }

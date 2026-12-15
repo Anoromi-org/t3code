@@ -113,6 +113,7 @@ export interface ProjectThreadAwarenessV2Input {
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
+    | "bot"
     | "delegatedFrom"
     | "id"
     | "lineage"
@@ -216,10 +217,13 @@ function resolveThreadAwarenessPhaseV2(
     case "waiting":
       return "running";
     case "completed":
-      return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ||
-        monitorHoldsWakeCompletion(thread)
-        ? "running"
-        : "completed";
+      if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) {
+        return "running";
+      }
+      if (thread.bot !== undefined && thread.latestRunBackgroundWake === true) {
+        return null;
+      }
+      return monitorHoldsWakeCompletion(thread) ? "running" : "completed";
     case "failed":
       return "failed";
     case "idle":

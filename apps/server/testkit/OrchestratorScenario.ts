@@ -157,6 +157,9 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
     case "thread.tag.set":
     case "thread.group.set":
     case "thread.tool-overrides.set":
+    case "thread.bot.set":
+    case "thread.bot.watchlist.update":
+    case "thread.bot.pins.update":
     case "thread.visit":
     case "thread.mark-unread":
     case "thread.metadata.update":
@@ -188,6 +191,7 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
     case "queued-run.edit":
     case "runtime-request.respond":
     case "thread.user-input.dismiss":
+    case "thread.user-input.open":
     case "checkpoint.rollback":
     case "provider.switch":
       return [command.threadId];

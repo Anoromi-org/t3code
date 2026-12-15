@@ -707,7 +707,7 @@ describe("buildThreadFeed", () => {
   });
 
   it.each([false, true])(
-    "shows an async answer that started a later run where that run begins (cache: %s)",
+    "moves a late async answer's question card to the run it started without rendering a raw user bubble (cache: %s)",
     (cached) => {
       const requestId = RuntimeRequestId.make("late-question");
       const inRun = (item: OrchestrationV2TurnItem, run: string, position: number) =>
@@ -718,6 +718,12 @@ describe("buildThreadFeed", () => {
         messageId: MessageId.make(id),
       });
       const answerMessageId = `async-answer:${requestId}`;
+      const questionAnswer = {
+        requestId,
+        questionTextById: { color: "Which color?" },
+        answers: { color: "Blue" },
+        attachmentsByQuestionId: {},
+      };
       const settledPrefix = [
         inRun(
           {
@@ -725,7 +731,7 @@ describe("buildThreadFeed", () => {
             type: "user_input_request",
             requestId,
             questions: [],
-            questionAnswer: { requestId, answers: { color: "Blue" }, attachmentsByQuestionId: {} },
+            questionAnswer,
           },
           "run-8",
           0,
@@ -736,15 +742,40 @@ describe("buildThreadFeed", () => {
       const rows = [
         ...settledPrefix,
         inRun(message(answerMessageId, "user"), "run-10", 3),
-        inRun(message("reply-10", "assistant"), "run-10", 4),
+        inRun(command(), "run-10", 4),
+        inRun(message("reply-10", "assistant"), "run-10", 5),
       ];
       const cache = cached ? createThreadFeedCache() : undefined;
       if (cache) buildThreadFeed(settledPrefix, { cache });
-      expect(
-        buildThreadFeed(rows, cache ? { cache } : {}).flatMap((entry) =>
-          entry.type === "message" ? [entry.id] : [],
-        ),
-      ).toEqual(["queued", "reply-9", answerMessageId, "reply-10"]);
+      const feed = buildThreadFeed(rows, cache ? { cache } : {});
+      expect(feed.flatMap((entry) => (entry.type === "message" ? [entry.id] : []))).toEqual([
+        "queued",
+        "reply-9",
+        "reply-10",
+      ]);
+      const answeredGroups = feed.flatMap((entry) =>
+        entry.type === "activity-group" &&
+        entry.activities.some((activity) => activity.workEntry.questionAnswer !== undefined)
+          ? [entry]
+          : [],
+      );
+      expect(answeredGroups).toHaveLength(1);
+      expect(answeredGroups[0]).toMatchObject({
+        runId: RunId.make("run-10"),
+        activities: [{ workEntry: { questionAnswer, startsResponse: true } }],
+      });
+      // Run 10's work fold sits after the relocated answered question card, not before it.
+      const presented = deriveThreadFeedPresentation(feed, null, new Set());
+      const answerIndex = presented.findIndex(
+        (entry) =>
+          entry.type === "activity-group" &&
+          entry.activities.some((activity) => activity.workEntry.questionAnswer !== undefined),
+      );
+      const run10FoldIndex = presented.findIndex(
+        (entry) => entry.type === "run-fold" && entry.runId === RunId.make("run-10"),
+      );
+      expect(answerIndex).toBeGreaterThan(-1);
+      expect(run10FoldIndex).toBeGreaterThan(answerIndex);
     },
   );
 

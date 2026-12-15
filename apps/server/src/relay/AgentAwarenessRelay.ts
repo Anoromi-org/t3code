@@ -1,6 +1,7 @@
 import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import {
+  effectiveThreadBot,
   isListedThreadLineage,
   ThreadId,
   type EnvironmentId,
@@ -110,6 +111,7 @@ function shouldPublishAgentAwarenessEvent(
     case "thread.active-reordered":
     case "thread.tags-updated":
     case "thread.tool-overrides-updated":
+    case "thread.bot-updated":
     case "thread.visited":
     case "thread.visit-recorded":
     case "thread.marked-unread":
@@ -367,6 +369,15 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
       reason: "project-not-found",
     };
   }
+  if (input.thread.value.mutedByBot === true) {
+    return {
+      projectId: input.thread.value.projectId,
+      state: null,
+      subagentWait: null,
+      waitRequestId: null,
+      reason: "snapshot",
+    };
+  }
   const awarenessInput = {
     environmentId: input.environmentId,
     project: input.project.value,
@@ -423,6 +434,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
   const projectById = new Map(input.projects.map((project) => [project.id, project]));
   return input.threads
     .filter((thread) => {
+      if (thread.mutedByBot === true) return false;
       // Publishing a waiting subagent republishes its top-level thread.
       if (subagentUserWait(thread) !== null) return true;
       const project = projectById.get(thread.projectId);
@@ -1178,6 +1190,20 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       const isForegroundItem = makeForegroundWorkTracker();
       yield* forkParked(
         Stream.runForEach(threads.streamDomainEvents, (event) => {
+          if (event.type === "thread.bot-updated") {
+            const bot = effectiveThreadBot(event.payload);
+            if (bot === undefined || bot.watchedThreadIds.length === 0) return Effect.void;
+            return Ref.get(publishedStateByThreadRef).pipe(
+              Effect.flatMap((publishedStates) => {
+                const liveWatched = bot.watchedThreadIds.filter((watchedId) =>
+                  hasLivePublishedState(publishedStates, watchedId),
+                );
+                return liveWatched.length === 0
+                  ? Effect.void
+                  : Effect.forEach(liveWatched, enqueueThreadPublish, { discard: true });
+              }),
+            );
+          }
           const threadId = eventThreadId(event);
           if (!shouldPublishAgentAwarenessEvent(event, isForegroundItem(event))) {
             return Effect.void;

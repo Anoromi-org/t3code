@@ -23571,5 +23571,61 @@
   "9967f631aa00cd68": "Building local changes…",
   "65eb7c5a0dbbc150": "Retry local rebuild",
   "3bd0d6005a571bca": "Restart & apply changes",
-  "cd6de28fd82e21bc": [["message"], " (Log: ", ["logPath"], ")"]
+  "cd6de28fd82e21bc": [["message"], " (Log: ", ["logPath"], ")"],
+  "3a1e3ea77940f516": "New Bot",
+  "426df1de18b74783": "Could not save bot",
+  "a38f0f9a88e3b947": "No connected environment",
+  "7c29afaf5d9fbdb8": "Connect an environment before creating a bot.",
+  "563b7873be3bc844": "No project available",
+  "75bfdd16e7b179b9": "Add a project before creating a bot.",
+  "23a092c4b4b3534f": "Configure at least one provider before creating a bot.",
+  "5204cbcfccabf024": "Could not create bot",
+  "5d41a28f73d0aa04": "Configure bot",
+  "2b866eaca681d0bd": "Add bot",
+  "a2de876249f1c62b": "Persistent thread with domain instructions.",
+  "a661d015353e7bd8": "e.g. Release Bot",
+  "57d17c7d7a459fa5": "What this bot manages, what it can steer on its own, and when to ask you.",
+  "d290cf921347d28d": "Scope",
+  "92bab51fd3c52a35": "Selected projects",
+  "e2765dff6ccf59ed": "Waiting list",
+  "a55c24bb372f10ce": "No threads are currently on this bot's waiting list.",
+  "97eda172753b5655": "Remove from waiting list",
+  "34cb13b8060e4d46": ["Ignored (", ["count"], ")"],
+  "38cff4f1fa314e4a": "Restore",
+  "a89c5bd5a756b71e": ["Muted · watched by ", ["bot"]],
+  "8d7f717587d4fea0": "Open bot",
+  "4b7c261bed05981a": "Unwatch",
+  "a82582eb0a904a85": "Show bot pins",
+  "deb01784de51d32e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " active pin"],
+        "other": [["count"], " active pins"]
+      }
+    ]
+  ],
+  "876df69859454633": [["count"], " watching"],
+  "99e618b6e7f2dc4e": [["count"], " pinned"],
+  "a5a970be8e870836": "Could not restore pin",
+  "50ea7fb75981b0c0": "Could not remove pin",
+  "ff6be43ab0a2e679": ["Removed pin \"", ["title"], "\""],
+  "9e134f4672efdbc6": ["Mark \"", ["title"], "\" done"],
+  "1488584bd0f8cc8f": "Pins",
+  "bc884d96b7233154": "Jump to pinned message",
+  "ef125284fb6d275a": "Open watched thread",
+  "316c1643b11ff73f": "Pins",
+  "e11f7253ae68c247": "Bot",
+  "26e97448a98da88d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pin"],
+        "other": [["count"], " pins"]
+      }
+    ]
+  ],
+  "da914895d0fd0bdb": ["Muted, managed by ", ["bot"]]
 }

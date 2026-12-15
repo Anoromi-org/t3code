@@ -2,10 +2,13 @@ import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
 import {
+  BOT_PINS_LIMIT,
   CommandId,
+  EnvironmentId,
   MessageId,
   EventId,
   NodeId,
+  OrchestrationV2BotPinJson,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   PlanId,
@@ -31,6 +34,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
@@ -45,6 +49,14 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ThreadManagement from "./ThreadManagementService.ts";
+import * as ThreadSearch from "./ThreadSearch.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import * as ThreadToolkitHandlers from "../mcp/toolkits/thread/handlers.ts";
+import { ThreadToolkit } from "../mcp/toolkits/thread/tools.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -3360,4 +3372,410 @@ it.effect(
       assert.deepEqual(warnings, []);
     }).pipe(Effect.provide(layer));
   },
+);
+
+it.effect("records unwatched bot threads into bounded previousWatchedThreadIds", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const botId = ThreadId.make("thread:bot-history");
+    const workerA = ThreadId.make("thread:bot-worker-a");
+    const workerB = ThreadId.make("thread:bot-worker-b");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-bot-history"),
+      threadId: botId,
+      projectId: ProjectId.make("project:bot-history"),
+      title: "Release Bot",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      bot: {
+        instructions: "Manage releases.",
+        subscription: { kind: "none" },
+        watchedThreadIds: [workerA, workerB],
+        ignoredThreadIds: [],
+      },
+      createdBy: "user",
+      creationSource: "web",
+    });
+
+    // Unwatching workerA records it in previousWatchedThreadIds.
+    yield* orchestrator.dispatch({
+      type: "thread.bot.watchlist.update",
+      commandId: CommandId.make("bot-unwatch-a"),
+      threadId: botId,
+      action: "unwatch",
+      targetThreadId: workerA,
+    });
+    assert.deepEqual((yield* projections.getThreadProjection(botId)).thread.bot, {
+      instructions: "Manage releases.",
+      subscription: { kind: "none" },
+      watchedThreadIds: [workerB],
+      ignoredThreadIds: [],
+      previousWatchedThreadIds: [workerA],
+    });
+
+    // Updating watchedThreadIds via thread.bot.set records removed entries newest-first.
+    yield* orchestrator.dispatch({
+      type: "thread.bot.set",
+      commandId: CommandId.make("bot-set-empty"),
+      threadId: botId,
+      watchedThreadIds: [],
+    });
+    assert.deepEqual(
+      (yield* projections.getThreadProjection(botId)).thread.bot?.previousWatchedThreadIds,
+      [workerB, workerA],
+    );
+
+    // Re-watching workerA removes it from previousWatchedThreadIds.
+    yield* orchestrator.dispatch({
+      type: "thread.bot.watchlist.update",
+      commandId: CommandId.make("bot-rewatch-a"),
+      threadId: botId,
+      action: "watch",
+      targetThreadId: workerA,
+    });
+    assert.deepEqual((yield* projections.getThreadProjection(botId)).thread.bot, {
+      instructions: "Manage releases.",
+      subscription: { kind: "none" },
+      watchedThreadIds: [workerA],
+      ignoredThreadIds: [],
+      previousWatchedThreadIds: [workerB],
+    });
+  }).pipe(Effect.provide(layerTest)),
+);
+
+const decodeBotPinJson = Schema.decodeUnknownSync(OrchestrationV2BotPinJson);
+
+it.effect(
+  "manages bot pins through thread.bot.pins.update and t3_bot_pins with limit and validation",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const botId = ThreadId.make("thread:bot-pins");
+      const plainThreadId = ThreadId.make("thread:not-a-bot");
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-bot-pins"),
+        threadId: botId,
+        projectId: ProjectId.make("project:bot-pins"),
+        title: "Release Bot",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        bot: {
+          instructions: "Manage releases.",
+          subscription: { kind: "none" },
+          watchedThreadIds: [],
+          ignoredThreadIds: [],
+        },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-plain-thread-pins"),
+        threadId: plainThreadId,
+        projectId: ProjectId.make("project:bot-pins"),
+        title: "Regular Thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const nonBotResult = yield* orchestrator
+        .dispatch({
+          type: "thread.bot.pins.update",
+          commandId: CommandId.make("pin-on-non-bot"),
+          threadId: plainThreadId,
+          action: "pin",
+          title: "Should fail",
+        })
+        .pipe(Effect.result);
+      assert.ok(Result.isFailure(nonBotResult));
+
+      // Verify legacy persisted pins with `target` and no `runId`/`messageId` decode cleanly.
+      const decodedLegacyPin = decodeBotPinJson({
+        id: "p0",
+        title: "Legacy pin from statev2",
+        detail: "Old url target",
+        target: { kind: "url", url: "https://preview.example.com/pr/42" },
+        createdAt: "2026-12-10T10:00:00.000Z",
+      });
+      assert.equal(decodedLegacyPin.id, "p0");
+      assert.equal(decodedLegacyPin.title, "Legacy pin from statev2");
+      assert.isUndefined(decodedLegacyPin.runId);
+      assert.isUndefined(decodedLegacyPin.messageId);
+
+      // Start a turn on the bot thread so it has a live run for auto-anchoring.
+      const run1Id = RunId.make("run:bot-pin-turn-1");
+      const earlierMsgId = MessageId.make("msg:bot-earlier-turn");
+      yield* orchestrator.dispatch({
+        type: "thread.bot.pins.update",
+        commandId: CommandId.make("pin-1"),
+        threadId: botId,
+        action: "pin",
+        title: "Inspect uncommitted Bots WIP",
+        detail: "   ",
+        runId: run1Id,
+      });
+      const afterFirst = (yield* projections.getThreadProjection(botId)).thread.bot?.pins ?? [];
+      assert.equal(afterFirst.length, 1);
+      assert.equal(afterFirst[0]!.id, "p1");
+      assert.equal(afterFirst[0]!.runId, run1Id);
+      assert.isUndefined(afterFirst[0]!.detail);
+      const originalCreatedAt = afterFirst[0]!.createdAt;
+
+      yield* TestClock.adjust("2 hours");
+      yield* orchestrator.dispatch({
+        type: "thread.bot.pins.update",
+        commandId: CommandId.make("pin-1-update"),
+        threadId: botId,
+        action: "pin",
+        id: "p1",
+        title: "Test uncommitted Bots WIP on main",
+        detail: "Verify pins section",
+      });
+      const afterUpdate = (yield* projections.getThreadProjection(botId)).thread.bot?.pins ?? [];
+      assert.equal(afterUpdate.length, 1);
+      assert.equal(afterUpdate[0]!.id, "p1");
+      assert.equal(afterUpdate[0]!.title, "Test uncommitted Bots WIP on main");
+      assert.equal(afterUpdate[0]!.detail, "Verify pins section");
+      assert.equal(afterUpdate[0]!.runId, run1Id);
+      assert.equal(
+        DateTime.toEpochMillis(afterUpdate[0]!.createdAt),
+        DateTime.toEpochMillis(originalCreatedAt),
+      );
+
+      // Editing bot config via thread.bot.set must preserve existing pins.
+      yield* orchestrator.dispatch({
+        type: "thread.bot.set",
+        commandId: CommandId.make("bot-set-preserves-pins"),
+        threadId: botId,
+        instructions: "Updated instructions.",
+      });
+      assert.equal(
+        ((yield* projections.getThreadProjection(botId)).thread.bot?.pins ?? []).length,
+        1,
+      );
+
+      // Unpinning sole p1, adding a new pin, then restoring p1 via Undo must never collide/overwrite.
+      yield* orchestrator.dispatch({
+        type: "thread.bot.pins.update",
+        commandId: CommandId.make("unpin-1"),
+        threadId: botId,
+        action: "unpin",
+        id: "p1",
+      });
+      assert.isUndefined((yield* projections.getThreadProjection(botId)).thread.bot?.pins);
+
+      yield* orchestrator.dispatch({
+        type: "thread.bot.pins.update",
+        commandId: CommandId.make("pin-2-after-unpin"),
+        threadId: botId,
+        action: "pin",
+        title: "Follow-up #2",
+        messageId: earlierMsgId,
+      });
+      const afterNewPin = (yield* projections.getThreadProjection(botId)).thread.bot?.pins ?? [];
+      assert.equal(afterNewPin.length, 1);
+      assert.equal(afterNewPin[0]!.id, "p2");
+      assert.equal(afterNewPin[0]!.messageId, earlierMsgId);
+      assert.isUndefined(afterNewPin[0]!.runId);
+
+      yield* orchestrator.dispatch({
+        type: "thread.bot.pins.update",
+        commandId: CommandId.make("undo-pin-1"),
+        threadId: botId,
+        action: "pin",
+        id: "p1",
+        title: "Test uncommitted Bots WIP on main",
+        detail: "Verify pins section",
+        runId: run1Id,
+        createdAt: originalCreatedAt,
+      });
+      const restored = (yield* projections.getThreadProjection(botId)).thread.bot?.pins ?? [];
+      assert.equal(restored.length, 2);
+      const restoredP1 = restored.find((pin) => pin.id === "p1")!;
+      assert.isDefined(restoredP1);
+      assert.equal(restoredP1.runId, run1Id);
+      assert.equal(
+        DateTime.toEpochMillis(restoredP1.createdAt),
+        DateTime.toEpochMillis(originalCreatedAt),
+      );
+      assert.ok(restored.some((pin) => pin.id === "p2" && pin.title === "Follow-up #2"));
+
+      // Fill up to BOT_PINS_LIMIT (12) and verify 13th new pin fails loudly while updating succeeds.
+      for (let index = 3; index <= BOT_PINS_LIMIT; index++) {
+        yield* orchestrator.dispatch({
+          type: "thread.bot.pins.update",
+          commandId: CommandId.make(`pin-${index}`),
+          threadId: botId,
+          action: "pin",
+          title: `Follow-up #${index}`,
+        });
+      }
+      const atLimit = (yield* projections.getThreadProjection(botId)).thread.bot?.pins ?? [];
+      assert.equal(atLimit.length, BOT_PINS_LIMIT);
+      assert.equal(atLimit.at(-1)!.id, `p${BOT_PINS_LIMIT}`);
+
+      const overflow = yield* orchestrator
+        .dispatch({
+          type: "thread.bot.pins.update",
+          commandId: CommandId.make("pin-overflow"),
+          threadId: botId,
+          action: "pin",
+          title: "One too many",
+        })
+        .pipe(Effect.result);
+      assert.ok(Result.isFailure(overflow));
+      assert.include(String(overflow.failure.cause), "12 pins already; unpin or update one.");
+
+      // Start an active turn on the bot thread so server-side auto-anchor populates runId.
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("bot-pin-live-turn"),
+        threadId: botId,
+        messageId: MessageId.make("msg:bot-live-prompt"),
+        text: "Summarize release status",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const liveShell = yield* projections.getThreadShell(botId);
+      const liveRunId = liveShell?.activeRunId ?? liveShell?.latestRunId ?? null;
+      assert.isNotNull(liveRunId);
+
+      // Test MCP tool handler t3_bot_pins against the live orchestrator & projection store.
+      const toolkitDeps = Layer.mergeAll(
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- pre-existing fork bot MCP test preserved across rebase
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (id) =>
+            projections.getThreadShell(id).pipe(
+              Effect.map((shell) =>
+                shell === null
+                  ? null
+                  : { ...shell, activeRunId: shell.activeRunId ?? RunId.make("run:bot-active") },
+              ),
+              Effect.orDie,
+            ),
+          getThreadProjection: (id) => projections.getThreadProjection(id).pipe(Effect.orDie),
+          getProjectThreadRecords: (input) =>
+            projections.getThreadProjection(input.threadId).pipe(Effect.orDie) as never,
+          dispatch: (command) => orchestrator.dispatch(command),
+        }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- pre-existing fork bot MCP test preserved across rebase
+        Layer.mock(ThreadSearch.ThreadSearch)({}),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- pre-existing fork bot MCP test preserved across rebase
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- pre-existing fork bot MCP test preserved across rebase
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        NodeCrypto.layer,
+      );
+      const toolkitLayer = McpToolAccess.HandlersLayer.layer(ThreadToolkitHandlers.layer).pipe(
+        Layer.provide(toolkitDeps),
+      );
+      const toolkit = yield* ThreadToolkit.pipe(Effect.provide(toolkitLayer));
+      const botScope: McpInvocationContext.McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:bot-pins"),
+        requestNamespace: `provider:${botId}`,
+        thread: {
+          threadId: botId,
+          providerSessionId: `provider:${botId}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      const callBotPins = (
+        input: Parameters<typeof toolkit.handle<"t3_bot_pins">>[1],
+        scope: McpInvocationContext.McpInvocationScope = botScope,
+      ) =>
+        toolkit.handle("t3_bot_pins", input).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((chunks) => chunks.at(-1)!),
+          Effect.provide(toolkitDeps),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        );
+
+      const listed = yield* callBotPins({ action: "list" });
+      assert.isFalse(listed.isFailure);
+      assert.equal(
+        (listed.result as { readonly pins: ReadonlyArray<unknown> }).pins.length,
+        BOT_PINS_LIMIT,
+      );
+
+      const unpinned = yield* callBotPins({ action: "unpin", id: "p2" });
+      assert.isFalse(unpinned.isFailure);
+      const unpinnedPins = (
+        unpinned.result as { readonly pins: ReadonlyArray<{ readonly id: string }> }
+      ).pins;
+      assert.equal(unpinnedPins.length, BOT_PINS_LIMIT - 1);
+      assert.isFalse(unpinnedPins.some((pin) => pin.id === "p2"));
+
+      const added = yield* callBotPins({
+        action: "pin",
+        title: "Run migration",
+        detail: "See migration steps in this reply",
+      });
+      assert.isFalse(added.isFailure);
+      const addedPins = (
+        added.result as {
+          readonly pins: ReadonlyArray<{ readonly id: string; readonly runId?: string }>;
+        }
+      ).pins;
+      assert.equal(addedPins.length, BOT_PINS_LIMIT);
+      assert.equal(addedPins.at(-1)!.id, "p13");
+      assert.equal(addedPins.at(-1)!.runId, liveRunId);
+
+      // Restoring a legacy pin with createdAt but no runId/messageId keeps it unanchored.
+      yield* orchestrator.dispatch({
+        type: "thread.bot.pins.update",
+        commandId: CommandId.make("unpin-p3-for-legacy-restore"),
+        threadId: botId,
+        action: "unpin",
+        id: "p3",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.bot.pins.update",
+        commandId: CommandId.make("restore-legacy-p3"),
+        threadId: botId,
+        action: "pin",
+        id: "p3",
+        title: "Legacy restored",
+        createdAt: originalCreatedAt,
+      });
+      const restoredLegacy = (
+        (yield* projections.getThreadProjection(botId)).thread.bot?.pins ?? []
+      ).find((pin) => pin.id === "p3")!;
+      assert.isUndefined(restoredLegacy.runId);
+      assert.isUndefined(restoredLegacy.messageId);
+
+      const nonBotScope: McpInvocationContext.McpInvocationScope = {
+        ...botScope,
+        requestNamespace: `provider:${plainThreadId}`,
+        thread: {
+          threadId: plainThreadId,
+          providerSessionId: `provider:${plainThreadId}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+      };
+      const refused = yield* callBotPins({ action: "list" }, nonBotScope);
+      assert.isTrue(refused.isFailure);
+      assert.include((refused.result as { readonly message: string }).message, "bot thread");
+    }).pipe(Effect.provide(layerTest)),
 );

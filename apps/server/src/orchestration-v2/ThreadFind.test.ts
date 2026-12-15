@@ -4,6 +4,7 @@ import {
   MessageId,
   PlanId,
   RunId,
+  RuntimeRequestId,
   TurnItemId,
   type OrchestrationV2TurnItem,
   type OrchestrationV2Run,
@@ -891,6 +892,52 @@ describe("V2 history materialization", () => {
         collected,
         items.map((entry) => String(entry.id)),
       );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("excludes later-run async-answer user messages rendered inside question cards", () =>
+    Effect.gen(function* () {
+      const projection = yield* setup;
+      const requestId = RuntimeRequestId.make("bot-ask:1");
+      const nextRunId = RunId.make("run:next");
+      yield* commit([run(threadId, nextRunId, 2)]);
+      const questionItem: OrchestrationV2TurnItem = {
+        id: TurnItemId.make("question:1"),
+        threadId,
+        runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: "Auth strategy",
+        startedAt: at(1),
+        completedAt: at(1),
+        updatedAt: at(1),
+        type: "user_input_request",
+        requestId,
+        questions: [],
+        questionAnswer: {
+          requestId,
+          questionTextById: { bot_question: "Keep JWT?" },
+          answers: { bot_question: "Keep JWT" },
+          attachmentsByQuestionId: {},
+        },
+      };
+      const asyncAnswerItem: OrchestrationV2TurnItem = {
+        ...item(`async-answer:${requestId}`, 2, "Keep JWT?\nKeep JWT", "user_message", threadId),
+        runId: nextRunId,
+      };
+      const replyItem: OrchestrationV2TurnItem = {
+        ...item("reply:2", 3, "Understood, keeping JWT.", "assistant_message", threadId),
+        runId: nextRunId,
+      };
+      yield* putItems([questionItem, asyncAnswerItem, replyItem]);
+      const found = yield* projection.searchThread({ threadId, query: "JWT" });
+      assert.equal(found.totalMatches, 1);
+      assert.equal(found.match?.entryId, "reply:2");
     }).pipe(Effect.provide(layerTest)),
   );
 });

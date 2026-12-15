@@ -504,12 +504,12 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
             ),
           );
         // Answers rendered inside question cards must not appear as separate matches.
-        const foldedAnswerRunIds = new Map<string, OrchestrationV2TurnItem["runId"]>();
+        const foldedAnswerMessageIds = new Set<string>();
         for (const payload of payloads) {
           if (payload.type !== "user_input_request") continue;
           const { item } = yield* decode(payload);
           if (item.type === "user_input_request" && item.questionAnswer)
-            foldedAnswerRunIds.set(`async-answer:${item.questionAnswer.requestId}`, item.runId);
+            foldedAnswerMessageIds.add(`async-answer:${item.questionAnswer.requestId}`);
         }
         // The timeline hides an empty reply's fallback when its run shows an HTML render or MCP app.
         const embeddedResultRunIds = new Set<OrchestrationV2TurnItem["runId"]>();
@@ -527,7 +527,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           payloads.filter(
             (row) =>
               row.type !== "user_input_request" &&
-              !(row.type === "user_message" && foldedAnswerRunIds.get(row.entryId) === row.runId),
+              !(row.type === "user_message" && foldedAnswerMessageIds.has(row.entryId)),
           );
         const documents = new Map<number, FindDocument & RenderedDocument>();
         const count = Effect.fnUntraced(function* (row: FindPayload | RenderedDocument) {

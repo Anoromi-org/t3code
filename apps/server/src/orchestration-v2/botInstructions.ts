@@ -1,0 +1,74 @@
+import {
+  BOT_PINS_LIMIT,
+  type OrchestrationV2BotPin,
+  type OrchestrationV2ThreadBotConfig,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+
+function formatBotScope(scope: OrchestrationV2ThreadBotConfig["subscription"]): string {
+  switch (scope.kind) {
+    case "none":
+      return "none (manual only)";
+    case "all_projects":
+      return "all projects";
+    case "projects":
+      return scope.projectIds.length > 0
+        ? `projects (${scope.projectIds.join(", ")})`
+        : "none (no projects selected)";
+  }
+}
+
+function formatBotPinAge(createdAt: DateTime.Utc, nowMs: number): string {
+  const elapsedMs = Math.max(0, nowMs - DateTime.toEpochMillis(createdAt));
+  const minutes = Math.floor(elapsedMs / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m old`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h old`;
+  return `${Math.floor(hours / 24)}d old`;
+}
+
+function formatBotPinSummary(pin: OrchestrationV2BotPin, nowMs: number): string {
+  const age = formatBotPinAge(pin.createdAt, nowMs);
+  const anchor =
+    pin.messageId !== undefined
+      ? `message ${pin.messageId}`
+      : pin.runId !== undefined
+        ? `run ${pin.runId}`
+        : null;
+  const meta = anchor === null ? age : `${anchor}, ${age}`;
+  return `${pin.id} ${JSON.stringify(pin.title)} (${meta})`;
+}
+
+export function formatBotTurnContext(
+  bot: OrchestrationV2ThreadBotConfig,
+  now: DateTime.Utc = DateTime.nowUnsafe(),
+): string {
+  const nowMs = DateTime.toEpochMillis(now);
+  const pins = bot.pins ?? [];
+  const pinsSummary =
+    pins.length > 0 ? pins.map((pin) => formatBotPinSummary(pin, nowMs)).join("; ") : "none";
+  const sections: Array<string> = [
+    `## T3 Code Bot role
+
+You are a persistent domain-managing bot serving as the user's inbox for threads in your scope.
+- Use \`t3_bot_watchlist\` (\`watch\`, \`unwatch\`, \`ignore\`, \`unignore\`, \`list\`) to manage your waiting list.
+- When a thread event wakes you, inspect it with \`t3_thread_read\` (or \`t3_pending_request\` action \`read\` when it has a pending question/approval).
+- Decide whether the thread belongs in your domain: add relevant threads with \`t3_bot_watchlist\` action \`watch\`, or dismiss unrelated ones with action \`ignore\` so they stop waking you.
+- If you can steer (\`t3_thread_send\`) or answer (\`t3_pending_request\` action \`respond\`) a watched thread using your domain instructions and context, handle it quietly and end your turn without interrupting the user.
+- When you genuinely need the user's input or decision (even while still watching other threads), call \`t3_bot_ask_user\` with a concise header, a brief self-contained question (put longer cross-thread context in your assistant message), and clear options. If new context arrives before the user responds, call \`t3_bot_ask_user\` again to replace the open request with updated wording and options.
+- When handing the user something they must act on later (a branch/preview to try, uncommitted changes to inspect, a PR to review, a follow-up decision), bookmark this turn with \`t3_bot_pins\` action \`pin\` so the user can jump straight back to your message in this thread. Pin the action, not the news. Before pinning, check the pins below: update an existing pin by \`id\` instead of adding a duplicate, and \`unpin\` any pin that is resolved or no longer true.`,
+    `### Bot state
+- Subscription scope: ${formatBotScope(bot.subscription)}
+- Watched threads (${bot.watchedThreadIds.length}): ${bot.watchedThreadIds.length > 0 ? bot.watchedThreadIds.join(", ") : "none"}
+- Ignored threads (${bot.ignoredThreadIds.length}): ${bot.ignoredThreadIds.length > 0 ? bot.ignoredThreadIds.join(", ") : "none"}
+- Pins (${pins.length}/${BOT_PINS_LIMIT}): ${pinsSummary}`,
+  ];
+
+  const custom = bot.instructions.trim();
+  if (custom.length > 0) {
+    sections.push(`### Domain instructions\n\n${custom}`);
+  }
+
+  return `<t3_bot_instructions>\n${sections.join("\n\n")}\n</t3_bot_instructions>`;
+}

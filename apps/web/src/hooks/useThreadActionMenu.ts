@@ -7,6 +7,7 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
+import { useBotDialogStore } from "../botDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,
@@ -184,6 +185,7 @@ export function useThreadActionMenu(input: {
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+        isBot: thread.bot !== undefined,
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },
       m,
@@ -238,6 +240,9 @@ export function useThreadActionMenu(input: {
         }
       };
       switch (action) {
+        case "configure-bot":
+          useBotDialogStore.getState().openBotConfig(threadRef);
+          return;
         case "group":
           openThreadGroupDialog({ kind: "add", threads: [thread] });
           return;

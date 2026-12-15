@@ -46,6 +46,7 @@ import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
+  BellOffIcon,
   BotIcon,
   CheckIcon,
   CircleAlertIcon,
@@ -708,6 +709,7 @@ const TOP_STATUS_ICONS = {
   failed: CircleAlertFilledIcon,
   done: CircleCheckFilledIcon,
   woke: AlarmClockFilledIcon,
+  muted: BellOffIcon,
 } as const;
 
 export function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: string }) {
@@ -909,6 +911,7 @@ type SidebarThreadRowProps = {
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
   projectIconFallbacks?: ReadonlyArray<EnvironmentProject> | undefined;
   projectDisplayName: string | null;
+  managingBotName?: string | null | undefined;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   timestampFormat: TimestampFormat;
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
@@ -1108,19 +1111,42 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
-    thread,
-    lastVisitedAt,
-    props.wokeAt,
-    gt,
-  );
-  const shouldRecede = shouldRecedeThreadListRow({
-    status,
+  const {
     isUnread,
+    status,
     isWoke,
-    isActive: props.isActive,
-    isSelected,
-  });
+    topStatus: rawTopStatus,
+  } = resolveSidebarThreadStatus(thread, lastVisitedAt, props.wokeAt, gt);
+  const managingBotName = props.managingBotName ?? null;
+  const shouldRecede =
+    (managingBotName !== null && !props.isActive && !isSelected) ||
+    shouldRecedeThreadListRow({
+      status,
+      isUnread,
+      isWoke,
+      isActive: props.isActive,
+      isSelected,
+    });
+  const topStatus =
+    managingBotName !== null
+      ? rawTopStatus !== null
+        ? {
+            ...rawTopStatus,
+            icon:
+              rawTopStatus.icon === "input" ||
+              rawTopStatus.icon === "action" ||
+              rawTopStatus.icon === "approval" ||
+              rawTopStatus.icon === "done"
+                ? ("muted" as const)
+                : rawTopStatus.icon,
+            className: "text-muted-foreground/75",
+          }
+        : {
+            label: managingBotName,
+            icon: "muted" as const,
+            className: "text-muted-foreground/70",
+          }
+      : rawTopStatus;
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -1542,9 +1568,58 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className="size-3.5 shrink-0 text-icon-muted"
     />
   );
+  const botLabel = gt({ context: "noun, automated assistant thread" })`Bot`;
+  const isBot = thread.bot !== undefined;
+  const botPinCount = thread.bot?.pins?.length ?? 0;
+  const botPinsLabel =
+    botPinCount > 0
+      ? gt`${plural(
+          { count: botPinCount },
+          {
+            one: part`${{ count: botPinCount }} pin`,
+            other: part`${{ count: botPinCount }} pins`,
+          },
+        )}`
+      : "";
+  const botPinsIndicator =
+    isBot && botPinCount > 0 ? (
+      <SharedTooltipTrigger
+        render={
+          <span
+            role="img"
+            aria-label={botPinsLabel}
+            data-testid={`sidebar-bot-pins-${thread.id}`}
+            className="inline-flex shrink-0 items-center gap-0.5 text-2xs font-medium text-muted-foreground tabular-nums"
+          />
+        }
+        side="top"
+        label={botPinsLabel}
+      >
+        <PinIcon aria-hidden className="size-2.5 shrink-0" />
+        <span>{botPinCount}</span>
+      </SharedTooltipTrigger>
+    ) : null;
+  const botIcon = isBot ? (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          aria-label={botLabel}
+          data-testid={`sidebar-bot-icon-${thread.id}`}
+          className="inline-flex size-4 shrink-0 items-center justify-center rounded-[25%] bg-primary/15 text-primary"
+        />
+      }
+      side="top"
+      label={botLabel}
+    >
+      <BotIcon aria-hidden className="size-3" />
+    </SharedTooltipTrigger>
+  ) : null;
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFavicon = props.project ? (
+  const projectFavicon = isBot ? (
+    botIcon
+  ) : props.project ? (
     <ProjectFavicon
       project={props.project}
       fallbackProjects={projectIconFallbacks}
@@ -1630,7 +1705,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
-    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+    managingBotName !== null ? (
+      <SharedTooltipTrigger
+        render={
+          <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)} />
+        }
+        label={gt`Muted, managed by ${{ bot: managingBotName }}`}
+      >
+        <TopStatusIcon icon={topStatus.icon} className="size-4" />
+        {topStatus.label}
+      </SharedTooltipTrigger>
+    ) : rawTopStatus ? (
+      <ThreadTopStatusLabel topStatus={rawTopStatus} status={status} thread={thread} />
+    ) : null
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -1943,7 +2030,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder ? null : (
+            {inFolder || isBot ? (
+              botIcon
+            ) : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -1971,6 +2060,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
+            {botPinsIndicator}
             {pinIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
@@ -2191,10 +2281,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 LINE_BADGE_ROOM_CLASS_NAME,
               )}
             >
+              {!shows("projectIcon") ? botIcon : null}
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
+              {botPinsIndicator}
               {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
@@ -2348,6 +2440,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   ) => void;
   onFileDropThreads: (threadRef: ScopedThreadRef, files: File[]) => void;
 }) {
+  const gt = useGT();
   const messages = useMessages();
   const thread =
     useThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ?? props.thread;
@@ -2487,7 +2580,16 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
-        {props.project ? (
+        {thread.bot !== undefined ? (
+          <span
+            role="img"
+            aria-label={gt({ context: "noun, automated assistant thread" })`Bot`}
+            data-testid={`sidebar-bot-icon-${thread.id}`}
+            className="inline-flex size-4 shrink-0 items-center justify-center rounded-[25%] bg-primary/15 text-primary"
+          >
+            <BotIcon aria-hidden className="size-3" />
+          </span>
+        ) : props.project ? (
           <ProjectFavicon
             project={props.project}
             fallbackProjects={projectIconFallbacks}

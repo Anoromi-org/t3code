@@ -45,6 +45,7 @@ import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import { HyprnavLockFollower } from "./HyprnavLockFollower";
 import { NavigationCommandMenuControl } from "./NavigationCommandMenuControl";
 import ThreadSidebar from "./Sidebar";
+import { BotConfigDialog } from "./BotConfigDialog";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -512,6 +513,7 @@ export function AppSidebarLayout({
           </>
         ) : null}
         {children}
+        <BotConfigDialog />
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} />

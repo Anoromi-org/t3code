@@ -309,7 +309,16 @@ import { useEnvironmentScope } from "~/state/session";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { environmentThreadDetails, threadEnvironment } from "../state/threads";
+import { BellOffIcon } from "lucide-react";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadEnvironment,
+} from "../state/threads";
+import { buildManagingBotMap } from "../lib/botWatchers";
+import { useBotDialogStore } from "../botDialogStore";
+import { showBotPinsPanel } from "./chat/botPinJumpStore";
+import { Button } from "./ui/button";
 import {
   resolveProviderSkillsForCwd,
   resolveProvidersForCwd,
@@ -624,6 +633,8 @@ export default function ChatView(props: ChatViewProps) {
   const setThreadInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode, {
     reportFailure: false,
   });
+  const updateThreadBotWatchlist = useOrchestrationCommand(threadEnvironment.updateBotWatchlist);
+  const allThreadShells = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
@@ -2389,6 +2400,16 @@ export default function ChatView(props: ChatViewProps) {
       .getState()
       .setThreadPanelOpen(activeThreadRef, threadPanelPresentation, true);
   });
+  const handleConfigureBotStable = useStableCallback(() => {
+    if (activeThreadRef !== null) {
+      useBotDialogStore.getState().openBotConfig(activeThreadRef);
+    }
+  });
+  const handleShowBotPinsStable = useStableCallback(() => {
+    if (activeThreadRef !== null) {
+      showBotPinsPanel(activeThreadRef, threadPanelPresentation);
+    }
+  });
   const handleRequestedGitActionStable = useStableCallback((requestId: string) => {
     setRequestedGitAction((current) => (current?.requestId === requestId ? null : current));
   });
@@ -3206,6 +3227,70 @@ export default function ChatView(props: ChatViewProps) {
           ),
         ]
       : [];
+    const activeManagingBot =
+      isServerThread && activeThread !== undefined && activeThreadShell?.bot === undefined
+        ? (buildManagingBotMap(allThreadShells).get(
+            `${activeThread.environmentId}:${activeThread.id}`,
+          ) ?? null)
+        : null;
+    const botManagedItems: ComposerBannerStackItem[] =
+      activeManagingBot === null || activeThread === undefined
+        ? []
+        : [
+            {
+              id: `bot-watched:${activeManagingBot.id}`,
+              variant: "default",
+              group: "attention",
+              icon: <BellOffIcon className="size-3.5 text-muted-foreground" />,
+              title: gt`Muted · watched by ${{ bot: activeManagingBot.title }}`,
+              actions: (
+                <div className="flex items-center gap-1">
+                  {!(
+                    embedded &&
+                    parentPanel &&
+                    scopedThreadKey(parentPanel.hostRef) ===
+                      scopedThreadKey(
+                        scopeThreadRef(activeManagingBot.environmentId, activeManagingBot.id),
+                      )
+                  ) ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => {
+                        void navigate({
+                          to: "/$environmentId/$threadId",
+                          params: {
+                            environmentId: activeManagingBot.environmentId,
+                            threadId: activeManagingBot.id,
+                          },
+                        });
+                      }}
+                    >
+                      {gt`Open bot`}
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      void updateThreadBotWatchlist({
+                        environmentId: activeManagingBot.environmentId,
+                        input: {
+                          threadId: activeManagingBot.id,
+                          action: "unwatch",
+                          targetThreadId: activeThread.id,
+                        },
+                      });
+                    }}
+                  >
+                    {gt`Unwatch`}
+                  </Button>
+                </div>
+              ),
+            },
+          ];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
@@ -3216,6 +3301,7 @@ export default function ChatView(props: ChatViewProps) {
         ...projectCloneItems,
         ...freshSessionItems,
         ...heldSendItems,
+        ...botManagedItems,
         ...systemComposerBannerItems,
         ...handoffItems,
       ];
@@ -3229,6 +3315,7 @@ export default function ChatView(props: ChatViewProps) {
       ...projectCloneItems,
       ...freshSessionItems,
       ...heldSendItems,
+      ...botManagedItems,
       ...systemComposerBannerItems,
       ...handoffItems,
       branchMismatchBannerItem(
@@ -4125,6 +4212,9 @@ export default function ChatView(props: ChatViewProps) {
                   : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
               }
               activeProject={activeProject ?? null}
+              activeThreadBot={activeThreadShell?.bot ?? null}
+              onConfigureBot={handleConfigureBotStable}
+              onShowBotPins={handleShowBotPinsStable}
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}

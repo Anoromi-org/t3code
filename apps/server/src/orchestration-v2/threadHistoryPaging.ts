@@ -1020,7 +1020,9 @@ export function olderHistoryPagePolicy<Row extends HistoryRow>(input: {
   if (input.throughEntryId === undefined) return policy;
   const anchorIndex = findCursorEndIndex(input.items, decodeThreadHistoryCursor(input.cursor));
   const targetIndex = input.items.findIndex(
-    (row) => (row.item.messageId ?? row.item.id) === input.throughEntryId,
+    (row) =>
+      (row.item.messageId ?? row.item.id) === input.throughEntryId ||
+      row.item.runId === input.throughEntryId,
   );
   if (targetIndex < 0 || targetIndex >= anchorIndex) return policy;
   // The page stops at the user turn that holds the target.

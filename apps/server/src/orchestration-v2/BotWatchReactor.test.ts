@@ -1,0 +1,350 @@
+import { assert, describe, it } from "@effect/vitest";
+import {
+  EventId,
+  MessageId,
+  NodeId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Command,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadBotConfig,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
+
+import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
+import * as BotWatchReactor from "./BotWatchReactor.ts";
+import { formatBotTurnContext } from "./botInstructions.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+
+const NOW = DateTime.makeUnsafe("2026-12-09T08:00:00.000Z");
+const PROJECT_A = ProjectId.make("project-a");
+const PROJECT_B = ProjectId.make("project-b");
+const PROVIDER_INSTANCE = ProviderInstanceId.make("codex-default");
+
+function makeThread(
+  id: ThreadId,
+  projectId: ProjectId,
+  title: string,
+  bot?: OrchestrationV2ThreadBotConfig,
+): OrchestrationV2AppThread {
+  return {
+    createdBy: "user",
+    creationSource: "web",
+    id,
+    projectId,
+    title,
+    providerInstanceId: PROVIDER_INSTANCE,
+    modelSelection: { instanceId: PROVIDER_INSTANCE, model: "gpt-5" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    pullRequests: [],
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+    forkedFrom: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
+    ...(bot === undefined ? {} : { bot }),
+  };
+}
+
+function runScenario(input: {
+  readonly threads: ReadonlyArray<OrchestrationV2AppThread>;
+  readonly event: OrchestrationV2DomainEvent;
+}) {
+  return Effect.gen(function* () {
+    const dispatched = yield* Ref.make<Array<OrchestrationV2Command>>([]);
+    const threadMap = new Map(input.threads.map((thread) => [thread.id, thread] as const));
+    const bots = input.threads.filter((thread) => thread.bot !== undefined);
+
+    const layer = BotWatchReactor.layer.pipe(
+      Layer.provide(
+        Layer.succeed(Orchestrator.OrchestratorV2, {
+          dispatch: (command: OrchestrationV2Command) =>
+            Ref.update(dispatched, (list) => [...list, command]).pipe(
+              Effect.as({ sequence: 1 } as never),
+            ),
+        } as unknown as Orchestrator.OrchestratorV2["Service"]),
+      ),
+      Layer.provide(
+        Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+          getThread: (threadId: ThreadId) => Effect.succeed(threadMap.get(threadId) ?? null),
+          listBotThreads: () => Effect.succeed(bots),
+        } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+      ),
+    );
+
+    yield* BotWatchReactor.BotWatchReactor.pipe(
+      Effect.flatMap((reactor) => reactor.handle(input.event)),
+      Effect.provide(layer),
+    );
+    return yield* Ref.get(dispatched);
+  });
+}
+
+describe("BotWatchReactor", () => {
+  it.effect("wakes subscribed bot on run completion with quiet monitor notification", () =>
+    Effect.gen(function* () {
+      const botId = ThreadId.make("bot-release");
+      const workerId = ThreadId.make("worker-1");
+      const dispatched = yield* runScenario({
+        threads: [
+          makeThread(botId, PROJECT_A, "Release Bot", {
+            instructions: "Manage releases.",
+            subscription: { kind: "projects", projectIds: [PROJECT_A] },
+            watchedThreadIds: [],
+            ignoredThreadIds: [],
+          }),
+          makeThread(workerId, PROJECT_A, "fix-sqlite-lock"),
+        ],
+        event: {
+          id: EventId.make("evt-1"),
+          type: "run.updated",
+          threadId: workerId,
+          runId: RunId.make("run-1"),
+          occurredAt: NOW,
+          payload: {
+            id: RunId.make("run-1"),
+            threadId: workerId,
+            ordinal: 1,
+            userMessageId: MessageId.make("msg-1"),
+            rootNodeId: NodeId.make("node-1"),
+            activeAttemptId: null,
+            providerInstanceId: PROVIDER_INSTANCE,
+            providerThreadId: null,
+            modelSelection: { instanceId: PROVIDER_INSTANCE, model: "gpt-5" },
+            status: "completed",
+            checkpointId: null,
+            contextHandoffId: null,
+            requestedAt: NOW,
+            startedAt: NOW,
+            completedAt: NOW,
+          },
+        },
+      });
+
+      assert.equal(dispatched.length, 1);
+      const wake = dispatched[0]!;
+      assert.equal(wake.type, "message.dispatch");
+      if (wake.type === "message.dispatch") {
+        assert.equal(wake.threadId, botId);
+        assert.equal(wake.notification?.source.kind, "monitor");
+        assert.equal(wake.notification?.outcome, "updated");
+        assert.include(wake.text, "fix-sqlite-lock");
+        assert.include(wake.text, "t3_bot_watchlist");
+      }
+    }),
+  );
+
+  it.effect("skips ignored threads and wakes explicitly watched threads across projects", () =>
+    Effect.gen(function* () {
+      const botIgnoredId = ThreadId.make("bot-ignored");
+      const botWatchedId = ThreadId.make("bot-watched");
+      const workerId = ThreadId.make("worker-2");
+      const dispatched = yield* runScenario({
+        threads: [
+          makeThread(botIgnoredId, PROJECT_A, "Ignored Bot", {
+            instructions: "",
+            subscription: { kind: "all_projects" },
+            watchedThreadIds: [],
+            ignoredThreadIds: [workerId],
+          }),
+          makeThread(botWatchedId, PROJECT_A, "Manual Watch Bot", {
+            instructions: "",
+            subscription: { kind: "none" },
+            watchedThreadIds: [workerId],
+            ignoredThreadIds: [],
+          }),
+          makeThread(workerId, PROJECT_B, "corkdiff-focus"),
+        ],
+        event: {
+          id: EventId.make("evt-2"),
+          type: "runtime-request.updated",
+          threadId: workerId,
+          nodeId: NodeId.make("node-req"),
+          occurredAt: NOW,
+          payload: {
+            id: RuntimeRequestId.make("req-1"),
+            nodeId: NodeId.make("node-req"),
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: NOW,
+            resolvedAt: null,
+          },
+        },
+      });
+
+      assert.equal(dispatched.length, 1);
+      const wake = dispatched[0]!;
+      assert.equal(wake.type, "message.dispatch");
+      if (wake.type === "message.dispatch") {
+        assert.equal(wake.threadId, botWatchedId);
+        assert.include(wake.text, "t3_pending_request");
+        assert.include(wake.text, "waiting list");
+      }
+    }),
+  );
+
+  it.effect(
+    "does not copy bot config onto subagent children and never wakes legacy subagent threads with bot config",
+    () =>
+      Effect.gen(function* () {
+        const botId = ThreadId.make("bot-bonsai");
+        const subagentId = ThreadId.make("subagent-linear");
+        const legacySubagentId = ThreadId.make("subagent-legacy-bot");
+        const workerId = ThreadId.make("worker-api");
+        const parentBot = makeThread(botId, PROJECT_A, "Bonsai bot", {
+          instructions: "Manage Bonsai.",
+          subscription: { kind: "projects", projectIds: [PROJECT_A] },
+          watchedThreadIds: [workerId],
+          ignoredThreadIds: [],
+        });
+
+        const freshChild = makeSubagentChildThread({
+          parentThread: parentBot,
+          childThreadId: subagentId,
+          parentNodeId: NodeId.make("node-task"),
+          activeProviderThreadId: null,
+          providerInstanceId: PROVIDER_INSTANCE,
+          modelSelection: { instanceId: PROVIDER_INSTANCE, model: "gpt-5" },
+          title: "Mark active draft Linear tickets In Progress",
+          now: NOW,
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        assert.isUndefined(freshChild.bot);
+
+        const legacyDamagedSubagent: OrchestrationV2AppThread = {
+          ...freshChild,
+          id: legacySubagentId,
+          bot: parentBot.bot,
+        };
+
+        const dispatched = yield* runScenario({
+          threads: [
+            parentBot,
+            freshChild,
+            legacyDamagedSubagent,
+            makeThread(workerId, PROJECT_A, "Check API v1 Knowledge Usage"),
+          ],
+          event: {
+            id: EventId.make("evt-3"),
+            type: "run.updated",
+            threadId: workerId,
+            runId: RunId.make("run-3"),
+            occurredAt: NOW,
+            payload: {
+              id: RunId.make("run-3"),
+              threadId: workerId,
+              ordinal: 1,
+              userMessageId: MessageId.make("msg-3"),
+              rootNodeId: NodeId.make("node-3"),
+              activeAttemptId: null,
+              providerInstanceId: PROVIDER_INSTANCE,
+              providerThreadId: null,
+              modelSelection: { instanceId: PROVIDER_INSTANCE, model: "gpt-5" },
+              status: "completed",
+              checkpointId: null,
+              contextHandoffId: null,
+              requestedAt: NOW,
+              startedAt: NOW,
+              completedAt: NOW,
+            },
+          },
+        });
+
+        assert.equal(dispatched.length, 1);
+        const wake = dispatched[0]!;
+        assert.equal(wake.type, "message.dispatch");
+        if (wake.type === "message.dispatch") {
+          assert.equal(wake.threadId, botId);
+        }
+      }),
+  );
+
+  it.effect("does not wake a bot when thread.bot-updated fires (such as unpinning)", () =>
+    Effect.gen(function* () {
+      const botId = ThreadId.make("bot-unpin-quiet");
+      const botThread = makeThread(botId, PROJECT_A, "Release Bot", {
+        instructions: "Manage releases.",
+        subscription: { kind: "all_projects" },
+        watchedThreadIds: [],
+        ignoredThreadIds: [],
+      });
+
+      const dispatched = yield* runScenario({
+        threads: [botThread],
+        event: {
+          id: EventId.make("evt-bot-updated"),
+          type: "thread.bot-updated",
+          threadId: botId,
+          occurredAt: NOW,
+          payload: botThread,
+        },
+      });
+
+      assert.equal(dispatched.length, 0);
+    }),
+  );
+
+  it("formats bot pin guidance and active pin ages in bot turn context", () => {
+    const now = DateTime.makeUnsafe("2026-12-14T12:00:00.000Z");
+    const empty = formatBotTurnContext(
+      {
+        instructions: "",
+        subscription: { kind: "none" },
+        watchedThreadIds: [],
+        ignoredThreadIds: [],
+      },
+      now,
+    );
+    assert.include(empty, "t3_bot_pins");
+    assert.include(empty, "Pin the action, not the news.");
+    assert.include(empty, "- Pins (0/12): none");
+
+    const withPins = formatBotTurnContext(
+      {
+        instructions: "Track release readiness.",
+        subscription: { kind: "all_projects" },
+        watchedThreadIds: [],
+        ignoredThreadIds: [],
+        pins: [
+          {
+            id: "p1",
+            title: "Test uncommitted Bots WIP on main",
+            runId: RunId.make("run:turn-1"),
+            createdAt: DateTime.makeUnsafe("2026-12-14T10:00:00.000Z"),
+          },
+          {
+            id: "p4",
+            title: "Run vp run migrate-dev-db after merging",
+            messageId: MessageId.make("msg:turn-4"),
+            createdAt: DateTime.makeUnsafe("2026-12-09T12:00:00.000Z"),
+          },
+        ],
+      },
+      now,
+    );
+    assert.include(
+      withPins,
+      '- Pins (2/12): p1 "Test uncommitted Bots WIP on main" (run run:turn-1, 2h old); p4 "Run vp run migrate-dev-db after merging" (message msg:turn-4, 5d old)',
+    );
+  });
+});

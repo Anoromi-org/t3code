@@ -21,14 +21,15 @@ import {
   threadKey,
 } from "@t3tools/client-runtime/state/entities";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
-import type {
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2RemoteTaskChild,
-  OrchestrationV2ThreadShell,
-  NodeId,
-  ThreadId,
-  TurnItemId,
+import {
+  effectiveThreadBot,
+  type EnvironmentId,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2RemoteTaskChild,
+  type OrchestrationV2ThreadShell,
+  type NodeId,
+  type ThreadId,
+  type TurnItemId,
 } from "@t3tools/contracts";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { Atom } from "effect/reactivity";
@@ -469,6 +470,13 @@ export function selectThreadRelationshipShells(
   const current = threads.find((thread) => thread.id === threadId);
   const currentParentId = current === undefined ? null : shellParentThreadId(current);
   if (currentParentId !== null) named.add(currentParentId);
+  const currentBot =
+    (projection !== null ? effectiveThreadBot(projection.thread) : undefined) ??
+    (current !== undefined ? effectiveThreadBot(current) : undefined);
+  if (currentBot !== undefined) {
+    for (const watchedId of currentBot.watchedThreadIds) named.add(watchedId);
+    for (const previousId of currentBot.previousWatchedThreadIds ?? []) named.add(previousId);
+  }
   return threads.filter(
     (thread) => named.has(thread.id) || shellParentThreadId(thread) === threadId,
   );

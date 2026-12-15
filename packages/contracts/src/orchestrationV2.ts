@@ -261,6 +261,25 @@ export const isListedThreadLineage = (lineage: OrchestrationV2AppThreadLineage):
   lineage.sideChat !== true &&
   lineage.workflowStep !== true;
 
+/**
+ * Only top-level listed, locally owned threads can carry bot config. Subagents, side chats,
+ * workflow steps, and remotely delegated child threads never act as bots.
+ */
+export function isBotEligibleThread(thread: {
+  readonly lineage: OrchestrationV2AppThreadLineage;
+  readonly delegatedFrom?: unknown;
+}): boolean {
+  return isListedThreadLineage(thread.lineage) && thread.delegatedFrom == null;
+}
+
+export function effectiveThreadBot(thread: {
+  readonly lineage: OrchestrationV2AppThreadLineage;
+  readonly delegatedFrom?: unknown;
+  readonly bot?: OrchestrationV2ThreadBotConfig | undefined;
+}): OrchestrationV2ThreadBotConfig | undefined {
+  return isBotEligibleThread(thread) ? thread.bot : undefined;
+}
+
 export const OrchestrationV2ContextTransferType = Schema.Literals([
   "fork",
   "provider_handoff",
@@ -593,6 +612,105 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+export const OrchestrationV2BotSubscriptionScope = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("none") }),
+  Schema.Struct({ kind: Schema.Literal("all_projects") }),
+  Schema.Struct({
+    kind: Schema.Literal("projects"),
+    projectIds: Schema.Array(ProjectId),
+  }),
+]);
+export type OrchestrationV2BotSubscriptionScope = typeof OrchestrationV2BotSubscriptionScope.Type;
+
+export const BOT_PREVIOUS_WATCHED_THREAD_IDS_LIMIT = 50;
+export const BOT_PINS_LIMIT = 12;
+
+export const OrchestrationV2BotPin = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  detail: Schema.optional(Schema.String.check(Schema.isMaxLength(280))),
+  runId: Schema.optional(RunId),
+  messageId: Schema.optional(MessageId),
+  createdAt: Schema.DateTimeUtc,
+});
+export type OrchestrationV2BotPin = typeof OrchestrationV2BotPin.Type;
+
+function botPinEqual(left: OrchestrationV2BotPin, right: OrchestrationV2BotPin): boolean {
+  return (
+    left.id === right.id &&
+    left.title === right.title &&
+    left.detail === right.detail &&
+    left.runId === right.runId &&
+    left.messageId === right.messageId &&
+    DateTime.toEpochMillis(left.createdAt) === DateTime.toEpochMillis(right.createdAt)
+  );
+}
+
+export const OrchestrationV2ThreadBotConfig = Schema.Struct({
+  instructions: Schema.String.check(Schema.isMaxLength(20_000)),
+  subscription: OrchestrationV2BotSubscriptionScope,
+  watchedThreadIds: Schema.Array(ThreadId),
+  ignoredThreadIds: Schema.Array(ThreadId),
+  /** Previously watched threads (newest first, bounded) so agent lineage retains them after unwatch. */
+  previousWatchedThreadIds: Schema.optional(Schema.Array(ThreadId)),
+  /** Actionable handoffs pinned on this bot thread for the user. */
+  pins: Schema.optional(Schema.Array(OrchestrationV2BotPin)),
+  /** Monotonic sequence counter for auto-assigned pin ids so removed ids are not reused. */
+  nextPinSequence: Schema.optional(PositiveInt),
+});
+export type OrchestrationV2ThreadBotConfig = typeof OrchestrationV2ThreadBotConfig.Type;
+
+export function threadBotConfigEqual(
+  left: OrchestrationV2ThreadBotConfig | undefined,
+  right: OrchestrationV2ThreadBotConfig | undefined,
+): boolean {
+  if (left === right) return true;
+  if (left === undefined || right === undefined) return false;
+  if (left.instructions !== right.instructions) return false;
+  if (left.subscription.kind !== right.subscription.kind) return false;
+  if (left.subscription.kind === "projects" && right.subscription.kind === "projects") {
+    const rightProjectIds = right.subscription.projectIds;
+    if (
+      left.subscription.projectIds.length !== rightProjectIds.length ||
+      left.subscription.projectIds.some((id, index) => id !== rightProjectIds[index])
+    ) {
+      return false;
+    }
+  }
+  if (
+    left.watchedThreadIds.length !== right.watchedThreadIds.length ||
+    left.watchedThreadIds.some((id, index) => id !== right.watchedThreadIds[index])
+  ) {
+    return false;
+  }
+  if (
+    left.ignoredThreadIds.length !== right.ignoredThreadIds.length ||
+    left.ignoredThreadIds.some((id, index) => id !== right.ignoredThreadIds[index])
+  ) {
+    return false;
+  }
+  const leftPrevious = left.previousWatchedThreadIds ?? [];
+  const rightPrevious = right.previousWatchedThreadIds ?? [];
+  if (
+    leftPrevious.length !== rightPrevious.length ||
+    leftPrevious.some((id, index) => id !== rightPrevious[index])
+  ) {
+    return false;
+  }
+  const leftPins = left.pins ?? [];
+  const rightPins = right.pins ?? [];
+  if (
+    leftPins.length !== rightPins.length ||
+    leftPins.some((pin, index) => !botPinEqual(pin, rightPins[index]!))
+  ) {
+    return false;
+  }
+  if (left.nextPinSequence !== right.nextPinSequence) {
+    return false;
+  }
+  return true;
+}
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -654,6 +772,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  /** Bot configuration when this thread acts as a domain-managing inbox bot. */
+  bot: Schema.optional(OrchestrationV2ThreadBotConfig),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -2492,6 +2612,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
       "thread.active-reordered",
       "thread.tags-updated",
       "thread.tool-overrides-updated",
+      "thread.bot-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.metadata-updated",
@@ -2773,6 +2894,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  bot: Schema.optional(OrchestrationV2ThreadBotConfig),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -2862,6 +2984,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   tags: OrchestrationV2ThreadShell.fields.tags,
   group: OrchestrationV2ThreadShell.fields.group,
   toolOverrides: OrchestrationV2ThreadShell.fields.toolOverrides,
+  bot: OrchestrationV2ThreadShell.fields.bot,
   lastVisitedAt: OrchestrationV2ThreadShell.fields.lastVisitedAt,
   opens: OrchestrationV2ThreadShell.fields.opens,
   titleRegeneration: OrchestrationV2ThreadShell.fields.titleRegeneration,
@@ -3070,8 +3193,23 @@ export const OrchestrationV2StoredEvent = Schema.Struct({
 });
 export type OrchestrationV2StoredEvent = typeof OrchestrationV2StoredEvent.Type;
 
+export const OrchestrationV2BotPinJson = OrchestrationV2BotPin.mapFields((fields) => ({
+  ...fields,
+  createdAt: Schema.DateTimeUtcFromString,
+}));
+export type OrchestrationV2BotPinJson = typeof OrchestrationV2BotPinJson.Type;
+
+export const OrchestrationV2ThreadBotConfigJson = OrchestrationV2ThreadBotConfig.mapFields(
+  (fields) => ({
+    ...fields,
+    pins: Schema.optional(Schema.Array(OrchestrationV2BotPinJson)),
+  }),
+);
+export type OrchestrationV2ThreadBotConfigJson = typeof OrchestrationV2ThreadBotConfigJson.Type;
+
 export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((fields) => ({
   ...fields,
+  bot: Schema.optional(OrchestrationV2ThreadBotConfigJson),
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
   archivedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
@@ -3297,6 +3435,7 @@ export type OrchestrationV2LatestVisibleMessageSummaryJson =
 
 export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFields((fields) => ({
   ...fields,
+  bot: Schema.optional(OrchestrationV2ThreadBotConfigJson),
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
@@ -3373,6 +3512,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.active-reordered",
       "thread.tags-updated",
       "thread.tool-overrides-updated",
+      "thread.bot-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.pull-request-synced",
@@ -3537,6 +3677,7 @@ export const OrchestrationV2Command = Schema.Union([
     toolOverrides: Schema.optional(ThreadToolOverrides),
     /** The group the new thread starts in. Ignored while Thread groups is off. */
     group: Schema.optional(ThreadGroup),
+    bot: Schema.optional(OrchestrationV2ThreadBotConfig),
     /** Only the server sets this; a client's thread.create never carries one. */
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
@@ -3672,6 +3813,37 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     toolOverrides: ThreadToolOverrides,
+  }),
+  Schema.Struct({
+    /** Updates a bot thread's domain instructions, scope subscriptions, or watchlists under the thread lock. */
+    type: Schema.Literal("thread.bot.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    instructions: Schema.optional(OrchestrationV2ThreadBotConfig.fields.instructions),
+    subscription: Schema.optional(OrchestrationV2BotSubscriptionScope),
+    watchedThreadIds: Schema.optional(Schema.Array(ThreadId)),
+    ignoredThreadIds: Schema.optional(Schema.Array(ThreadId)),
+  }),
+  Schema.Struct({
+    /** Atomically updates one thread entry in a bot's waiting list or ignore list. */
+    type: Schema.Literal("thread.bot.watchlist.update"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    action: Schema.Literals(["watch", "unwatch", "ignore", "unignore"]),
+    targetThreadId: ThreadId,
+  }),
+  Schema.Struct({
+    /** Atomically adds, updates, or removes a bookmark pin on a bot thread. */
+    type: Schema.Literal("thread.bot.pins.update"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    action: Schema.Literals(["pin", "unpin"]),
+    id: Schema.optional(TrimmedNonEmptyString),
+    title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+    detail: Schema.optional(Schema.String.check(Schema.isMaxLength(280))),
+    runId: Schema.optional(RunId),
+    messageId: Schema.optional(MessageId),
+    createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),
@@ -3990,6 +4162,15 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     requestId: RuntimeRequestId,
+  }),
+  Schema.Struct({
+    /** Opens a message-backed native user_input request on a thread (used by bots). */
+    type: Schema.Literal("thread.user-input.open"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+    questions: Schema.Array(OrchestrationV2UserInputQuestion),
+    replacePending: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("checkpoint.rollback"),

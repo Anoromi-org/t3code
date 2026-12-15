@@ -100,6 +100,7 @@ export function contextCompactionLabel(
 
 export interface WorkLogPresentationEntry {
   readonly questionAnswer?: import("@t3tools/contracts").UserInputAttachmentAnswerPayload;
+  readonly startsResponse?: boolean;
   readonly id: string;
   readonly createdAt: string;
   readonly label: string;

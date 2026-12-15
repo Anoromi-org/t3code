@@ -192,9 +192,9 @@ export default function SideThreadPane(props: {
       ? scopeThreadRef(parentRef.environmentId, ownerParentId)
       : parentRef;
   const ownerParentProjection = useQuietThreadProjection(ownerParentRef)?.projection;
-  // A tab opens for side chats and subagents only, so an unloaded one is still one of them.
-  const kind = sideThreadKindOf(threadMeta) ?? "subagent";
+  const kind = sideThreadKindOf(threadMeta);
   const isSideChat = kind === "side-chat";
+  const isSubagent = kind === "subagent" || kind === "provider-subagent";
   const canOperate = useEnvironmentScope(parentRef.environmentId, AuthOrchestrationOperateScope);
   const canOperateWorkflow = useAtomValue(
     orchestrationEnvironment.stopWorkflow.permissionAtom(parentRef.environmentId),
@@ -335,10 +335,10 @@ export default function SideThreadPane(props: {
     thread === null
       ? isSideChat
         ? gt`Side chat`
-        : gt`Subagent`
-      : isSideChat
-        ? thread.title
-        : formatSubagentDisplayTitle(thread.title);
+        : gt`Thread`
+      : isSubagent
+        ? formatSubagentDisplayTitle(thread.title)
+        : thread.title;
 
   return (
     <div

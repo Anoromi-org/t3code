@@ -319,3 +319,146 @@ it("lays a right-to-left title out right to left in the Lineage row tooltip", as
   expect(tooltipTitle.element().closest("button")).toBeNull();
   expect(tooltipTitle.element().getAttribute("dir")).toBe("rtl");
 });
+
+it("shows a bot's active watched threads up front, old ones under Previous agents, and avoids duplicating real subagents", async () => {
+  setup();
+  const baseProjection = makeThreadProjectionFixture();
+  const envId = EnvironmentId.make("local");
+  const botId = baseProjection.thread.id;
+  const activeWatchedId = ThreadId.make("watched-running");
+  const waitingWatchedId = ThreadId.make("watched-approval");
+  const completedWatchedId = ThreadId.make("watched-completed");
+  const unwatchedPreviousId = ThreadId.make("watched-unwatched");
+  const realSubagentId = ThreadId.make("real-subagent");
+
+  const makeWatchedShell = (
+    id: ThreadId,
+    title: string,
+    overrides: Record<string, unknown> = {},
+  ) => ({
+    ...baseProjection.thread,
+    id,
+    title,
+    status: "completed",
+    activityRunStatus: null,
+    activityRunStartedAt: null,
+    latestRunId: null,
+    latestRunStartedAt: null,
+    latestRunCompletedAt: baseProjection.thread.updatedAt,
+    pendingRuntimeRequest: null,
+    archivedAt: null,
+    settledOverride: null,
+    deletedAt: null,
+    ...overrides,
+  });
+
+  state.projection = {
+    ...baseProjection,
+    thread: {
+      ...baseProjection.thread,
+      bot: {
+        instructions: "Manage releases.",
+        subscription: { kind: "none" as const },
+        watchedThreadIds: [activeWatchedId, waitingWatchedId, completedWatchedId, realSubagentId],
+        ignoredThreadIds: [],
+        previousWatchedThreadIds: [unwatchedPreviousId],
+      },
+    },
+    subagents: [
+      {
+        id: NodeId.make("subagent-real"),
+        threadId: botId,
+        runId: null,
+        parentNodeId: NodeId.make("parent-node"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: baseProjection.thread.providerInstanceId,
+        providerThreadId: null,
+        childThreadId: realSubagentId,
+        nativeTaskRef: null,
+        prompt: "Check changelog",
+        title: "Real subagent",
+        model: null,
+        status: "running",
+        result: null,
+        startedAt: baseProjection.thread.updatedAt,
+        completedAt: null,
+        updatedAt: baseProjection.thread.updatedAt,
+      },
+    ],
+  };
+
+  state.relatedShells = [
+    makeWatchedShell(activeWatchedId, "Build release artifacts", {
+      status: "running",
+      activityRunStatus: "running",
+      activityRunStartedAt: baseProjection.thread.updatedAt,
+    }),
+    makeWatchedShell(waitingWatchedId, "Deploy approval thread", {
+      status: "completed",
+      pendingRuntimeRequest: {
+        id: "req-approval",
+        kind: "command",
+        createdAt: baseProjection.thread.updatedAt,
+      },
+    }),
+    makeWatchedShell(completedWatchedId, "Finished watched thread", {
+      status: "completed",
+    }),
+    makeWatchedShell(unwatchedPreviousId, "Previously watched thread", {
+      status: "completed",
+    }),
+    makeWatchedShell(realSubagentId, "Real subagent", {
+      status: "running",
+      activityRunStatus: "running",
+      lineage: {
+        parentThreadId: botId,
+        relationshipToParent: "subagent",
+        rootThreadId: botId,
+      },
+    }),
+  ];
+
+  await using screen = await render(
+    <ThreadRelationshipsPanel environmentId={envId} threadId={botId} showLineage showSideChats />,
+  );
+
+  // Active watched threads and the real subagent are shown up front (not duplicated).
+  await expect
+    .element(screen.getByRole("button", { name: /Build release artifacts/ }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Deploy approval thread/ }))
+    .toBeVisible();
+  expect(screen.getByText("Real subagent", { exact: true }).elements()).toHaveLength(1);
+
+  // Completed and unwatched threads stay collapsed under Previous agents until expanded.
+  await expect
+    .element(screen.getByRole("button", { name: /Finished watched thread/ }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: /Previously watched thread/ }))
+    .not.toBeInTheDocument();
+
+  // Clicking an active watched thread opens it in the bot's right panel as a thread tab.
+  const activeButton = screen.getByRole("button", { name: /Build release artifacts/ });
+  await activeButton.click();
+  const panelRef = scopeThreadRef(envId, botId);
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
+  ).toMatchObject({
+    isOpen: true,
+    activeSurfaceId: `thread:${activeWatchedId}`,
+    surfaces: [{ kind: "thread", threadId: activeWatchedId }],
+  });
+
+  // Expanding Previous agents reveals both completed watched threads and unwatched history.
+  await screen.getByRole("button", { name: /Previous agents/ }).click();
+  await expect
+    .element(screen.getByRole("button", { name: /Finished watched thread/ }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Previously watched thread/ }))
+    .toBeVisible();
+});

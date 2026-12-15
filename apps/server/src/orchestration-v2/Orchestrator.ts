@@ -26,17 +26,22 @@ import {
 } from "../sourceControl/threadPullRequests.ts";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  BOT_PINS_LIMIT,
+  BOT_PREVIOUS_WATCHED_THREAD_IDS_LIMIT,
   type ChatAttachment,
   CommandId,
+  effectiveThreadBot,
   type GuestMessageId,
+  isBotEligibleThread,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   MessageId,
-  type NodeId,
+  NodeId,
   type ModelSelection,
+  type OrchestrationV2BotPin,
   OrchestrationV2Command,
   type OrchestrationV2InternalCommand,
   type OrchestrationV2LimitRecoveryUpdate,
@@ -744,6 +749,45 @@ export function threadHasUnfinishedWork(records: {
   );
 }
 
+function mergePreviousWatchedThreadIds(
+  existing: ReadonlyArray<ThreadId>,
+  newlyUnwatched: ReadonlyArray<ThreadId>,
+  activeWatched: ReadonlySet<ThreadId>,
+  botThreadId: ThreadId,
+): ReadonlyArray<ThreadId> {
+  const result: Array<ThreadId> = [];
+  const seen = new Set<ThreadId>();
+  for (const id of [...newlyUnwatched, ...existing]) {
+    if (id === botThreadId || activeWatched.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+    if (result.length >= BOT_PREVIOUS_WATCHED_THREAD_IDS_LIMIT) break;
+  }
+  return result;
+}
+
+function allocateBotPinId(
+  pins: ReadonlyArray<OrchestrationV2BotPin>,
+  minNextSequence: number | undefined,
+): { readonly id: string; readonly nextPinSequence: number } {
+  const existingIds = new Set(pins.map((pin) => pin.id));
+  let maxNumericId = Math.max(0, (minNextSequence ?? 1) - 1);
+  for (const pin of pins) {
+    const match = /^p(\d+)$/.exec(pin.id);
+    if (match !== null) {
+      const value = Number.parseInt(match[1]!, 10);
+      if (Number.isSafeInteger(value) && value > maxNumericId) {
+        maxNumericId = value;
+      }
+    }
+  }
+  let candidate = maxNumericId + 1;
+  while (existingIds.has(`p${candidate}`)) {
+    candidate += 1;
+  }
+  return { id: `p${candidate}`, nextPinSequence: candidate + 1 };
+}
+
 function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
   switch (command.type) {
     case "thread.create":
@@ -768,6 +812,9 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.tag.set":
     case "thread.group.set":
     case "thread.tool-overrides.set":
+    case "thread.bot.set":
+    case "thread.bot.watchlist.update":
+    case "thread.bot.pins.update":
     case "thread.visit":
     case "thread.mark-unread":
     case "thread.metadata.update":
@@ -805,6 +852,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "runtime-request.respond":
     case "runtime-request.delivery.fail":
     case "thread.user-input.dismiss":
+    case "thread.user-input.open":
     case "checkpoint.rollback":
     case "checkpoint.rollback.fail":
     case "thread.background-work.settle":
@@ -4571,6 +4619,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
       ...(group === undefined ? {} : { group }),
+      ...(command.bot !== undefined &&
+      command.workflowRun === undefined &&
+      !(command.linkOrigin !== undefined && command.delegatedFrom !== undefined)
+        ? { bot: command.bot }
+        : {}),
       activeProviderThreadId: null,
       pullRequests: [],
       ...(command.linkOrigin === undefined ? {} : { linkOrigin: command.linkOrigin }),
@@ -4930,6 +4983,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.tag.set"
           | "thread.group.set"
           | "thread.tool-overrides.set"
+          | "thread.bot.set"
+          | "thread.bot.watchlist.update"
+          | "thread.bot.pins.update"
           | "thread.active.reorder"
           | "thread.mark-unread"
           | "thread.metadata.update"
@@ -5064,6 +5120,41 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: `Thread ${command.threadId} worktree changed before the metadata update could be applied.`,
       });
+    }
+    if (command.type === "thread.bot.pins.update") {
+      const currentBot = effectiveThreadBot(thread);
+      if (currentBot === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Pins are only supported on bot threads.",
+        });
+      }
+      if (command.action === "pin") {
+        if (command.title === undefined) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "pin requires title.",
+          });
+        }
+        const existingPins = currentBot.pins ?? [];
+        const updatingExisting =
+          command.id !== undefined && existingPins.some((pin) => pin.id === command.id);
+        if (!updatingExisting && existingPins.length >= BOT_PINS_LIMIT) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: `${BOT_PINS_LIMIT} pins already; unpin or update one.`,
+          });
+        }
+      } else if (command.id === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "unpin requires id.",
+        });
+      }
     }
     if (
       command.type === "thread.metadata.update" &&
@@ -5629,6 +5720,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       }
     }
+    let defaultBotPinRunId: RunId | undefined;
+    if (
+      command.type === "thread.bot.pins.update" &&
+      command.action === "pin" &&
+      command.runId === undefined &&
+      command.messageId === undefined &&
+      command.createdAt === undefined
+    ) {
+      const shell = yield* projectionStore
+        .getThreadShell(command.threadId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      defaultBotPinRunId = shell?.activeRunId ?? shell?.latestRunId ?? undefined;
+    }
     let markUnreadVisitedAt: DateTime.Utc | null = null;
     if (command.type === "thread.mark-unread") {
       const shell = yield* projectionStore
@@ -5788,6 +5896,171 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 snoozedAt: now,
                 updatedAt: now,
               };
+        case "thread.bot.set": {
+          if (!isBotEligibleThread(thread)) return thread;
+          const current = thread.bot ?? {
+            instructions: "",
+            subscription: { kind: "none" as const },
+            watchedThreadIds: [],
+            ignoredThreadIds: [],
+          };
+          const nextWatchedThreadIds = command.watchedThreadIds ?? current.watchedThreadIds;
+          const nextWatchedSet = new Set(nextWatchedThreadIds);
+          const removedFromWatch =
+            command.watchedThreadIds === undefined
+              ? []
+              : current.watchedThreadIds.filter((id) => !nextWatchedSet.has(id));
+          const previousWatchedThreadIds = mergePreviousWatchedThreadIds(
+            current.previousWatchedThreadIds ?? [],
+            removedFromWatch,
+            nextWatchedSet,
+            thread.id,
+          );
+          return {
+            ...thread,
+            bot: {
+              instructions: command.instructions ?? current.instructions,
+              subscription: command.subscription ?? current.subscription,
+              watchedThreadIds: nextWatchedThreadIds,
+              ignoredThreadIds: command.ignoredThreadIds ?? current.ignoredThreadIds,
+              ...(previousWatchedThreadIds.length > 0 ? { previousWatchedThreadIds } : {}),
+              ...(current.pins !== undefined && current.pins.length > 0
+                ? { pins: current.pins }
+                : {}),
+              ...(current.nextPinSequence === undefined
+                ? {}
+                : { nextPinSequence: current.nextPinSequence }),
+            },
+          };
+        }
+        case "thread.bot.watchlist.update": {
+          const current = effectiveThreadBot(thread);
+          if (current === undefined) return thread;
+          const targetId = command.targetThreadId;
+          let watchedThreadIds = [...current.watchedThreadIds];
+          let ignoredThreadIds = [...current.ignoredThreadIds];
+          const removedFromWatch: Array<ThreadId> = [];
+          switch (command.action) {
+            case "watch":
+              if (targetId !== thread.id && !watchedThreadIds.includes(targetId)) {
+                watchedThreadIds.push(targetId);
+              }
+              ignoredThreadIds = ignoredThreadIds.filter((id) => id !== targetId);
+              break;
+            case "unwatch":
+              if (watchedThreadIds.includes(targetId)) {
+                removedFromWatch.push(targetId);
+              }
+              watchedThreadIds = watchedThreadIds.filter((id) => id !== targetId);
+              break;
+            case "ignore":
+              watchedThreadIds = watchedThreadIds.filter((id) => id !== targetId);
+              if (targetId !== thread.id && !ignoredThreadIds.includes(targetId)) {
+                ignoredThreadIds.push(targetId);
+              }
+              break;
+            case "unignore":
+              ignoredThreadIds = ignoredThreadIds.filter((id) => id !== targetId);
+              break;
+          }
+          const previousWatchedThreadIds = mergePreviousWatchedThreadIds(
+            current.previousWatchedThreadIds ?? [],
+            removedFromWatch,
+            new Set(watchedThreadIds),
+            thread.id,
+          );
+          const { previousWatchedThreadIds: _ignoredPrevious, ...baseBot } = current;
+          return {
+            ...thread,
+            bot: {
+              ...baseBot,
+              watchedThreadIds,
+              ignoredThreadIds,
+              ...(previousWatchedThreadIds.length > 0 ? { previousWatchedThreadIds } : {}),
+            },
+          };
+        }
+        case "thread.bot.pins.update": {
+          const current = effectiveThreadBot(thread);
+          if (current === undefined) return thread;
+          const existingPins = current.pins ?? [];
+          let nextPins: Array<OrchestrationV2BotPin>;
+          let nextPinSequence = current.nextPinSequence;
+          if (command.action === "unpin") {
+            nextPins = existingPins.filter((pin) => pin.id !== command.id);
+          } else {
+            const normalizedDetail = command.detail?.trim();
+            const buildPin = (
+              id: string,
+              createdAt: DateTime.Utc,
+              runId: RunId | undefined,
+              messageId: MessageId | undefined,
+            ): OrchestrationV2BotPin => ({
+              id,
+              title: command.title!,
+              ...(normalizedDetail !== undefined && normalizedDetail.length > 0
+                ? { detail: normalizedDetail }
+                : {}),
+              ...(runId === undefined ? {} : { runId }),
+              ...(messageId === undefined ? {} : { messageId }),
+              createdAt,
+            });
+            const existingIndex =
+              command.id === undefined
+                ? -1
+                : existingPins.findIndex((pin) => pin.id === command.id);
+            if (existingIndex >= 0) {
+              const existingPin = existingPins[existingIndex]!;
+              const hasExplicitAnchor =
+                command.runId !== undefined || command.messageId !== undefined;
+              const nextRunId = hasExplicitAnchor
+                ? command.runId
+                : (existingPin.runId ??
+                  (existingPin.messageId === undefined ? defaultBotPinRunId : undefined));
+              const nextMessageId = hasExplicitAnchor ? command.messageId : existingPin.messageId;
+              nextPins = existingPins.map((pin, index) =>
+                index === existingIndex
+                  ? buildPin(existingPin.id, existingPin.createdAt, nextRunId, nextMessageId)
+                  : pin,
+              );
+            } else {
+              const isRestore = command.createdAt !== undefined;
+              const nextRunId =
+                command.runId ??
+                (isRestore || command.messageId !== undefined ? undefined : defaultBotPinRunId);
+              const nextMessageId = command.messageId;
+              if (command.id !== undefined) {
+                const match = /^p(\d+)$/.exec(command.id);
+                if (match !== null) {
+                  const value = Number.parseInt(match[1]!, 10);
+                  if (Number.isSafeInteger(value) && value >= (nextPinSequence ?? 1)) {
+                    nextPinSequence = value + 1;
+                  }
+                }
+                nextPins = [
+                  ...existingPins,
+                  buildPin(command.id, command.createdAt ?? now, nextRunId, nextMessageId),
+                ];
+              } else {
+                const allocated = allocateBotPinId(existingPins, nextPinSequence);
+                nextPinSequence = allocated.nextPinSequence;
+                nextPins = [
+                  ...existingPins,
+                  buildPin(allocated.id, command.createdAt ?? now, nextRunId, nextMessageId),
+                ];
+              }
+            }
+          }
+          const { pins: _ignoredPins, nextPinSequence: _ignoredSeq, ...baseBot } = current;
+          return {
+            ...thread,
+            bot: {
+              ...baseBot,
+              ...(nextPins.length > 0 ? { pins: nextPins } : {}),
+              ...(nextPinSequence === undefined ? {} : { nextPinSequence }),
+            },
+          };
+        }
         case "thread.tag.set": {
           const current = thread.tags ?? [];
           return {
@@ -6331,6 +6604,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tags-updated" as const;
         case "thread.tool-overrides.set":
           return "thread.tool-overrides-updated" as const;
+        case "thread.bot.set":
+        case "thread.bot.watchlist.update":
+        case "thread.bot.pins.update":
+          return "thread.bot-updated" as const;
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
         case "thread.workspace.move":
@@ -13450,6 +13727,154 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchThreadUserInputOpen = Effect.fn("Orchestrator.dispatchThreadUserInputOpen")(
+    function* (
+      command: Extract<OrchestrationV2Command, { readonly type: "thread.user-input.open" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const projection = yield* loadProjectionForCommand(
+        command,
+        ["runs", "nodes", "runtimeRequests", "turnItems"],
+        { turnItemTypes: ["user_input_request"] },
+      );
+      const now = yield* DateTime.now;
+      const emitEvent = emit(events, command);
+
+      if (command.replacePending !== false) {
+        for (const existing of projection.runtimeRequests) {
+          if (
+            existing.status !== "pending" ||
+            existing.kind !== "user_input" ||
+            existing.responseCapability.type !== "message"
+          ) {
+            continue;
+          }
+          yield* emitEvent({
+            type: "runtime-request.updated",
+            threadId: command.threadId,
+            nodeId: existing.nodeId,
+            occurredAt: now,
+            payload: {
+              ...existing,
+              status: "cancelled",
+              resolvedAt: now,
+            },
+          });
+          const existingNode = projection.nodes.find((node) => node.id === existing.nodeId);
+          if (existingNode !== undefined) {
+            yield* emitEvent({
+              type: "node.updated",
+              threadId: command.threadId,
+              ...(existingNode.runId === null ? {} : { runId: existingNode.runId }),
+              nodeId: existingNode.id,
+              occurredAt: now,
+              payload: {
+                ...existingNode,
+                status: "cancelled",
+                completedAt: now,
+              },
+            });
+          }
+          const existingItem = projection.turnItems.find(
+            (item) => item.type === "user_input_request" && item.requestId === existing.id,
+          );
+          if (existingItem !== undefined) {
+            yield* emitEvent({
+              type: "turn-item.updated",
+              threadId: command.threadId,
+              ...(existingItem.runId === null ? {} : { runId: existingItem.runId }),
+              ...(existingItem.nodeId === null ? {} : { nodeId: existingItem.nodeId }),
+              occurredAt: now,
+              payload: {
+                ...existingItem,
+                status: "cancelled",
+                completedAt: now,
+                updatedAt: now,
+              },
+            });
+          }
+        }
+      }
+
+      const targetRun = projection.runs.findLast(isActiveRun) ?? projection.runs.at(-1) ?? null;
+      const nodeId = NodeId.make(`bot-input:${command.requestId}`);
+      const rootNodeId = targetRun?.rootNodeId ?? nodeId;
+      const ordinal = yield* nextTurnItemOrdinal(projection);
+
+      yield* emitEvent({
+        type: "node.updated",
+        threadId: command.threadId,
+        ...(targetRun === null ? {} : { runId: targetRun.id }),
+        nodeId,
+        occurredAt: now,
+        payload: {
+          id: nodeId,
+          threadId: command.threadId,
+          runId: targetRun?.id ?? null,
+          parentNodeId: targetRun?.rootNodeId ?? null,
+          rootNodeId,
+          kind: "user_input_request",
+          status: "waiting",
+          countsForRun: false,
+          providerThreadId: projection.thread.activeProviderThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          runtimeRequestId: command.requestId,
+          checkpointScopeId: null,
+          startedAt: now,
+          completedAt: null,
+        },
+      });
+
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        ...(targetRun === null ? {} : { runId: targetRun.id }),
+        nodeId,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make(`bot-input:${command.requestId}`),
+          threadId: command.threadId,
+          runId: targetRun?.id ?? null,
+          nodeId,
+          providerThreadId: projection.thread.activeProviderThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal,
+          status: "running",
+          title: command.questions[0]?.header ?? null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          type: "user_input_request",
+          requestId: command.requestId,
+          questions: command.questions,
+          responseMode: "message",
+        },
+      });
+
+      yield* emitEvent({
+        type: "runtime-request.updated",
+        threadId: command.threadId,
+        ...(targetRun === null ? {} : { runId: targetRun.id }),
+        nodeId,
+        occurredAt: now,
+        payload: {
+          id: command.requestId,
+          nodeId,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
+          createdAt: now,
+          resolvedAt: null,
+        },
+      });
+    },
+  );
+
   const dispatchQueuedMessagePromoteToSteer = Effect.fn(
     "Orchestrator.dispatchQueuedMessagePromoteToSteer",
   )(function* (
@@ -18232,6 +18657,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.tag.set":
       case "thread.group.set":
       case "thread.tool-overrides.set":
+      case "thread.bot.set":
+      case "thread.bot.watchlist.update":
+      case "thread.bot.pins.update":
       case "thread.mark-unread":
       case "thread.pull-request.link":
       case "thread.pull-request.unlink":
@@ -18319,6 +18747,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "thread.user-input.dismiss":
         yield* dispatchThreadUserInputDismiss(command, events, effects);
+        break;
+      case "thread.user-input.open":
+        yield* dispatchThreadUserInputOpen(command, events);
         break;
       case "subagent.stop":
         yield* dispatchSubagentStop(command, events, effects);

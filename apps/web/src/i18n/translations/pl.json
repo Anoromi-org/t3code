@@ -25558,5 +25558,65 @@
   "9967f631aa00cd68": "Budowanie lokalnych zmian…",
   "65eb7c5a0dbbc150": "Ponów lokalną kompilację",
   "3bd0d6005a571bca": "Uruchom ponownie i zastosuj",
-  "cd6de28fd82e21bc": [["message"], " (Dziennik: ", ["logPath"], ")"]
+  "cd6de28fd82e21bc": [["message"], " (Dziennik: ", ["logPath"], ")"],
+  "3a1e3ea77940f516": "Nowy bot",
+  "426df1de18b74783": "Nie udało się zapisać bota",
+  "a38f0f9a88e3b947": "Brak połączonego środowiska",
+  "7c29afaf5d9fbdb8": "Połącz środowisko przed utworzeniem bota.",
+  "563b7873be3bc844": "Brak dostępnego projektu",
+  "75bfdd16e7b179b9": "Dodaj projekt przed utworzeniem bota.",
+  "23a092c4b4b3534f": "Skonfiguruj co najmniej jednego dostawcę przed utworzeniem bota.",
+  "5204cbcfccabf024": "Nie udało się utworzyć bota",
+  "5d41a28f73d0aa04": "Konfiguruj bota",
+  "2b866eaca681d0bd": "Dodaj bota",
+  "a2de876249f1c62b": "Trwały wątek z instrukcjami domenowymi.",
+  "a661d015353e7bd8": "np. Release Bot",
+  "57d17c7d7a459fa5": "Czym zarządza ten bot, czym może sterować samodzielnie i kiedy ma Cię zapytać.",
+  "d290cf921347d28d": "Zakres",
+  "92bab51fd3c52a35": "Wybrane projekty",
+  "e2765dff6ccf59ed": "Lista oczekujących",
+  "a55c24bb372f10ce": "Obecnie na liście oczekujących tego bota nie ma żadnych wątków.",
+  "97eda172753b5655": "Usuń z listy oczekujących",
+  "34cb13b8060e4d46": ["Ignorowane (", ["count"], ")"],
+  "38cff4f1fa314e4a": "Przywróć",
+  "a89c5bd5a756b71e": ["Wyciszono · obserwuje ", ["bot"]],
+  "8d7f717587d4fea0": "Otwórz bota",
+  "4b7c261bed05981a": "Przestań obserwować",
+  "a82582eb0a904a85": "Pokaż przypięcia bota",
+  "deb01784de51d32e": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " aktywne przypięcia"],
+        "many": [["count"], " aktywnych przypięć"],
+        "one": [["count"], " aktywne przypięcie"],
+        "other": [["count"], " aktywnych przypięć"]
+      }
+    ]
+  ],
+  "876df69859454633": ["Obserwowane: ", ["count"]],
+  "99e618b6e7f2dc4e": ["Przypięte: ", ["count"]],
+  "a5a970be8e870836": "Nie udało się przywrócić przypięcia",
+  "50ea7fb75981b0c0": "Nie udało się usunąć przypięcia",
+  "ff6be43ab0a2e679": ["Usunięto przypięcie „", ["title"], "”"],
+  "9e134f4672efdbc6": ["Oznacz „", ["title"], "” jako gotowe"],
+  "1488584bd0f8cc8f": "Przypięcia",
+  "bc884d96b7233154": "Przejdź do przypiętej wiadomości",
+  "ef125284fb6d275a": "Otwórz obserwowany wątek",
+  "316c1643b11ff73f": "Przypięcia",
+  "e11f7253ae68c247": "Bot",
+  "26e97448a98da88d": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " przypięcia"],
+        "many": [["count"], " przypięć"],
+        "one": [["count"], " przypięcie"],
+        "other": [["count"], " przypięć"]
+      }
+    ]
+  ],
+  "da914895d0fd0bdb": ["Wyciszono, zarządza ", ["bot"]]
 }

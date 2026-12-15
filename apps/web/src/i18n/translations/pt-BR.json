@@ -23884,5 +23884,61 @@
   "9967f631aa00cd68": "Compilando alterações locais…",
   "65eb7c5a0dbbc150": "Tentar compilação local novamente",
   "3bd0d6005a571bca": "Reiniciar e aplicar alterações",
-  "cd6de28fd82e21bc": [["message"], " (Log: ", ["logPath"], ")"]
+  "cd6de28fd82e21bc": [["message"], " (Log: ", ["logPath"], ")"],
+  "3a1e3ea77940f516": "Novo bot",
+  "426df1de18b74783": "Não foi possível salvar o bot",
+  "a38f0f9a88e3b947": "Nenhum ambiente conectado",
+  "7c29afaf5d9fbdb8": "Conecte um ambiente antes de criar um bot.",
+  "563b7873be3bc844": "Nenhum projeto disponível",
+  "75bfdd16e7b179b9": "Adicione um projeto antes de criar um bot.",
+  "23a092c4b4b3534f": "Configure pelo menos um provedor antes de criar um bot.",
+  "5204cbcfccabf024": "Não foi possível criar o bot",
+  "5d41a28f73d0aa04": "Configurar bot",
+  "2b866eaca681d0bd": "Adicionar bot",
+  "a2de876249f1c62b": "Thread persistente com instruções de domínio.",
+  "a661d015353e7bd8": "ex.: Release Bot",
+  "57d17c7d7a459fa5": "O que este bot gerencia, o que pode conduzir sozinho e quando perguntar a você.",
+  "d290cf921347d28d": "Escopo",
+  "92bab51fd3c52a35": "Projetos selecionados",
+  "e2765dff6ccf59ed": "Lista de espera",
+  "a55c24bb372f10ce": "Nenhuma thread está na lista de espera deste bot no momento.",
+  "97eda172753b5655": "Remover da lista de espera",
+  "34cb13b8060e4d46": ["Ignoradas (", ["count"], ")"],
+  "38cff4f1fa314e4a": "Restaurar",
+  "a89c5bd5a756b71e": ["Silenciada · acompanhada por ", ["bot"]],
+  "8d7f717587d4fea0": "Abrir bot",
+  "4b7c261bed05981a": "Deixar de acompanhar",
+  "a82582eb0a904a85": "Mostrar itens fixados do bot",
+  "deb01784de51d32e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item fixado ativo"],
+        "other": [["count"], " itens fixados ativos"]
+      }
+    ]
+  ],
+  "876df69859454633": [["count"], " acompanhando"],
+  "99e618b6e7f2dc4e": [["count"], " fixados"],
+  "a5a970be8e870836": "Não foi possível restaurar o item fixado",
+  "50ea7fb75981b0c0": "Não foi possível remover o item fixado",
+  "ff6be43ab0a2e679": ["Item fixado \"", ["title"], "\" removido"],
+  "9e134f4672efdbc6": ["Marcar \"", ["title"], "\" como concluído"],
+  "1488584bd0f8cc8f": "Fixados",
+  "bc884d96b7233154": "Ir para a mensagem fixada",
+  "ef125284fb6d275a": "Abrir thread acompanhada",
+  "316c1643b11ff73f": "Fixados",
+  "e11f7253ae68c247": "Bot",
+  "26e97448a98da88d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item fixado"],
+        "other": [["count"], " itens fixados"]
+      }
+    ]
+  ],
+  "da914895d0fd0bdb": ["Silenciada, gerenciada por ", ["bot"]]
 }

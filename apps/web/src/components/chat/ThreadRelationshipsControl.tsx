@@ -30,6 +30,7 @@ import {
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
+  effectiveThreadBot,
   isProviderNativeSubagentThread,
   NodeId,
   type EnvironmentId,
@@ -37,6 +38,7 @@ import {
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItemStatus,
   type ScopedThreadRef,
   type ServerProvider,
   type ThreadId,
@@ -173,11 +175,98 @@ type RemoteSubagent = OrchestrationV2Subagent & {
   readonly remoteChild: OrchestrationV2RemoteTaskChild;
 };
 
+interface WatchedThreadLineageRow {
+  readonly watched: {
+    readonly threadId: ThreadId;
+    readonly thread: OrchestrationV2ThreadShell | null;
+    readonly status: OrchestrationV2TurnItemStatus;
+    readonly rowStatus: string;
+    readonly startedAt: string | null;
+    readonly completedAt: string | null;
+    readonly active: boolean;
+  };
+}
+
 /** A task delegated to a linked environment has no thread here, so it gets its own row kind. */
-type LineageRow = ThreadRelationshipWalkRow | { readonly remote: RemoteSubagent };
+type LineageRow =
+  | ThreadRelationshipWalkRow
+  | { readonly remote: RemoteSubagent }
+  | WatchedThreadLineageRow;
 
 const lineageRowStatus = (row: LineageRow) =>
-  "remote" in row ? row.remote.status : row.edge.status;
+  "remote" in row ? row.remote.status : "watched" in row ? row.watched.rowStatus : row.edge.status;
+
+function deriveWatchedThreadRow(input: {
+  readonly threadId: ThreadId;
+  readonly shell: OrchestrationV2ThreadShell | null;
+  readonly currentlyWatched: boolean;
+}): WatchedThreadLineageRow {
+  const { threadId, shell, currentlyWatched } = input;
+  if (shell === null) {
+    return {
+      watched: {
+        threadId,
+        thread: null,
+        status: "idle",
+        rowStatus: "idle",
+        startedAt: null,
+        completedAt: null,
+        active: false,
+      },
+    };
+  }
+  const isArchivedOrSettled = shell.archivedAt !== null || shell.settledOverride === "settled";
+  const hasPendingRequest =
+    shell.pendingRuntimeRequest !== null && shell.pendingRuntimeRequest.kind !== "auth_refresh";
+  const liveRunStatus =
+    shell.activityRunStatus ??
+    (shell.status === "queued" ||
+    shell.status === "preparing" ||
+    shell.status === "starting" ||
+    shell.status === "running" ||
+    shell.status === "waiting"
+      ? shell.status
+      : null);
+  const isLive = liveRunStatus !== null || hasPendingRequest;
+  const active = currentlyWatched && !isArchivedOrSettled && isLive;
+  const rowStatus = hasPendingRequest
+    ? "waiting"
+    : liveRunStatus !== null
+      ? liveRunStatus
+      : shell.status === "rolled_back"
+        ? "interrupted"
+        : shell.status;
+  const status: OrchestrationV2TurnItemStatus =
+    rowStatus === "preparing" || rowStatus === "starting" || rowStatus === "queued"
+      ? "pending"
+      : rowStatus === "running" ||
+          rowStatus === "waiting" ||
+          rowStatus === "completed" ||
+          rowStatus === "failed" ||
+          rowStatus === "cancelled" ||
+          rowStatus === "interrupted"
+        ? rowStatus
+        : "idle";
+  const startedAt =
+    hasPendingRequest && liveRunStatus === null
+      ? null
+      : liveRunStatus !== null
+        ? (shell.activityRunStartedAt ?? shell.latestRunStartedAt ?? null)
+        : (shell.latestRunStartedAt ?? null);
+  const completedAt =
+    liveRunStatus !== null || hasPendingRequest ? null : (shell.latestRunCompletedAt ?? null);
+  return {
+    watched: {
+      threadId,
+      thread: shell,
+      status,
+      rowStatus,
+      startedAt: startedAt ? DateTime.formatIso(startedAt) : null,
+      completedAt: completedAt ? DateTime.formatIso(completedAt) : null,
+      active,
+    },
+  };
+}
 
 const isFinishedAgentStatus = (status: string | null | undefined) =>
   ["completed", "failed", "error", "cancelled", "interrupted", "idle"].includes(status ?? "");
@@ -670,13 +759,49 @@ export function ThreadRelationshipsPanel(props: {
         : { ...row, edge: { ...row.edge, status: workflowGroup.workflow.status } };
     });
   const canMerge = mergeTargetThreadId !== null && latestMergeBackRun !== null;
-  const unlistedThreadIds = relationshipRows
-    .filter(
-      ({ threadId, edge }) =>
-        !relationshipShells.some((thread) => thread.id === threadId) &&
-        (edge.kind !== "subagent" || !subagentsByThreadId.get(threadId)?.title),
-    )
-    .map(({ threadId }) => threadId);
+  const shellById = new Map<ThreadId, OrchestrationV2ThreadShell>();
+  for (const shell of shells) {
+    if (!shellById.has(shell.id)) shellById.set(shell.id, shell);
+  }
+  const currentBot = currentThread === undefined ? undefined : effectiveThreadBot(currentThread);
+  const lineageThreadIds = new Set(relationshipRows.map(({ threadId }) => threadId));
+  const watchedCandidates: Array<{
+    readonly threadId: ThreadId;
+    readonly shell: OrchestrationV2ThreadShell | null;
+    readonly currentlyWatched: boolean;
+  }> = [];
+  if (currentBot !== undefined) {
+    const seenWatchedIds = new Set<ThreadId>([props.threadId]);
+    const pushWatchedCandidate = (threadId: ThreadId, currentlyWatched: boolean) => {
+      if (seenWatchedIds.has(threadId) || lineageThreadIds.has(threadId)) return;
+      seenWatchedIds.add(threadId);
+      if (isHiddenRelation(threadId)) return;
+      const shell = shellById.get(threadId) ?? null;
+      if (shell?.deletedAt != null) return;
+      if (hidingAnywhere && shell === null) return;
+      watchedCandidates.push({ threadId, shell, currentlyWatched });
+    };
+    for (const threadId of currentBot.watchedThreadIds) {
+      pushWatchedCandidate(threadId, true);
+    }
+    for (const threadId of currentBot.previousWatchedThreadIds ?? []) {
+      pushWatchedCandidate(threadId, false);
+    }
+  }
+  const unlistedThreadIds = [
+    ...new Set([
+      ...relationshipRows
+        .filter(
+          ({ threadId, edge }) =>
+            !relationshipShells.some((thread) => thread.id === threadId) &&
+            (edge.kind !== "subagent" || !subagentsByThreadId.get(threadId)?.title),
+        )
+        .map(({ threadId }) => threadId),
+      ...watchedCandidates
+        .filter(({ threadId }) => !shellById.has(threadId))
+        .map(({ threadId }) => threadId),
+    ]),
+  ];
   const threadTitles = useEnvironmentQuery(
     unlistedThreadIds.length === 0
       ? null
@@ -697,6 +822,17 @@ export function ThreadRelationshipsPanel(props: {
           graph.nodes.get(threadId)?.missing !== true ||
           threadTitles.error !== null)),
   );
+  const visibleWatchedRows = watchedCandidates
+    .filter(
+      ({ threadId, shell }) =>
+        shell !== null ||
+        !threadTitles.isSuccess ||
+        threadTitles.isPending ||
+        Object.hasOwn(resolvedThreadTitles, threadId),
+    )
+    .map((candidate) => deriveWatchedThreadRow(candidate));
+  const watchedActive = visibleWatchedRows.filter(({ watched }) => watched.active);
+  const watchedPrevious = visibleWatchedRows.filter(({ watched }) => !watched.active);
   const canDetach = projection ? canDetachThreadProviderSession(projection) : false;
 
   const {
@@ -753,11 +889,16 @@ export function ThreadRelationshipsPanel(props: {
     expanded: boolean;
   }> = [
     { id: "related", label: null, rows: related, expanded: true },
-    { id: "active", label: null, rows: [...active, ...remoteActive], expanded: true },
+    {
+      id: "active",
+      label: null,
+      rows: [...active, ...remoteActive, ...watchedActive],
+      expanded: true,
+    },
     {
       id: "previous",
       label: gt`Previous agents`,
-      rows: [...previous, ...remotePrevious],
+      rows: [...previous, ...remotePrevious, ...watchedPrevious],
       expanded: previousExpanded,
     },
   ];
@@ -766,6 +907,7 @@ export function ThreadRelationshipsPanel(props: {
       (agent) => agent.childThreadId === null && agent.status === "running",
     ).length ?? 0) +
     active.filter(({ edge }) => edge.status === "running").length +
+    watchedActive.filter(({ watched }) => watched.rowStatus === "running").length +
     reopened.size;
 
   // A linked environment's agent may have delegated this thread from there.
@@ -777,6 +919,8 @@ export function ThreadRelationshipsPanel(props: {
     (related.length > 0 ||
       active.length > 0 ||
       previous.length > 0 ||
+      watchedActive.length > 0 ||
+      watchedPrevious.length > 0 ||
       runningCount > 0 ||
       remoteActive.length > 0 ||
       remotePrevious.length > 0 ||
@@ -1178,6 +1322,84 @@ export function ThreadRelationshipsPanel(props: {
     hasProjectionSubagents;
   const panelLabel = subagentsOpen ? gt`Close right panel` : gt`Open subagents in panel`;
 
+  const renderWatchedRow = ({ watched }: WatchedThreadLineageRow) => {
+    const { threadId, thread: watchedThread, status, rowStatus, startedAt, completedAt } = watched;
+    const threadTitle =
+      (Object.hasOwn(resolvedThreadTitles, threadId)
+        ? resolvedThreadTitles[threadId]
+        : undefined) ??
+      watchedThread?.title ??
+      threadId;
+    const providerInstanceId =
+      watchedThread?.modelSelection.instanceId ?? watchedThread?.providerInstanceId;
+    const provider = providers?.find((entry) => entry.instanceId === providerInstanceId);
+    const providerDriver = provider?.driver;
+    const project = projects.find((entry) => entry.id === watchedThread?.projectId);
+    const failed = rowStatus === "failed" || rowStatus === "error";
+    const timing = { status, startedAt, completedAt };
+    const showElapsed =
+      !failed && rowStatus !== "waiting" && deriveSubagentElapsedMs(timing, 0) !== null;
+    const openProps = trigger((intent) => openSideThreadRow(threadId, intent));
+    const hasHoverCard = watchedThread !== null && providerInstanceId !== undefined;
+    const Popup = hasHoverCard ? ThreadHoverCardPopup : TooltipPopup;
+    return (
+      <li key={threadId} className="group relative flex h-8 items-center rounded-lg">
+        <Tooltip>
+          <TooltipTrigger
+            delay={200}
+            render={<ThreadDetailsControl size="sm" variant="ghost" part="row" {...openProps} />}
+          >
+            <ThreadRelationshipIcon
+              driver={providerDriver}
+              provider={provider}
+              providerEntries={providerEntries}
+              fallbackIcon={BotIcon}
+              status={rowStatus}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
+                {threadTitle}
+              </span>
+            </span>
+            {showElapsed ? (
+              <span className="shrink-0 text-2xs font-normal tabular-nums text-muted-foreground">
+                <AgentElapsed agent={timing} compact />
+              </span>
+            ) : (
+              <span
+                className={`shrink-0 text-2xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
+              >
+                {threadRelationshipStatusLabel(rowStatus, m)}
+              </span>
+            )}
+          </TooltipTrigger>
+          <Popup side="left">
+            {hasHoverCard ? (
+              <SubagentTooltipContent
+                title={threadTitle}
+                model={watchedThread.modelSelection.model}
+                providerInstanceId={providerInstanceId}
+                origin="app_owned"
+                modelSelection={watchedThread.modelSelection}
+                provider={provider}
+                providers={providers}
+                driver={providerDriver}
+                elapsed={showElapsed ? <AgentElapsed agent={timing} /> : undefined}
+                status={status}
+                parentThread={currentThread ?? undefined}
+                childThread={watchedThread}
+                parentProject={currentProject}
+                childProject={project}
+              />
+            ) : (
+              <LineageTooltipContent title={threadTitle} hint={gt`Open watched thread`} />
+            )}
+          </Popup>
+        </Tooltip>
+      </li>
+    );
+  };
+
   return (
     <TooltipProvider>
       {lineageVisible ? (
@@ -1195,6 +1417,7 @@ export function ThreadRelationshipsPanel(props: {
             canDetach ||
             related.length > 0 ||
             active.length > 0 ||
+            watchedActive.length > 0 ||
             remoteActive.length > 0 ||
             delegatedFrom !== undefined
           }
@@ -1280,6 +1503,8 @@ export function ThreadRelationshipsPanel(props: {
                         ?.find((entry) => entry.instanceId === row.remote.providerInstanceId)}
                       anyInstanceBadge={hasInstanceBadge(providerEntries)}
                     />
+                  ) : "watched" in row ? (
+                    renderWatchedRow(row)
                   ) : (
                     renderRelationshipRow(row)
                   ),

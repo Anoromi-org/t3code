@@ -11,7 +11,12 @@ import {
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { useProjects, useQuietThreadShell, useServerConfigs } from "~/state/entities";
+import {
+  useProjects,
+  useQuietThreadProjection,
+  useQuietThreadShell,
+  useServerConfigs,
+} from "~/state/entities";
 import type {
   ContextMenuItem,
   EnvironmentId,
@@ -832,13 +837,19 @@ function sideChatTabState(shell: EnvironmentThreadShell | null) {
   return threadRuntimeIsActive(shell.runtime) ? "running" : null;
 }
 
-// Static dots: a side chat or subagent tab can stay open for a whole run.
+// Static dots: a side chat, subagent, or watched thread tab can stay open for a whole run.
 function SideChatTabIcon(props: { environmentId: EnvironmentId | null; threadId: ThreadId }) {
-  const shell = useQuietThreadShell(
-    props.environmentId === null ? null : scopeThreadRef(props.environmentId, props.threadId),
-  );
+  const ref =
+    props.environmentId === null ? null : scopeThreadRef(props.environmentId, props.threadId);
+  const shell = useQuietThreadShell(ref);
+  const projectionThread = useQuietThreadProjection(shell === null ? ref : null)?.projection.thread;
+  const thread = shell ?? projectionThread ?? null;
   const state = sideChatTabState(shell);
-  const Icon = shell !== null && shell.lineage.sideChat !== true ? Bot : MessagesSquare;
+  const Icon =
+    thread !== null &&
+    (thread.lineage.relationshipToParent === "subagent" || thread.bot !== undefined)
+      ? Bot
+      : MessagesSquare;
   return (
     <>
       <Icon className="size-3 shrink-0" />
@@ -1096,17 +1107,21 @@ function RightPanelTab(
       strip.style.removeProperty("--selected-tab-drag-transform");
     };
   }, [groupTranslation, tabListRef]);
-  const sideChatShell = useQuietThreadShell(
+  const sideChatRef =
     surface.kind === "thread" && props.environmentId !== null
       ? scopeThreadRef(props.environmentId, surface.threadId)
-      : null,
-  );
+      : null;
+  const sideChatShell = useQuietThreadShell(sideChatRef);
+  const sideChatProjectionThread = useQuietThreadProjection(
+    sideChatShell === null ? sideChatRef : null,
+  )?.projection.thread;
+  const sideThread = sideChatShell ?? sideChatProjectionThread ?? null;
   const title =
-    sideChatShell === null
+    sideThread === null
       ? props.title
-      : sideChatShell.lineage.sideChat === true
-        ? sideChatShell.title
-        : formatSubagentDisplayTitle(sideChatShell.title);
+      : sideThread.lineage.relationshipToParent === "subagent"
+        ? formatSubagentDisplayTitle(sideThread.title)
+        : sideThread.title;
   const sideChatState = sideChatTabState(sideChatShell);
   const subagentsTabState =
     surface.kind !== "subagents" ||

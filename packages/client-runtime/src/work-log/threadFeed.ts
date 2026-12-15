@@ -23,6 +23,14 @@ import {
   turnItemHasDetail,
   turnItemNeedsDetailFetch,
 } from "./itemDetail.ts";
+import {
+  ASYNC_ANSWER_MESSAGE_ID_PREFIX,
+  projectRelocatedAsyncAnswerRow,
+  resolveAsyncQuestionAnswers,
+  withoutQuestionAnswer,
+  type ProjectedUserInputRequestRow,
+  type ProjectedUserMessageRow,
+} from "./userInput.ts";
 import { commandDisplayText, commandProgramName } from "./commandLabel.ts";
 import {
   commandlessCommandLabel,
@@ -65,6 +73,7 @@ import type {
   OrchestrationV2TurnItem,
   OrchestrationV2UserMessageInputIntent,
   RunAttemptId,
+  RuntimeRequestId,
   ScheduledTaskId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -1520,6 +1529,10 @@ function separateSubagentWakeRunIds(latestRun: ThreadFeedLatestRun | null): Read
     : new Set([latestRun.runId]);
 }
 
+function isRelocatedAsyncAnswerGroup(entry: ThreadFeedActivityGroup): boolean {
+  return entry.activities.some((activity) => activity.workEntry.startsResponse === true);
+}
+
 /**
  * Groups each run's output under the run it folds with. Also returns the last prompt's runless key
  * and the settled subagent wakes that fold with the response above them.
@@ -1535,6 +1548,12 @@ function groupFeedEntriesByRun(
 } {
   const promptIndexByRunId = new Map<RunId, number>();
   for (const [index, entry] of feed.entries()) {
+    if (entry.type === "activity-group" && isRelocatedAsyncAnswerGroup(entry)) {
+      if (entry.runId !== null && !promptIndexByRunId.has(entry.runId)) {
+        promptIndexByRunId.set(entry.runId, index);
+      }
+      continue;
+    }
     if (
       entry.type !== "message" ||
       entry.message.role !== "user" ||
@@ -1554,6 +1573,13 @@ function groupFeedEntriesByRun(
   const wakes = createSubagentWakeMatcher();
   let previousKey: RunId | null = null;
   for (const [index, entry] of feed.entries()) {
+    if (entry.type === "activity-group" && isRelocatedAsyncAnswerGroup(entry)) {
+      pendingUserBoundary = entry.createdAt;
+      runlessKey = entry.runId == null ? RunId.make(`runless:${entry.id}`) : null;
+      responseKey = entry.runId ?? runlessKey;
+      previousKey = responseKey;
+      continue;
+    }
     if (entry.type === "message" && entry.message.role === "user") {
       const steerGroup =
         isSteerMessage(entry.message) && entry.message.runId != null
@@ -2058,7 +2084,11 @@ function startsResponse(entry: ThreadFeedEntry): boolean {
   return (
     (entry.type === "message" && entry.message.role === "user" && !isSteerMessage(entry.message)) ||
     (entry.type === "activity-group" &&
-      entry.activities.some((activity) => activity.projectedItem.item.type === "notification"))
+      entry.activities.some(
+        (activity) =>
+          activity.projectedItem.item.type === "notification" ||
+          activity.workEntry.startsResponse === true,
+      ))
   );
 }
 
@@ -3137,7 +3167,8 @@ interface ThreadFeedBuild {
   readonly locale: string | undefined;
   readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt> | undefined;
   readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode> | undefined;
-  readonly foldedAnswerRunIdByMessageId: ReadonlyMap<string, RunId | null>;
+  readonly answeredQuestionByMessageId: ReadonlyMap<string, ProjectedUserInputRequestRow>;
+  readonly relocatedQuestionRequestIds: ReadonlySet<RuntimeRequestId>;
   readonly delegatedChildrenByRun: ReadonlyMap<RunId, ReadonlySet<string>>;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   /** Grouping is empty before `row`: the rows before it produced `feed.slice(0, feedLength)`. */
@@ -3228,13 +3259,11 @@ export function buildThreadFeed(
   };
   // Thread-wide facts that change rows anywhere in the feed. A cached prefix
   // is reused only while these match the build that produced it.
-  // An answer that started a later run stays a normal message at that run's position.
-  const foldedAnswerRunIdByMessageId = new Map<string, RunId | null>();
+  const { answeredQuestionByMessageId, relocatedQuestionRequestIds } =
+    resolveAsyncQuestionAnswers(visibleTurnItems);
   const delegatedChildrenByRun = new Map<RunId, Set<string>>();
   for (const { item } of visibleTurnItems) {
-    if (item.type === "user_input_request" && item.questionAnswer) {
-      foldedAnswerRunIdByMessageId.set(`async-answer:${item.questionAnswer.requestId}`, item.runId);
-    } else if (item.type === "subagent" && item.origin === "app_owned" && item.runId !== null) {
+    if (item.type === "subagent" && item.origin === "app_owned" && item.runId !== null) {
       const children = delegatedChildrenByRun.get(item.runId) ?? new Set<string>();
       children.add(item.subagentId);
       delegatedChildrenByRun.set(item.runId, children);
@@ -3250,7 +3279,8 @@ export function buildThreadFeed(
     previous.locale === locale &&
     previous.attempts === options?.attempts &&
     previous.nodes === options?.nodes &&
-    mapsEqual(previous.foldedAnswerRunIdByMessageId, foldedAnswerRunIdByMessageId) &&
+    mapsEqual(previous.answeredQuestionByMessageId, answeredQuestionByMessageId) &&
+    setsEqual(previous.relocatedQuestionRequestIds, relocatedQuestionRequestIds) &&
     setMapsEqual(previous.delegatedChildrenByRun, delegatedChildrenByRun)
   ) {
     const firstChanged = firstChangedIndex(previous.rows, visibleTurnItems);
@@ -3291,11 +3321,11 @@ export function buildThreadFeed(
       item.status === "pending"
     )
       continue;
-    if (
-      item.type === "user_message" &&
-      foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId
-    )
+    const answeredQuestionRow =
+      item.type === "user_message" ? answeredQuestionByMessageId.get(item.messageId) : undefined;
+    if (answeredQuestionRow !== undefined && answeredQuestionRow.item.runId === item.runId) {
       continue;
+    }
     if (
       item.type === "run_interrupt_request" ||
       (item.type === "run_interrupt_result" &&
@@ -3306,7 +3336,26 @@ export function buildThreadFeed(
       continue;
     }
     const attemptId = resolveAttemptId(item);
-    const cached = projectedEntriesCache.get(row);
+    const createdAt = DateTime.formatIso(item.startedAt ?? item.updatedAt);
+    if (item.type === "user_message" && answeredQuestionRow !== undefined) {
+      const relocatedRow = projectRelocatedAsyncAnswerRow(
+        row as ProjectedUserMessageRow,
+        answeredQuestionRow,
+      );
+      const baseActivity = toFeedActivity(relocatedRow, attemptId, resolve, locale);
+      const starts =
+        item.inputIntent !== "steer" && item.inputIntent !== "promoted_queued_to_steer";
+      const activity = starts
+        ? { ...baseActivity, workEntry: { ...baseActivity.workEntry, startsResponse: true } }
+        : baseActivity;
+      entries.push({ type: "activity", id: activity.id, createdAt, runId: item.runId, activity });
+      entryRows.push(index);
+      continue;
+    }
+    const bypassRowCache =
+      (item.type === "user_input_request" && item.questionAnswer !== undefined) ||
+      (item.type === "user_message" && item.messageId.startsWith(ASYNC_ANSWER_MESSAGE_ID_PREFIX));
+    const cached = bypassRowCache ? undefined : projectedEntriesCache.get(row);
     if (cached?.attemptId === attemptId && cached.locale === locale) {
       for (const entry of cached.entries) {
         entries.push(entry);
@@ -3314,7 +3363,6 @@ export function buildThreadFeed(
       }
       continue;
     }
-    const createdAt = DateTime.formatIso(item.startedAt ?? item.updatedAt);
     const render =
       item.type === "dynamic_tool" && item.status === "completed"
         ? htmlRenderFromToolItem(item)
@@ -3386,12 +3434,18 @@ export function buildThreadFeed(
           projectedItem: row,
         },
       };
-      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      if (!bypassRowCache) {
+        projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      }
       entries.push(entry);
       entryRows.push(index);
       continue;
     }
-    const activity = toFeedActivity(row, attemptId, resolve, locale);
+    const effectiveRow =
+      item.type === "user_input_request" && relocatedQuestionRequestIds.has(item.requestId)
+        ? { ...row, item: withoutQuestionAnswer(item) }
+        : row;
+    const activity = toFeedActivity(effectiveRow, attemptId, resolve, locale);
     const rowEntries: RawThreadFeedEntry[] = [
       { type: "activity", id: activity.id, createdAt, runId: item.runId, activity },
     ];
@@ -3410,7 +3464,9 @@ export function buildThreadFeed(
         app,
       });
     }
-    projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });
+    if (!bypassRowCache) {
+      projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });
+    }
     for (const entry of rowEntries) {
       entries.push(entry);
       entryRows.push(index);
@@ -3441,7 +3497,7 @@ export function buildThreadFeed(
     return entry;
   };
   if (anchoredMessages.length > 0) {
-    const retainedMessageIds = new Set(foldedAnswerRunIdByMessageId.keys());
+    const retainedMessageIds = new Set(answeredQuestionByMessageId.keys());
     for (const entry of entries) {
       if (entry.type === "message") retainedMessageIds.add(entry.id);
     }
@@ -3478,7 +3534,8 @@ export function buildThreadFeed(
             locale,
             attempts: options?.attempts,
             nodes: options?.nodes,
-            foldedAnswerRunIdByMessageId,
+            answeredQuestionByMessageId,
+            relocatedQuestionRequestIds,
             delegatedChildrenByRun,
             feed,
             restarts,
