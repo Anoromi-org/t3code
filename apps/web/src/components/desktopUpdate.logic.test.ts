@@ -4,7 +4,9 @@ import type { DesktopUpdateState } from "@t3tools/contracts";
 import {
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateActionError,
+  getDesktopUpdateIdleTooltip,
   installDesktopUpdate,
+  isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
 } from "./desktopUpdate.logic";
 
@@ -99,5 +101,55 @@ describe("desktop update button state", () => {
       downloadedVersion: "1.1.0",
     };
     expect(resolveDesktopUpdateButtonAction(state)).toBe("download");
+  });
+
+  it("maps local checkout feed phases to rebuild actions, busy state, and tooltips", () => {
+    const upToDate: DesktopUpdateState = {
+      ...baseState,
+      status: "up-to-date",
+      localFeed: { phase: "up-to-date", errorLogPath: null, rollback: null },
+    };
+    expect(resolveDesktopUpdateButtonAction(upToDate)).toBe("none");
+    expect(getDesktopUpdateIdleTooltip(upToDate)).toEqual({
+      title: "Local checkout up to date",
+      detail: "Click to check for changes",
+    });
+
+    const changesAvailable: DesktopUpdateState = {
+      ...baseState,
+      status: "available",
+      localFeed: { phase: "changes-available", errorLogPath: null, rollback: null },
+    };
+    expect(resolveDesktopUpdateButtonAction(changesAvailable)).toBe("rebuild");
+    expect(isDesktopUpdateButtonDisabled(changesAvailable)).toBe(false);
+    expect(getDesktopUpdateButtonTooltip(changesAvailable)).toBe(
+      "Local changes ready. Click to rebuild and restart.",
+    );
+
+    const building: DesktopUpdateState = {
+      ...baseState,
+      status: "downloading",
+      localFeed: { phase: "building", errorLogPath: null, rollback: null },
+    };
+    expect(resolveDesktopUpdateButtonAction(building)).toBe("none");
+    expect(isDesktopUpdateButtonDisabled(building)).toBe(true);
+    expect(getDesktopUpdateButtonTooltip(building)).toBe("Building local changes…");
+
+    const buildFailed: DesktopUpdateState = {
+      ...baseState,
+      status: "error",
+      message: "tsc failed",
+      errorContext: "install",
+      canRetry: true,
+      localFeed: {
+        phase: "build-failed",
+        errorLogPath: "/tmp/t3code-local.log",
+        rollback: null,
+      },
+    };
+    expect(resolveDesktopUpdateButtonAction(buildFailed)).toBe("rebuild");
+    expect(getDesktopUpdateButtonTooltip(buildFailed)).toBe(
+      "tsc failed (Log: /tmp/t3code-local.log)",
+    );
   });
 });

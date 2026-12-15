@@ -86,7 +86,8 @@ const trackLabel = (channel: DesktopUpdateChannel) =>
 const checkForUpdatesFromMenu = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
-  let updateState = (yield* updates.check("menu")).state;
+  const checkResult = yield* updates.check("menu");
+  let updateState = checkResult.state;
   while (updateState.status === "downloaded") {
     const version = updateState.downloadedVersion ?? updateState.availableVersion;
     const { response } = yield* electronDialog.showMessageBox({
@@ -106,6 +107,63 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
     const result = yield* updates.installPrepared(version);
     if (result.accepted || result.state.downloadedVersion === version) return;
     updateState = result.state;
+  }
+
+  if (updateState.localFeed !== undefined) {
+    const localFeed = updateState.localFeed;
+    if (localFeed.phase === "building" || localFeed.phase === "restarting") {
+      yield* electronDialog.showMessageBox({
+        type: "info",
+        title: m(msg("Local rebuild in progress")),
+        message:
+          localFeed.phase === "restarting"
+            ? m(msg("T3 Code is restarting with the new local build."))
+            : m(msg("T3 Code is building your local changes.")),
+        buttons: [m(msg("OK"))],
+      });
+    } else if (!checkResult.checked) {
+      yield* electronDialog.showMessageBox({
+        type: "warning",
+        title: m(msg("Update check failed")),
+        message: m(msg("Could not check for updates.")),
+        detail: updateState.message ?? m(msg("Could not reach the local build supervisor.")),
+        buttons: [m(msg("OK"))],
+      });
+    } else if (localFeed.phase === "up-to-date") {
+      yield* electronDialog.showMessageBox({
+        type: "info",
+        title: m(msg("You're up to date!")),
+        message: m(msg("Your local checkout matches the running build.")),
+        buttons: [m(msg("OK"))],
+      });
+    } else if (localFeed.phase === "changes-available") {
+      const { response } = yield* electronDialog.showMessageBox({
+        type: "info",
+        title: m(msg("Local changes available")),
+        message: m(msg("Your local checkout has unbuilt changes.")),
+        detail: m(
+          msg(
+            "T3 Code will build the local checkout and restart if the build succeeds. Rolls back automatically if startup fails.",
+          ),
+        ),
+        buttons: [m(msg("Rebuild & Restart")), m(msg("Later"))],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response === 0) yield* updates.install;
+    } else {
+      const { response } = yield* electronDialog.showMessageBox({
+        type: "warning",
+        title: m(msg("Local build failed")),
+        message: updateState.message ?? m(msg("Local build failed.")),
+        ...(localFeed.errorLogPath ? { detail: localFeed.errorLogPath } : {}),
+        buttons: [m(msg("Retry Rebuild")), m(msg("Later"))],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response === 0) yield* updates.install;
+    }
+    return;
   }
 
   if (updateState.status === "up-to-date") {

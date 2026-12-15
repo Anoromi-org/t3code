@@ -44,6 +44,7 @@ import {
   PopoverTrigger,
 } from "../ui/popover";
 import { SidebarMenuItem } from "../ui/sidebar";
+import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   DesktopUpdateStatusIcon,
@@ -115,7 +116,7 @@ function resolveSidebarUpdatePresentation({
           : "everything"
         : showsEverything
           ? "everything"
-          : action === "install"
+          : action === "install" || action === "rebuild"
             ? "downloaded"
             : action === "download"
               ? "available"
@@ -276,6 +277,209 @@ function ManualUpdateNotice({
   );
 }
 
+export async function installLocalCheckoutUpdate(
+  bridge: Pick<DesktopBridge, "installUpdate">,
+  reportError: ReportLocalUpdateError = toastUpdateError,
+): Promise<boolean> {
+  const m = await getMessages();
+  const settled = await settlePromise(() => bridge.installUpdate());
+  if (settled._tag === "Failure") {
+    const error = squashAtomCommandFailure(settled);
+    reportError(
+      m(msg("Could not restart local build")),
+      thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
+    );
+    return false;
+  }
+  const result = settled.value;
+  if (result.state.localFeed?.phase === "build-failed") {
+    const errorMessage = result.state.message ?? m(msg("Local build failed."));
+    const logPath = result.state.localFeed.errorLogPath;
+    const detail = logPath
+      ? m(msg`${{ message: errorMessage }} (Log: ${{ logPath }})`)
+      : errorMessage;
+    reportError(m(msg("Local rebuild failed")), detail);
+    return false;
+  }
+  return result.accepted;
+}
+
+function SidebarLocalUpdateControl({
+  state,
+  isActionPending,
+  onRebuild,
+  onDismissRollback,
+}: {
+  readonly state: DesktopUpdateState;
+  readonly isActionPending: boolean;
+  readonly onRebuild: () => void;
+  readonly onDismissRollback: () => void;
+}) {
+  const gt = useGT();
+  const localFeed = state.localFeed;
+  if (!localFeed) return null;
+
+  const isBusy = localFeed.phase === "building" || localFeed.phase === "restarting";
+  const isBuildFailed = localFeed.phase === "build-failed";
+  const canRebuild = localFeed.phase === "changes-available" || isBuildFailed;
+  const rollback = localFeed.rollback;
+
+  if (isBusy) {
+    const busyTooltip =
+      localFeed.phase === "restarting" ? gt`Restarting…` : gt`Building local changes…`;
+    return (
+      <SidebarMenuItem className="@container/sidebar-update ml-auto flex min-w-8 flex-1">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={busyTooltip}
+                aria-disabled="true"
+                className="relative ml-auto flex h-8 w-8 shrink-0 cursor-not-allowed items-center justify-end rounded-full bg-sidebar-control-surface text-sidebar-foreground outline-hidden ring-ring transition-[width] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-inset motion-reduce:transition-none @min-[5rem]/sidebar-update:w-full"
+              >
+                <span className="pointer-events-none hidden min-w-0 flex-1 truncate pl-3 text-left text-xs @min-[5rem]/sidebar-update:block">
+                  {localFeed.phase === "restarting" ? gt`Restarting…` : gt`Building…`}
+                </span>
+                <span className="pointer-events-none grid size-8 shrink-0 place-items-center">
+                  <Spinner size="sm" />
+                </span>
+              </button>
+            }
+          />
+          <TooltipPopup align="center" side="top">
+            {busyTooltip}
+          </TooltipPopup>
+        </Tooltip>
+      </SidebarMenuItem>
+    );
+  }
+
+  if (rollback !== null) {
+    const rollbackTitle = gt`Rolled back to previous build`;
+    return (
+      <SidebarMenuItem className="@container/sidebar-update ml-auto flex min-w-8 flex-1">
+        <Popover>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <PopoverTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={rollbackTitle}
+                      className="relative ml-auto flex h-8 w-8 shrink-0 cursor-pointer items-center justify-end rounded-full bg-sidebar-control-surface text-sidebar-foreground ring-1 ring-warning/40 ring-inset outline-hidden transition-[width] duration-200 ease-out hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none @min-[5rem]/sidebar-update:w-full"
+                    >
+                      <span className="pointer-events-none hidden min-w-0 flex-1 truncate pl-3 text-left text-xs text-warning @min-[5rem]/sidebar-update:block">
+                        <T>Rolled back</T>
+                      </span>
+                      <span className="pointer-events-none grid size-8 shrink-0 place-items-center text-warning">
+                        <TriangleAlertIcon className="size-4" />
+                      </span>
+                    </button>
+                  }
+                />
+              }
+            />
+            <TooltipPopup align="center" side="top">
+              {rollbackTitle}
+            </TooltipPopup>
+          </Tooltip>
+          <PopoverPopup align="end" padding="compact" side="top" width="sm">
+            <div className="flex flex-col gap-1.5 text-xs">
+              <PopoverTitle>
+                <T>Rolled back to previous build</T>
+              </PopoverTitle>
+              <p className="break-words text-muted-foreground">{rollback.reason}</p>
+              {rollback.logPath ? (
+                <p className="break-all font-mono text-2xs text-muted-foreground">
+                  {rollback.logPath}
+                </p>
+              ) : null}
+              {isBuildFailed ? (
+                <div className="mt-1 flex flex-col gap-1 border-t border-border/60 pt-1.5">
+                  <p className="break-words text-destructive">
+                    {state.message ?? gt`Local build failed.`}
+                  </p>
+                  {localFeed.errorLogPath ? (
+                    <p className="break-all font-mono text-2xs text-muted-foreground">
+                      {localFeed.errorLogPath}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="mt-1 flex justify-end gap-1">
+                {canRebuild ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={isActionPending}
+                    onClick={onRebuild}
+                  >
+                    {isBuildFailed ? <T>Retry rebuild</T> : <T>Rebuild &amp; restart</T>}
+                  </Button>
+                ) : null}
+                <Button size="xs" variant="ghost" onClick={onDismissRollback}>
+                  <T>Dismiss</T>
+                </Button>
+              </div>
+            </div>
+          </PopoverPopup>
+        </Popover>
+      </SidebarMenuItem>
+    );
+  }
+
+  const buildErrorTitle = gt`Local build failed. Click to retry.`;
+  const buildErrorSummary = state.message ?? gt`Local build failed.`;
+  const retryAriaLabel = localFeed.errorLogPath
+    ? gt`${{ title: buildErrorTitle }} ${{ detail: buildErrorSummary }} (Log: ${{ logPath: localFeed.errorLogPath }})`
+    : gt`${{ title: buildErrorTitle }} ${{ detail: buildErrorSummary }}`;
+
+  return (
+    <SidebarMenuItem className="@container/sidebar-update ml-auto flex min-w-8 flex-1">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label={retryAriaLabel}
+              aria-disabled={isActionPending || undefined}
+              className={cn(
+                "relative ml-auto flex h-8 w-8 shrink-0 items-center justify-end rounded-full bg-sidebar-control-surface text-destructive ring-1 ring-destructive/40 ring-inset outline-hidden transition-[width] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none @min-[5rem]/sidebar-update:w-full",
+                isActionPending
+                  ? "cursor-not-allowed opacity-60"
+                  : "cursor-pointer hover:bg-sidebar-row-hover",
+              )}
+              onClick={() => {
+                if (!isActionPending) onRebuild();
+              }}
+            >
+              <span className="pointer-events-none hidden min-w-0 flex-1 truncate pl-3 text-left text-xs @min-[5rem]/sidebar-update:block">
+                <T>Build failed</T>
+              </span>
+              <span className="pointer-events-none grid size-8 shrink-0 place-items-center">
+                <TriangleAlertIcon className="size-4" />
+              </span>
+            </button>
+          }
+        />
+        <TooltipPopup align="center" side="top">
+          <div className="max-w-xs text-left">
+            <div className="font-medium">{buildErrorTitle}</div>
+            <div className="break-words text-muted-foreground">{buildErrorSummary}</div>
+            {localFeed.errorLogPath ? (
+              <div className="mt-1 break-all font-mono text-2xs text-muted-foreground">
+                {localFeed.errorLogPath}
+              </div>
+            ) : null}
+          </div>
+        </TooltipPopup>
+      </Tooltip>
+    </SidebarMenuItem>
+  );
+}
+
 export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
@@ -315,6 +519,15 @@ function SidebarUpdateControl() {
   }
 
   const action = state ? resolveDesktopUpdateButtonAction(state) : "none";
+  const localFeed = state?.localFeed;
+  const isLocalFeedActive =
+    localFeed !== undefined && (localFeed.phase !== "up-to-date" || localFeed.rollback !== null);
+  const showLocalCapsule =
+    localFeed !== undefined &&
+    (localFeed.phase === "building" ||
+      localFeed.phase === "restarting" ||
+      localFeed.phase === "build-failed" ||
+      localFeed.rollback !== null);
   const isDownloading = state?.status === "downloading";
   const localUpdateVersion =
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
@@ -326,7 +539,7 @@ function SidebarUpdateControl() {
   );
   const checkProviderUpdates = useCheckProviderUpdates();
   const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);
-  const runsEverything = everything.hasUpdates && !isDownloading;
+  const runsEverything = everything.hasUpdates && !isDownloading && !isLocalFeedActive;
   // A local update alone still confirms through the dialog when it would leave servers behind.
   const confirmsEverything =
     runsEverything ||
@@ -358,8 +571,14 @@ function SidebarUpdateControl() {
         ? getDesktopUpdateButtonTooltip(state, messages)
         : gt`Update available`
       : showCheckIcon
-        ? gt`Checking for updates…`
+        ? localFeed !== undefined
+          ? gt`Checking local checkout…`
+          : gt`Checking for updates…`
         : (idleTooltip?.title ?? gt`Check for updates`);
+  const updateActionDetail =
+    !runsEverything && localFeed?.phase === "changes-available"
+      ? gt`Rolls back automatically if startup fails.`
+      : null;
   const disabled = showCheckIcon
     ? true
     : runsEverything
@@ -381,6 +600,19 @@ function SidebarUpdateControl() {
     setReleaseNotesOpen(showReleaseNotesPopover && releaseNotesTriggerFocusVisible);
   }
 
+  const handleLocalRebuild = () => {
+    const bridge = window.desktopBridge;
+    if (!bridge || isActionPending) return;
+    setIsActionPending(true);
+    void installLocalCheckoutUpdate(bridge).finally(() => setIsActionPending(false));
+  };
+
+  const handleDismissLocalRollback = () => {
+    const dismiss = window.desktopBridge?.dismissLocalUpdateRollback;
+    if (!dismiss) return;
+    void dismiss();
+  };
+
   const handleAction = async () => {
     const bridge = window.desktopBridge;
     if (isInteractionDisabled) return;
@@ -401,6 +633,12 @@ function SidebarUpdateControl() {
     }
 
     if (!bridge || !state) return;
+
+    if (action === "rebuild") {
+      handleLocalRebuild();
+      return;
+    }
+
     setIsActionPending(true);
 
     if (action === "download") {
@@ -455,13 +693,13 @@ function SidebarUpdateControl() {
     setIsActionPending(true);
     const result = await settlePromise(() =>
       everything.run({
-        ...(bridge && action === "download"
+        ...(bridge && localUpdateVersion !== null && action === "download"
           ? {
               downloadLocal: (reportError) =>
                 downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
             }
           : {}),
-        ...(bridge && action !== "none"
+        ...(bridge && localUpdateVersion !== null && action !== "none"
           ? {
               installLocal: (reportError, version) =>
                 installLocalUpdate(bridge, version, reportError),
@@ -519,7 +757,7 @@ function SidebarUpdateControl() {
     getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
 
   let control: ReactNode = null;
-  if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
+  if (canRetryUpdateCheck || localFeed !== undefined || showUpdateDetails || showCheckIcon) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}
@@ -568,6 +806,15 @@ function SidebarUpdateControl() {
               : {})}
           />
         </SidebarMenuItem>
+      );
+    } else if (showLocalCapsule && state) {
+      control = (
+        <SidebarLocalUpdateControl
+          state={state}
+          isActionPending={isActionPending}
+          onRebuild={handleLocalRebuild}
+          onDismissRollback={handleDismissLocalRollback}
+        />
       );
     } else {
       const updateButton = (
@@ -668,6 +915,11 @@ function SidebarUpdateControl() {
                     <div className="text-left">
                       <div className="font-medium">{idleTooltip.title}</div>
                       <div className="text-muted-foreground">{idleTooltip.detail}</div>
+                    </div>
+                  ) : updateActionDetail ? (
+                    <div className="text-left">
+                      <div className="font-medium">{tooltip}</div>
+                      <div className="text-muted-foreground">{updateActionDetail}</div>
                     </div>
                   ) : (
                     <span className="whitespace-pre-line">{tooltip}</span>

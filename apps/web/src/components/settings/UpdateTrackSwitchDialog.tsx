@@ -203,7 +203,11 @@ function SwitchPlan({
       notes={[
         ...(idle.note === null ? [] : [idle.note]),
         ...(crossesLocal && updatesOff
-          ? [gt`This app's updates are off here, so reinstall it yourself to switch.`]
+          ? [
+              updateState?.localFeed !== undefined
+                ? gt`This app updates from the local checkout, so it stays on your local build.`
+                : gt`This app's updates are off here, so reinstall it yourself to switch.`,
+            ]
           : []),
         ...(switchesLocal && isMacPlatform(navigator.platform)
           ? [gt`If T3 Code does not reopen after it restarts, open it again.`]

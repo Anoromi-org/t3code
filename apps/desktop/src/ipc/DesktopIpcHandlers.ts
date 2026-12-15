@@ -34,13 +34,8 @@ import {
   resolveSshPasswordPrompt,
 } from "./methods/sshEnvironment.ts";
 import {
-  checkLocalBuildChanges,
-  dismissLocalBuildRollback,
-  getLocalBuildState,
-  restartAndApplyLocalBuild,
-} from "./methods/localBuild.ts";
-import {
   checkForUpdate,
+  dismissLocalUpdateRollback,
   downloadUpdate,
   getUpdateState,
   installUpdate,
@@ -220,10 +215,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(downloadUpdate);
   yield* ipc.handle(installUpdate);
   yield* ipc.handle(checkForUpdate);
-  yield* ipc.handle(getLocalBuildState);
-  yield* ipc.handle(checkLocalBuildChanges);
-  yield* ipc.handle(restartAndApplyLocalBuild);
-  yield* ipc.handle(dismissLocalBuildRollback);
+  yield* ipc.handle(dismissLocalUpdateRollback);
   yield* ipc.handle(getCliCommandState);
   yield* ipc.handle(installCliCommand);
   yield* ipc.handle(uninstallCliCommand);

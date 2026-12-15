@@ -39,6 +39,19 @@ export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
 
 /** The update button only appears when the desktop updater has a newer build to offer. */
 function updateActionFor(state: DesktopUpdateState | null | undefined) {
+  if (state?.localFeed !== undefined) {
+    switch (state.localFeed.phase) {
+      case "changes-available":
+      case "build-failed":
+        return { kind: "rebuild" } as const;
+      case "building":
+        return { kind: "building" } as const;
+      case "restarting":
+        return { kind: "restarting" } as const;
+      default:
+        return null;
+    }
+  }
   switch (state?.status) {
     case "available":
       return { kind: "download" } as const;
@@ -211,19 +224,31 @@ function mountUpdateButton(
   const render = (state: DesktopUpdateState) => {
     action = updateActionFor(state);
     button.hidden = action === null;
-    // aria-disabled keeps keyboard focus on the button while the download runs.
-    button.setAttribute("aria-disabled", String(action?.kind === "downloading"));
+    // aria-disabled keeps keyboard focus on the button while the download or build runs.
+    button.setAttribute(
+      "aria-disabled",
+      String(
+        action?.kind === "downloading" ||
+          action?.kind === "building" ||
+          action?.kind === "restarting",
+      ),
+    );
     if (action?.kind === "download") button.textContent = "Download update";
     if (action?.kind === "downloading")
       button.textContent = `Downloading update (${action.percent}%)`;
     if (action?.kind === "install") button.textContent = "Restart to update";
+    if (action?.kind === "rebuild") button.textContent = "Rebuild & restart";
+    if (action?.kind === "building") button.textContent = "Building local changes…";
+    if (action?.kind === "restarting") button.textContent = "Restarting…";
     const failure = !action
       ? ""
-      : state.errorContext === "download"
-        ? UPDATE_DOWNLOAD_FAILED
-        : state.errorContext === "install"
-          ? UPDATE_INSTALL_FAILED
-          : "";
+      : state.localFeed?.phase === "build-failed"
+        ? (state.message ?? "Local build failed.")
+        : state.errorContext === "download"
+          ? UPDATE_DOWNLOAD_FAILED
+          : state.errorContext === "install"
+            ? UPDATE_INSTALL_FAILED
+            : "";
     if (failure === note.textContent) return;
     note.textContent = failure;
     note.hidden = !failure;
@@ -231,7 +256,7 @@ function mountUpdateButton(
   };
   button.addEventListener("click", () => {
     const run =
-      action?.kind === "install"
+      action?.kind === "install" || action?.kind === "rebuild"
         ? bridge.installUpdate()
         : action?.kind === "download"
           ? bridge.downloadUpdate()

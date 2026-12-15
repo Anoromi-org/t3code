@@ -233,7 +233,6 @@ const layerDesktopApplication = Layer.mergeAll(
   DesktopApplicationMenu.layer,
   DesktopLinuxUrlHandler.layer,
   DesktopCliCommand.layer,
-  DesktopLocalSupervisor.layer,
 ).pipe(
   Layer.provideMerge(DesktopCustomFrontend.layer),
   Layer.provideMerge(layerDesktopSnapShot),
@@ -242,6 +241,8 @@ const layerDesktopApplication = Layer.mergeAll(
       Layer.provide(DesktopUpdatePolicy.layer),
       // The same layer as the foundation's, so the policy is still read once.
       Layer.provide(DesktopManagedPolicy.layer),
+      // Shared with DesktopApp so bootstrap and update feed talk to one supervisor client.
+      Layer.provideMerge(DesktopLocalSupervisor.layer),
     ),
   ),
   // Updates closes the same tunnels the SSH IPC opens before quitAndInstall.

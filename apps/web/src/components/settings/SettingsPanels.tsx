@@ -142,7 +142,11 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
-import { confirmAndInstallLocalUpdate, downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
+import {
+  confirmAndInstallLocalUpdate,
+  downloadLocalUpdate,
+  installLocalCheckoutUpdate,
+} from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
@@ -211,10 +215,13 @@ function AboutVersionSection() {
       ? primaryPolicy.organization
       : undefined;
   const selectedHostedAppChannel = hasDesktopBridge ? null : HOSTED_APP_CHANNEL;
+  const localFeed = updateState?.localFeed;
   // A switch that failed part way leaves this app or a server on the other track.
-  // With its updater off, a switch cannot move this app, so it is not counted.
+  // With its updater off or tracking a local checkout, a switch cannot move this app, so it is not counted.
   const appOffTrack =
-    updateState?.enabled !== false && desktopUpdateChannelOf(APP_VERSION) !== selectedUpdateChannel;
+    localFeed === undefined &&
+    updateState?.enabled !== false &&
+    desktopUpdateChannelOf(APP_VERSION) !== selectedUpdateChannel;
   const unswitchedMachines =
     (appOffTrack ? 1 : 0) +
     environments.filter(
@@ -236,6 +243,13 @@ function AboutVersionSection() {
     if (!bridge) return;
 
     const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
+
+    if (action === "rebuild") {
+      if (isUpdateActionPending) return;
+      setIsUpdateActionPending(true);
+      void installLocalCheckoutUpdate(bridge).finally(() => setIsUpdateActionPending(false));
+      return;
+    }
 
     if (action === "download") {
       void downloadLocalUpdate(bridge, { notifyDownloaded: false });
@@ -296,17 +310,44 @@ function AboutVersionSection() {
       ? !canCheckForUpdate(updateState)
       : isDesktopUpdateButtonDisabled(updateState);
 
-  const actionLabel: Record<string, string> = { download: gt`Download`, install: gt`Install` };
+  const actionLabel: Record<string, string> = {
+    download: gt`Download`,
+    install: gt`Install`,
+    rebuild: localFeed?.phase === "build-failed" ? gt`Retry Rebuild` : gt`Rebuild & Restart`,
+  };
   const statusLabel: Record<string, string> = {
     checking: gt`Checking…`,
-    downloading: gt`Downloading…`,
+    downloading:
+      localFeed?.phase === "restarting"
+        ? gt`Restarting…`
+        : localFeed?.phase === "building"
+          ? gt`Building…`
+          : gt`Downloading…`,
     // Off its track, "up to date" only means no switch is pending; Review moves it.
-    ...(appOffTrack ? {} : { "up-to-date": gt`Up to Date` }),
+    ...(localFeed !== undefined
+      ? { "up-to-date": gt`Check for Changes` }
+      : appOffTrack
+        ? {}
+        : { "up-to-date": gt`Up to Date` }),
   };
   const buttonLabel =
     actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? gt`Check for Updates`;
   const description =
-    updateState?.status === "manual" && updateState.availableVersion && !updatesDenial ? (
+    localFeed !== undefined ? (
+      localFeed.phase === "changes-available" ? (
+        gt`Local checkout has unbuilt changes.`
+      ) : localFeed.phase === "building" ? (
+        gt`Building local changes…`
+      ) : localFeed.phase === "restarting" ? (
+        gt`Restarting with the new local build…`
+      ) : localFeed.phase === "build-failed" ? (
+        (updateState?.message ?? gt`Local build failed.`)
+      ) : localFeed.rollback !== null ? (
+        gt`Rolled back to previous build.`
+      ) : (
+        gt`Updates from the local checkout.`
+      )
+    ) : updateState?.status === "manual" && updateState.availableVersion && !updatesDenial ? (
       <>
         {gt`Update ${{ version: updateState.availableVersion }} available`}.{" "}
         {messages(manualUpdateGuidance)}{" "}

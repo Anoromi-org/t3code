@@ -111,6 +111,20 @@ export function resolveLocalVersionStatusLabel(
   resolve: MessageResolver = mSource,
 ): string {
   if (!state) return resolve(msg("Up to date"));
+  if (state.localFeed !== undefined) {
+    switch (state.localFeed.phase) {
+      case "building":
+        return resolve(msg("Building local changes…"));
+      case "restarting":
+        return resolve(msg("Restarting…"));
+      case "changes-available":
+        return resolve(msg("Local changes ready"));
+      case "build-failed":
+        return resolve(msg("Local build failed"));
+      case "up-to-date":
+        return resolve(msg("Local checkout up to date"));
+    }
+  }
   if (state.status === "downloading") {
     return state.availableVersion
       ? resolve(msg`Downloading update ${{ version: state.availableVersion }}`)

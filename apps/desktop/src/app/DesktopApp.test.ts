@@ -165,51 +165,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         Effect.provideService(DesktopLinuxUrlHandler.DesktopLinuxUrlHandler, {
           register: stub.registerLinuxUrlHandler,
         }),
-        Effect.provideService(DesktopLocalSupervisor.DesktopLocalSupervisor, {
-          isSupervised: false,
-          getState: Effect.succeed({
-            supervised: false,
-            status: "disabled" as const,
-            runningFingerprint: null,
-            currentFingerprint: null,
-            errorMessage: null,
-            errorLogPath: null,
-            rollback: null,
-          }),
-          checkForChanges: Effect.succeed({
-            supervised: false,
-            status: "disabled" as const,
-            runningFingerprint: null,
-            currentFingerprint: null,
-            errorMessage: null,
-            errorLogPath: null,
-            rollback: null,
-          }),
-          restartAndApply: Effect.succeed({
-            accepted: false,
-            state: {
-              supervised: false,
-              status: "disabled" as const,
-              runningFingerprint: null,
-              currentFingerprint: null,
-              errorMessage: null,
-              errorLogPath: null,
-              rollback: null,
-            },
-          }),
-          dismissRollback: Effect.succeed({
-            supervised: false,
-            status: "disabled" as const,
-            runningFingerprint: null,
-            currentFingerprint: null,
-            errorMessage: null,
-            errorLogPath: null,
-            rollback: null,
-          }),
-          markBootstrapComplete: () => Effect.void,
-          notifyStartupFailure: () => Effect.void,
-          listen: Effect.void,
-        }),
+        Effect.provide(DesktopLocalSupervisor.layerDisabled),
       )
       .pipe(
         Effect.provideService(ElectronProtocol.ElectronProtocol, {
