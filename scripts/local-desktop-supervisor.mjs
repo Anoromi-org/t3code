@@ -31,13 +31,366 @@ import {
 
 export const LOCAL_RESTART_EXIT_CODE = 76;
 export const LOCAL_STARTUP_FAILURE_EXIT_CODE = 77;
+export const ARTIFACT_LOCK_FILENAME = "artifact.lock";
+export const ACTIVE_SUPERVISOR_FILENAME = "active-supervisor.json";
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone supervisor script has no Effect runtime.
 const hostPlatform = process.platform;
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone supervisor script has no Effect runtime.
 const hostArch = process.arch;
 const DEFAULT_STARTUP_TIMEOUT_MS = 90_000;
+const DEFAULT_LOCK_POLL_INTERVAL_MS = 100;
+const STALE_LOCK_CORRUPT_GRACE_MS = 5_000;
+const ACTIVE_SUPERVISOR_PROBE_TIMEOUT_MS = 500;
 const MAX_CAPTURED_OUTPUT_BYTES = 128 * 1024;
 const MAX_RETAINED_LOGS = 20;
+let supervisorInstanceCounter = 0;
+
+class ArtifactLockAbortedError extends Error {
+  constructor() {
+    super("Artifact lock acquisition was aborted.");
+    this.name = "ArtifactLockAbortedError";
+  }
+}
+
+export function isInterruptExit(exit) {
+  if (!exit) return false;
+  return (
+    exit.signal === "SIGINT" || exit.signal === "SIGTERM" || exit.code === 130 || exit.code === 143
+  );
+}
+
+function exitCodeForSignal(signal) {
+  if (signal === "SIGINT") return 130;
+  if (signal === "SIGTERM") return 143;
+  return 1;
+}
+
+function resolveInterruptExitCode(exit, fallbackSignal = null) {
+  if (typeof exit?.code === "number") return exit.code;
+  if (exit?.signal) return exitCodeForSignal(exit.signal);
+  if (fallbackSignal) return exitCodeForSignal(fallbackSignal);
+  return 130;
+}
+
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return Boolean(error && typeof error === "object" && "code" in error && error.code === "EPERM");
+  }
+}
+
+function sleepAbortable(ms, abortSignal) {
+  if (abortSignal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    abortSignal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function withReclaimMutex(lockPath, corruptGraceMs, fn) {
+  const reclaimPath = `${lockPath}.reclaim`;
+  let handle = null;
+  try {
+    handle = await NodeFSP.open(reclaimPath, "wx");
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
+      try {
+        const stat = await NodeFSP.stat(reclaimPath);
+        const raw = await NodeFSP.readFile(reclaimPath, "utf8");
+        let parsed = null;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          // May be mid-write or corrupt.
+        }
+        const deadHolder = Number.isInteger(parsed?.pid) && !isProcessAlive(parsed.pid);
+        if (deadHolder || Date.now() - stat.mtimeMs >= corruptGraceMs) {
+          await NodeFSP.rm(reclaimPath, { force: true }).catch(() => {});
+        }
+      } catch {
+        // Reclaim mutex already released.
+      }
+      return false;
+    }
+    throw error;
+  }
+  try {
+    await handle.writeFile(`${JSON.stringify({ pid: process.pid })}\n`, "utf8");
+    await handle.close();
+    handle = null;
+    await fn();
+    return true;
+  } finally {
+    if (handle !== null) await handle.close().catch(() => {});
+    await NodeFSP.rm(reclaimPath, { force: true }).catch(() => {});
+  }
+}
+
+export async function acquireCrossProcessLock(
+  lockPath,
+  {
+    abortSignal,
+    pollIntervalMs = DEFAULT_LOCK_POLL_INTERVAL_MS,
+    corruptGraceMs = STALE_LOCK_CORRUPT_GRACE_MS,
+    onWait,
+  } = {},
+) {
+  NodeFS.mkdirSync(NodePath.dirname(lockPath), { recursive: true });
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const waitStartedAt = Date.now();
+  let loggedWait = false;
+
+  for (;;) {
+    if (abortSignal?.aborted) return null;
+
+    let handle = null;
+    try {
+      handle = await NodeFSP.open(lockPath, "wx");
+    } catch (error) {
+      if (!(error && typeof error === "object" && "code" in error && error.code === "EEXIST")) {
+        throw error;
+      }
+    }
+
+    if (handle !== null) {
+      try {
+        await handle.writeFile(
+          `${JSON.stringify({ pid: process.pid, token, acquiredAt: Date.now() })}\n`,
+          "utf8",
+        );
+      } catch (error) {
+        await handle.close().catch(() => {});
+        await NodeFSP.rm(lockPath, { force: true }).catch(() => {});
+        throw error;
+      }
+      await handle.close();
+      let released = false;
+      return async () => {
+        if (released) return;
+        released = true;
+        try {
+          const raw = await NodeFSP.readFile(lockPath, "utf8");
+          const parsed = JSON.parse(raw);
+          if (parsed?.token !== token) return;
+        } catch {
+          return;
+        }
+        await NodeFSP.rm(lockPath, { force: true }).catch(() => {});
+      };
+    }
+
+    let stat;
+    let raw;
+    try {
+      stat = await NodeFSP.stat(lockPath);
+      raw = await NodeFSP.readFile(lockPath, "utf8");
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+        continue;
+      }
+      throw error;
+    }
+
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      // Newly created lock file may still be mid-write, or corrupt.
+    }
+
+    if (parsed && Number.isInteger(parsed.pid)) {
+      if (isProcessAlive(parsed.pid)) {
+        onWait?.(parsed.pid);
+        if (!loggedWait && Date.now() - waitStartedAt >= 500) {
+          loggedWait = true;
+          process.stderr.write(
+            `[t3code-local] Waiting for another t3code-local build/artifact operation (pid ${parsed.pid})…\n`,
+          );
+        }
+        await sleepAbortable(pollIntervalMs, abortSignal);
+        continue;
+      }
+
+      // Holder PID is gone; serialize stale reclamation so two waiters cannot unlink a live replacement.
+      const reclaimed = await withReclaimMutex(lockPath, corruptGraceMs, async () => {
+        try {
+          const stat2 = await NodeFSP.stat(lockPath);
+          const raw2 = await NodeFSP.readFile(lockPath, "utf8");
+          const parsed2 = JSON.parse(raw2);
+          if (
+            stat2.ino === stat.ino &&
+            parsed2?.token === parsed.token &&
+            !isProcessAlive(parsed2.pid)
+          ) {
+            await NodeFSP.rm(lockPath, { force: true });
+          }
+        } catch {
+          // Lock was already released or replaced.
+        }
+      });
+      if (!reclaimed) {
+        await sleepAbortable(Math.min(pollIntervalMs, 25), abortSignal);
+      }
+      continue;
+    }
+
+    if (Date.now() - stat.mtimeMs >= corruptGraceMs) {
+      const reclaimed = await withReclaimMutex(lockPath, corruptGraceMs, async () => {
+        try {
+          const stat2 = await NodeFSP.stat(lockPath);
+          if (
+            stat2.ino === stat.ino &&
+            stat2.mtimeMs === stat.mtimeMs &&
+            Date.now() - stat2.mtimeMs >= corruptGraceMs
+          ) {
+            await NodeFSP.rm(lockPath, { force: true });
+          }
+        } catch {
+          // Lock was already released or replaced.
+        }
+      });
+      if (!reclaimed) {
+        await sleepAbortable(Math.min(pollIntervalMs, 25), abortSignal);
+      }
+      continue;
+    }
+
+    await sleepAbortable(Math.min(pollIntervalMs, 50), abortSignal);
+  }
+}
+
+function sendControlMessageWithTimeout(
+  socketPath,
+  payload,
+  timeoutMs = ACTIVE_SUPERVISOR_PROBE_TIMEOUT_MS,
+) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let buffer = "";
+    const socket = NodeNet.createConnection({ path: socketPath });
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    timer.unref?.();
+
+    socket.setEncoding("utf8");
+    socket.once("error", () => finish(null));
+    socket.once("connect", () => {
+      socket.write(`${JSON.stringify(payload)}\n`);
+    });
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      const newline = buffer.indexOf("\n");
+      if (newline === -1) return;
+      try {
+        finish(JSON.parse(buffer.slice(0, newline).trim()));
+      } catch {
+        finish(null);
+      }
+    });
+    socket.once("end", () => finish(null));
+  });
+}
+
+async function probeActiveSupervisor(
+  stateDir,
+  { timeoutMs = ACTIVE_SUPERVISOR_PROBE_TIMEOUT_MS } = {},
+) {
+  const recordPath = NodePath.join(stateDir, ACTIVE_SUPERVISOR_FILENAME);
+  let record;
+  try {
+    record = JSON.parse(await NodeFSP.readFile(recordPath, "utf8"));
+  } catch {
+    return null;
+  }
+  if (
+    !record ||
+    !Number.isInteger(record.pid) ||
+    typeof record.socketPath !== "string" ||
+    record.socketPath.length === 0
+  ) {
+    return null;
+  }
+  if (!isProcessAlive(record.pid)) return null;
+  const reply = await sendControlMessageWithTimeout(
+    record.socketPath,
+    { type: "status" },
+    timeoutMs,
+  );
+  if (!reply || reply.ok !== true) return null;
+  return {
+    pid: record.pid,
+    socketPath: record.socketPath,
+    healthy: reply.healthy === true,
+    building: reply.building === true,
+    runningFingerprint:
+      typeof reply.runningFingerprint === "string" ? reply.runningFingerprint : "",
+  };
+}
+
+function writeActiveSupervisorRecord(stateDir, socketPath) {
+  const recordPath = NodePath.join(stateDir, ACTIVE_SUPERVISOR_FILENAME);
+  const tempPath = `${recordPath}.${process.pid}.${Date.now()}.${++supervisorInstanceCounter}.tmp`;
+  NodeFS.writeFileSync(
+    tempPath,
+    `${JSON.stringify({ pid: process.pid, socketPath, startedAt: Date.now() }, null, 2)}\n`,
+    "utf8",
+  );
+  NodeFS.renameSync(tempPath, recordPath);
+}
+
+async function claimActiveSupervisorRecord(stateDir, socketPath) {
+  const recordPath = NodePath.join(stateDir, ACTIVE_SUPERVISOR_FILENAME);
+  const payload = `${JSON.stringify({ pid: process.pid, socketPath, startedAt: Date.now() }, null, 2)}\n`;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const handle = await NodeFSP.open(recordPath, "wx");
+      try {
+        await handle.writeFile(payload, "utf8");
+      } finally {
+        await handle.close();
+      }
+      return true;
+    } catch (error) {
+      if (!(error && typeof error === "object" && "code" in error && error.code === "EEXIST")) {
+        throw error;
+      }
+      const existing = await probeActiveSupervisor(stateDir);
+      if (existing !== null) {
+        return false;
+      }
+      await NodeFSP.rm(recordPath, { force: true }).catch(() => {});
+    }
+  }
+  return false;
+}
+
+function removeActiveSupervisorRecord(stateDir, socketPath) {
+  const recordPath = NodePath.join(stateDir, ACTIVE_SUPERVISOR_FILENAME);
+  try {
+    const parsed = JSON.parse(NodeFS.readFileSync(recordPath, "utf8"));
+    if (parsed?.socketPath === socketPath) {
+      NodeFS.rmSync(recordPath, { force: true });
+    }
+  } catch {
+    // Missing or already replaced by another supervisor.
+  }
+}
 
 const SNAPSHOT_DIRECTORIES = [
   { key: "desktop", relativePath: "apps/desktop/dist-electron" },
@@ -406,13 +759,91 @@ export function buildTriageShellCommand({
   ].join("\n");
 }
 
-function runCommandCapturing(command, args, { cwd, env }) {
+function isProcessGroupAlive(pgid) {
+  if (!Number.isInteger(pgid) || pgid <= 0) return false;
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (error) {
+    return Boolean(error && typeof error === "object" && "code" in error && error.code === "EPERM");
+  }
+}
+
+function killProcessTree(child, signal) {
+  if (hostPlatform !== "win32" && typeof child.pid === "number" && child.pid > 0) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // Fall back to direct child kill if the process group is already gone.
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    // Child may already have exited.
+  }
+}
+
+async function waitForProcessGroupExit(pgid, { graceMs = 2_000, pollMs = 25 } = {}) {
+  if (hostPlatform === "win32" || !Number.isInteger(pgid) || pgid <= 0) return;
+  const deadline = Date.now() + graceMs;
+  while (isProcessGroupAlive(pgid)) {
+    if (Date.now() >= deadline) {
+      try {
+        process.kill(-pgid, "SIGKILL");
+      } catch {
+        // Process group already exited.
+      }
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+  const killDeadline = Date.now() + 500;
+  while (isProcessGroupAlive(pgid) && Date.now() < killDeadline) {
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
+export function runCommandCapturing(
+  command,
+  args,
+  { cwd, env, abortSignal, killGraceMs = 2_000 } = {},
+) {
   return new Promise((resolve) => {
+    if (abortSignal?.aborted) {
+      const sig = typeof abortSignal.reason === "string" ? abortSignal.reason : "SIGTERM";
+      resolve({ ok: false, code: null, signal: sig, output: "" });
+      return;
+    }
+    // Own a process group on POSIX so cancellation stops descendants (e.g. vp/vite) before releasing locks.
     const child = NodeChildProcess.spawn(command, args, {
       cwd,
       env,
+      detached: hostPlatform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
+    let aborted = false;
+    let sigkillTimer = null;
+    const clearSigkillTimer = () => {
+      if (sigkillTimer !== null) {
+        clearTimeout(sigkillTimer);
+        sigkillTimer = null;
+      }
+    };
+    const onAbort = () => {
+      aborted = true;
+      const sig = typeof abortSignal.reason === "string" ? abortSignal.reason : "SIGTERM";
+      killProcessTree(child, sig);
+      // Escalate even if the direct child catches/ignores SIGTERM or SIGINT and never emits exit.
+      if (sigkillTimer === null) {
+        sigkillTimer = setTimeout(() => {
+          sigkillTimer = null;
+          killProcessTree(child, "SIGKILL");
+        }, killGraceMs);
+      }
+    };
+    abortSignal?.addEventListener("abort", onAbort, { once: true });
     let output = "";
     const onChunk = (stream, chunk) => {
       const text = chunk.toString("utf8");
@@ -422,18 +853,35 @@ function runCommandCapturing(command, args, { cwd, env }) {
     child.stdout.on("data", (chunk) => onChunk(process.stdout, chunk));
     child.stderr.on("data", (chunk) => onChunk(process.stderr, chunk));
     child.once("error", (error) => {
+      clearSigkillTimer();
+      abortSignal?.removeEventListener("abort", onAbort);
       const text = `${error instanceof Error ? error.stack || error.message : String(error)}\n`;
       process.stderr.write(text);
       output = appendBounded(output, text);
-      resolve({ ok: false, code: 1, output });
+      resolve({ ok: false, code: 1, signal: null, output });
     });
     child.once("exit", (code, signal) => {
-      resolve({
-        ok: code === 0 && signal === null,
-        code: code ?? (signal ? 1 : 0),
-        signal,
-        output,
-      });
+      clearSigkillTimer();
+      abortSignal?.removeEventListener("abort", onAbort);
+      const finalize = async () => {
+        if (aborted || signal !== null) {
+          const sig =
+            signal ?? (typeof abortSignal?.reason === "string" ? abortSignal.reason : "SIGTERM");
+          killProcessTree(child, sig);
+          if (typeof child.pid === "number") {
+            await waitForProcessGroupExit(child.pid, { graceMs: killGraceMs });
+          }
+        }
+        resolve({
+          ok: code === 0 && signal === null && !aborted,
+          code,
+          signal:
+            signal ??
+            (aborted && typeof abortSignal?.reason === "string" ? abortSignal.reason : null),
+          output,
+        });
+      };
+      void finalize();
     });
   });
 }
@@ -464,7 +912,15 @@ function resolveNodeGypPath(env) {
   return nodeGyp;
 }
 
-async function runDefaultBuildSteps({ repoRoot, stateDir, evaluation, env, platform, arch }) {
+async function runDefaultBuildSteps({
+  repoRoot,
+  stateDir,
+  evaluation,
+  env,
+  platform,
+  arch,
+  abortSignal,
+}) {
   let combinedOutput = "";
   // Record the pre-build inputs actually consumed so edits made mid-build remain dirty.
   const consumedInstallFingerprint = evaluation.installFingerprint;
@@ -477,12 +933,15 @@ async function runDefaultBuildSteps({ repoRoot, stateDir, evaluation, env, platf
     const result = await runCommandCapturing("pnpm", ["install", "--frozen-lockfile"], {
       cwd: repoRoot,
       env: { ...env, CI: "true" },
+      abortSignal,
     });
     combinedOutput = appendBounded(combinedOutput, result.output);
     if (!result.ok) {
       return {
         ok: false,
         stage: "pnpm install",
+        code: result.code,
+        signal: result.signal,
         output: combinedOutput,
         error: summarizeErrorOutput(result.output, "pnpm install failed."),
       };
@@ -519,12 +978,15 @@ async function runDefaultBuildSteps({ repoRoot, stateDir, evaluation, env, platf
     const result = await runCommandCapturing(process.execPath, [nodeGyp, "rebuild"], {
       cwd: nodePtyDir,
       env,
+      abortSignal,
     });
     combinedOutput = appendBounded(combinedOutput, result.output);
     if (!result.ok) {
       return {
         ok: false,
         stage: "node-pty rebuild",
+        code: result.code,
+        signal: result.signal,
         output: combinedOutput,
         error: summarizeErrorOutput(result.output, "node-pty native rebuild failed."),
       };
@@ -536,12 +998,15 @@ async function runDefaultBuildSteps({ repoRoot, stateDir, evaluation, env, platf
     const result = await runCommandCapturing("pnpm", ["exec", "vp", "run", "build:desktop"], {
       cwd: repoRoot,
       env,
+      abortSignal,
     });
     combinedOutput = appendBounded(combinedOutput, result.output);
     if (!result.ok) {
       return {
         ok: false,
         stage: "build:desktop",
+        code: result.code,
+        signal: result.signal,
         output: combinedOutput,
         error: summarizeErrorOutput(result.output, "vp run build:desktop failed."),
       };
@@ -740,12 +1205,22 @@ export async function runLocalDesktopSupervisor({
   startupTimeoutMs = DEFAULT_STARTUP_TIMEOUT_MS,
   hooks = {},
 } = {}) {
+  const terminationController = new AbortController();
   const evaluate =
     hooks.evaluateBuildState ??
     (() => evaluateLocalBuildState({ repoRoot, stateDir, env, platform, arch }));
   const runBuild =
     hooks.runBuild ??
-    ((evaluation) => runDefaultBuildSteps({ repoRoot, stateDir, evaluation, env, platform, arch }));
+    ((evaluation) =>
+      runDefaultBuildSteps({
+        repoRoot,
+        stateDir,
+        evaluation,
+        env,
+        platform,
+        arch,
+        abortSignal: terminationController.signal,
+      }));
   const snapshotGood =
     hooks.snapshotWorkingBuild ??
     ((input) => snapshotWorkingBuild({ repoRoot, stateDir, platform, arch, ...input }));
@@ -775,10 +1250,12 @@ export async function runLocalDesktopSupervisor({
     hooks.writeLogFile ?? ((prefix, content) => writeLogFile(stateDir, prefix, content));
 
   NodeFS.mkdirSync(stateDir, { recursive: true });
+  const artifactLockPath = NodePath.join(stateDir, ARTIFACT_LOCK_FILENAME);
+  const lockPollIntervalMs = hooks.lockPollIntervalMs ?? DEFAULT_LOCK_POLL_INTERVAL_MS;
   const runtimeDir = env.XDG_RUNTIME_DIR?.trim() || stateDir;
   const socketPath = NodePath.join(
     runtimeDir,
-    `t3code-local-sup-${process.pid}-${Date.now()}.sock`,
+    `t3code-local-sup-${process.pid}-${Date.now()}-${++supervisorInstanceCounter}.sock`,
   );
 
   let activeAttempt = null;
@@ -790,11 +1267,34 @@ export async function runLocalDesktopSupervisor({
   let primaryFailureLogPath = null;
   let primaryFailureSummary = null;
   let prebuildInProgress = false;
+  let startupBuildInProgress = false;
   let terminating = false;
-  // Serialize snapshot, rebuild, and restore operations so async snapshots never race dist edits.
+  let terminationSignal = null;
+  let controlServer = null;
+  let ownsActiveSupervisorRecord = false;
+  const terminationExitCode = () => exitCodeForSignal(terminationSignal ?? "SIGINT");
+
+  // Serialize snapshot, rebuild, and restore operations in-process and across concurrent supervisors.
   let artifactOperationQueue = Promise.resolve();
   const withArtifactLock = (fn) => {
-    const next = artifactOperationQueue.then(fn, fn);
+    const next = artifactOperationQueue.then(async () => {
+      if (terminating || terminationController.signal.aborted) {
+        throw new ArtifactLockAbortedError();
+      }
+      const release = await acquireCrossProcessLock(artifactLockPath, {
+        abortSignal: terminationController.signal,
+        pollIntervalMs: lockPollIntervalMs,
+        onWait: hooks.onArtifactLockWait,
+      });
+      if (release === null) {
+        throw new ArtifactLockAbortedError();
+      }
+      try {
+        return await fn();
+      } finally {
+        await release();
+      }
+    });
     artifactOperationQueue = next.then(
       () => {},
       () => {},
@@ -802,7 +1302,22 @@ export async function runLocalDesktopSupervisor({
     return next;
   };
 
+  const handleTerminationSignal = (signal) => {
+    terminating = true;
+    terminationSignal = signal;
+    if (!terminationController.signal.aborted) {
+      terminationController.abort(signal);
+    }
+    activeAttempt?.kill(signal);
+  };
+  const registerSignals = hooks.registerSignals !== false;
+  if (registerSignals) {
+    process.on("SIGINT", handleTerminationSignal);
+    process.on("SIGTERM", handleTerminationSignal);
+  }
+
   const restoreLastGoodOrTriage = async ({ failureReason, logPath, extraLogDetails = "" }) => {
+    if (terminating) return false;
     const lastGood = readLastGood();
     if (!lastGood) {
       const summary = `T3 Code failed to start (${failureReason}) and no previous working build snapshot is available.`;
@@ -822,6 +1337,9 @@ export async function runLocalDesktopSupervisor({
       primaryFailureSummary = failureReason;
       return true;
     } catch (restoreError) {
+      if (restoreError instanceof ArtifactLockAbortedError || terminating) {
+        return false;
+      }
       const restoreMessage =
         restoreError instanceof Error ? restoreError.message : String(restoreError);
       const combinedLogPath = writeLog(
@@ -843,172 +1361,291 @@ export async function runLocalDesktopSupervisor({
     }
   };
 
-  const controlServer = await createControlSocketServer(socketPath, async (message) => {
-    if (!message || typeof message.type !== "string") return { ok: false };
-    switch (message.type) {
-      case "ready": {
-        if (activeAttempt && !activeAttempt.healthy) {
-          activeAttempt.markHealthy();
-          if (!isRollbackAttempt) {
-            const snapshotBuildFp = runningFingerprint;
-            const snapshotNodePtyFp = runningNodePtyFingerprint;
-            const snapshotNodePtyDir = runningNodePtyDir;
-            void withArtifactLock(async () => {
-              const existing = readLastGood();
-              if (
-                existing &&
-                existing.buildFingerprint === snapshotBuildFp &&
-                (existing.nodePtyFingerprint ?? null) === (snapshotNodePtyFp ?? null)
-              ) {
-                return;
+  try {
+    // If another supervisor already hosts a healthy desktop from this checkout, hand off
+    // directly to Electron's single-instance lock without rebuilding or rolling back dist/.
+    const existingSupervisor = await probeActiveSupervisor(stateDir);
+    if (existingSupervisor?.healthy) {
+      if (existingSupervisor.building) {
+        const release = await acquireCrossProcessLock(artifactLockPath, {
+          abortSignal: terminationController.signal,
+          pollIntervalMs: lockPollIntervalMs,
+        });
+        if (release === null || terminating) {
+          return terminationExitCode();
+        }
+        await release();
+      }
+      if (terminating) {
+        return terminationExitCode();
+      }
+      const attempt = await launchElectron({
+        repoRoot,
+        stateDir,
+        env,
+        electronArgs,
+        extraRuntimeEnv: {},
+        socketPath: null,
+        isRollbackAttempt: false,
+        buildFingerprint: existingSupervisor.runningFingerprint,
+        onOutput: () => {},
+      });
+      activeAttempt = {
+        healthy: false,
+        markHealthy: () => {},
+        recordReportedFailure: () => {},
+        kill: (signal) => attempt.kill(signal),
+      };
+      const exit = await attempt.waitForExit();
+      activeAttempt = null;
+      if (terminating || isInterruptExit(exit)) {
+        return resolveInterruptExitCode(exit, terminationSignal);
+      }
+      return exit.code ?? (exit.signal ? exitCodeForSignal(exit.signal) : 0);
+    }
+
+    controlServer = await createControlSocketServer(socketPath, async (message) => {
+      if (!message || typeof message.type !== "string") return { ok: false };
+      switch (message.type) {
+        case "status": {
+          return {
+            ok: true,
+            pid: process.pid,
+            healthy: Boolean(activeAttempt?.healthy),
+            building: prebuildInProgress || startupBuildInProgress,
+            runningFingerprint,
+          };
+        }
+        case "ready": {
+          if (activeAttempt && !activeAttempt.healthy) {
+            activeAttempt.markHealthy();
+            if (controlServer !== null) {
+              try {
+                // Only the Electron instance holding the single-instance lock reaches ready;
+                // always assert ownership here so a concurrent losing launch cannot clear it.
+                writeActiveSupervisorRecord(stateDir, controlServer.socketPath);
+                ownsActiveSupervisorRecord = true;
+              } catch {
+                // Best-effort active-supervisor registration.
               }
-              await snapshotGood({
-                buildFingerprint: snapshotBuildFp,
-                nodePtyFingerprint: snapshotNodePtyFp,
-                nodePtyDir: snapshotNodePtyDir,
+            }
+            if (!isRollbackAttempt) {
+              const snapshotBuildFp = runningFingerprint;
+              const snapshotNodePtyFp = runningNodePtyFingerprint;
+              const snapshotNodePtyDir = runningNodePtyDir;
+              void withArtifactLock(async () => {
+                const existing = readLastGood();
+                if (
+                  existing &&
+                  existing.buildFingerprint === snapshotBuildFp &&
+                  (existing.nodePtyFingerprint ?? null) === (snapshotNodePtyFp ?? null)
+                ) {
+                  return;
+                }
+                await snapshotGood({
+                  buildFingerprint: snapshotBuildFp,
+                  nodePtyFingerprint: snapshotNodePtyFp,
+                  nodePtyDir: snapshotNodePtyDir,
+                });
+              }).catch((error) => {
+                if (error instanceof ArtifactLockAbortedError) return;
+                process.stderr.write(
+                  `[t3code-local] Warning: could not snapshot working build: ${
+                    error instanceof Error ? error.message : String(error)
+                  }\n`,
+                );
               });
-            }).catch((error) => {
-              process.stderr.write(
-                `[t3code-local] Warning: could not snapshot working build: ${
-                  error instanceof Error ? error.message : String(error)
-                }\n`,
-              );
-            });
+            }
           }
+          return { ok: true };
         }
-        return { ok: true };
-      }
-      case "startup-failed": {
-        if (activeAttempt) {
-          activeAttempt.recordReportedFailure(
-            typeof message.reason === "string"
-              ? message.reason
-              : "Desktop reported startup failure.",
-            typeof message.output === "string" ? message.output : "",
-          );
+        case "startup-failed": {
+          if (activeAttempt) {
+            activeAttempt.recordReportedFailure(
+              typeof message.reason === "string"
+                ? message.reason
+                : "Desktop reported startup failure.",
+              typeof message.output === "string" ? message.output : "",
+            );
+          }
+          return { ok: true };
         }
-        return { ok: true };
-      }
-      case "check-changes": {
-        const current = evaluate();
-        const changed =
-          current.buildFingerprint !== runningFingerprint ||
-          current.needsInstall ||
-          current.needsNodePtyRebuild;
-        return {
-          ok: true,
-          changed,
-          runningFingerprint,
-          currentFingerprint: current.buildFingerprint,
-          needsInstall: current.needsInstall,
-          needsNodePtyRebuild: current.needsNodePtyRebuild,
-        };
-      }
-      case "rebuild-and-restart": {
-        if (prebuildInProgress) {
-          return { ok: false, busy: true, error: "A local rebuild is already in progress." };
+        case "check-changes": {
+          const current = evaluate();
+          const changed =
+            current.buildFingerprint !== runningFingerprint ||
+            current.needsInstall ||
+            current.needsNodePtyRebuild;
+          return {
+            ok: true,
+            changed,
+            runningFingerprint,
+            currentFingerprint: current.buildFingerprint,
+            needsInstall: current.needsInstall,
+            needsNodePtyRebuild: current.needsNodePtyRebuild,
+          };
         }
-        prebuildInProgress = true;
-        try {
-          return await withArtifactLock(async () => {
-            const current = evaluate();
-            if (current.needsInstall || current.needsNodePtyRebuild) {
+        case "rebuild-and-restart": {
+          if (prebuildInProgress) {
+            return { ok: false, busy: true, error: "A local rebuild is already in progress." };
+          }
+          prebuildInProgress = true;
+          try {
+            return await withArtifactLock(async () => {
+              const current = evaluate();
+              if (current.needsInstall || current.needsNodePtyRebuild) {
+                return {
+                  ok: true,
+                  action: "restart",
+                  deferredBuild: true,
+                  nextFingerprint: current.buildFingerprint,
+                };
+              }
+              if (current.needsDesktopBuild) {
+                const buildResult = await runBuild(current);
+                if (!buildResult.ok) {
+                  if (terminating || isInterruptExit(buildResult)) {
+                    return { ok: false, error: "Local rebuild was interrupted." };
+                  }
+                  const logPath = writeLog(
+                    "build-failure",
+                    `Stage: ${buildResult.stage ?? "build"}\nError: ${buildResult.error}\n\n${buildResult.output ?? ""}`,
+                  );
+                  // Keep the still-running app's on-disk bundles intact after a failed compile.
+                  if (readLastGood()) {
+                    await Promise.resolve(restoreGood()).catch(() => {});
+                  }
+                  return {
+                    ok: false,
+                    error: buildResult.error,
+                    logPath,
+                  };
+                }
+              }
               return {
                 ok: true,
                 action: "restart",
-                deferredBuild: true,
+                deferredBuild: false,
                 nextFingerprint: current.buildFingerprint,
               };
+            });
+          } catch (error) {
+            if (error instanceof ArtifactLockAbortedError) {
+              return { ok: false, error: "Supervisor is shutting down." };
             }
-            if (current.needsDesktopBuild) {
-              const buildResult = await runBuild(current);
-              if (!buildResult.ok) {
-                const logPath = writeLog(
-                  "build-failure",
-                  `Stage: ${buildResult.stage ?? "build"}\nError: ${buildResult.error}\n\n${buildResult.output ?? ""}`,
-                );
-                // Keep the still-running app's on-disk bundles intact after a failed compile.
-                if (readLastGood()) {
-                  await Promise.resolve(restoreGood()).catch(() => {});
+            throw error;
+          } finally {
+            prebuildInProgress = false;
+          }
+        }
+        default:
+          return { ok: false, error: `Unknown supervisor message type: ${message.type}` };
+      }
+    });
+
+    if (!existingSupervisor) {
+      ownsActiveSupervisorRecord = await claimActiveSupervisorRecord(
+        stateDir,
+        controlServer.socketPath,
+      );
+    }
+
+    for (;;) {
+      if (terminating) {
+        return terminationExitCode();
+      }
+      if (!isRollbackAttempt) {
+        let buildOutcome;
+        try {
+          buildOutcome = await withArtifactLock(async () => {
+            startupBuildInProgress = true;
+            try {
+              const evaluation = evaluate();
+              const needsWork =
+                evaluation.needsInstall ||
+                evaluation.needsNodePtyRebuild ||
+                evaluation.needsDesktopBuild;
+
+              if (!needsWork) {
+                // Fast path: verify native helpers in-process (<1ms when up-to-date) and launch immediately.
+                try {
+                  await ensureNativeHelpers();
+                } catch (error) {
+                  return {
+                    ok: false,
+                    kind: "native-helpers",
+                    error: error instanceof Error ? error.message : String(error),
+                  };
                 }
                 return {
-                  ok: false,
-                  error: buildResult.error,
-                  logPath,
+                  ok: true,
+                  buildFingerprint: evaluation.buildFingerprint,
+                  nodePtyFingerprint: evaluation.nodePtyFingerprint,
+                  nodePtyDir: evaluation.nodePtyDir,
                 };
               }
+
+              const buildResult = await runBuild(evaluation);
+              if (buildResult.ok) {
+                return {
+                  ok: true,
+                  buildFingerprint: buildResult.buildFingerprint ?? evaluation.buildFingerprint,
+                  nodePtyFingerprint:
+                    buildResult.nodePtyFingerprint ?? evaluation.nodePtyFingerprint,
+                  nodePtyDir: buildResult.nodePtyDir ?? evaluation.nodePtyDir,
+                };
+              }
+              return {
+                ok: false,
+                kind: "build",
+                buildResult,
+              };
+            } finally {
+              startupBuildInProgress = false;
             }
-            return {
-              ok: true,
-              action: "restart",
-              deferredBuild: false,
-              nextFingerprint: current.buildFingerprint,
-            };
           });
-        } finally {
-          prebuildInProgress = false;
+        } catch (error) {
+          if (error instanceof ArtifactLockAbortedError || terminating) {
+            return terminationExitCode();
+          }
+          throw error;
+        }
+
+        if (terminating) {
+          return terminationExitCode();
+        }
+
+        if (buildOutcome.ok) {
+          runningFingerprint = buildOutcome.buildFingerprint;
+          runningNodePtyFingerprint = buildOutcome.nodePtyFingerprint;
+          runningNodePtyDir = buildOutcome.nodePtyDir;
+        } else if (buildOutcome.kind === "native-helpers") {
+          const summary = `Build failed (native helpers): ${buildOutcome.error}`;
+          const logPath = writeLog("build-failure", `${summary}\n`);
+          const rolledBack = await restoreLastGoodOrTriage({
+            failureReason: summary,
+            logPath,
+          });
+          if (terminating) return terminationExitCode();
+          if (!rolledBack) return 1;
+        } else {
+          const { buildResult } = buildOutcome;
+          if (isInterruptExit(buildResult)) {
+            return resolveInterruptExitCode(buildResult, terminationSignal);
+          }
+          const summary = `Build failed (${buildResult.stage ?? "build"}): ${buildResult.error}`;
+          const logPath = writeLog("build-failure", `${summary}\n\n${buildResult.output ?? ""}`);
+          const rolledBack = await restoreLastGoodOrTriage({
+            failureReason: summary,
+            logPath,
+          });
+          if (terminating) return terminationExitCode();
+          if (!rolledBack) return 1;
         }
       }
-      default:
-        return { ok: false, error: `Unknown supervisor message type: ${message.type}` };
-    }
-  });
 
-  const handleTerminationSignal = (signal) => {
-    terminating = true;
-    activeAttempt?.kill(signal);
-  };
-  const registerSignals = hooks.registerSignals !== false;
-  if (registerSignals) {
-    process.on("SIGINT", handleTerminationSignal);
-    process.on("SIGTERM", handleTerminationSignal);
-  }
-
-  try {
-    for (;;) {
-      if (!isRollbackAttempt) {
-        const evaluation = evaluate();
-        const needsWork =
-          evaluation.needsInstall || evaluation.needsNodePtyRebuild || evaluation.needsDesktopBuild;
-
-        if (!needsWork) {
-          // Fast path: verify native helpers in-process (<1ms when up-to-date) and launch immediately.
-          let nativeError = null;
-          try {
-            await withArtifactLock(() => ensureNativeHelpers());
-          } catch (error) {
-            nativeError = error instanceof Error ? error.message : String(error);
-          }
-          if (nativeError !== null) {
-            const summary = `Build failed (native helpers): ${nativeError}`;
-            const logPath = writeLog("build-failure", `${summary}\n`);
-            const rolledBack = await restoreLastGoodOrTriage({
-              failureReason: summary,
-              logPath,
-            });
-            if (!rolledBack) return 1;
-          } else {
-            runningFingerprint = evaluation.buildFingerprint;
-            runningNodePtyFingerprint = evaluation.nodePtyFingerprint;
-            runningNodePtyDir = evaluation.nodePtyDir;
-          }
-        } else {
-          const buildResult = await withArtifactLock(() => runBuild(evaluation));
-          if (buildResult.ok) {
-            runningFingerprint = buildResult.buildFingerprint ?? evaluation.buildFingerprint;
-            runningNodePtyFingerprint =
-              buildResult.nodePtyFingerprint ?? evaluation.nodePtyFingerprint;
-            runningNodePtyDir = buildResult.nodePtyDir ?? evaluation.nodePtyDir;
-          } else {
-            const summary = `Build failed (${buildResult.stage ?? "build"}): ${buildResult.error}`;
-            const logPath = writeLog("build-failure", `${summary}\n\n${buildResult.output ?? ""}`);
-            const rolledBack = await restoreLastGoodOrTriage({
-              failureReason: summary,
-              logPath,
-            });
-            if (!rolledBack) return 1;
-          }
-        }
+      if (terminating) {
+        return terminationExitCode();
       }
 
       let attemptOutput = "";
@@ -1083,7 +1720,7 @@ export async function runLocalDesktopSupervisor({
       activeAttempt = null;
 
       if (terminating) {
-        return exit.code ?? 0;
+        return resolveInterruptExitCode(exit, terminationSignal);
       }
 
       if (exit.code === LOCAL_RESTART_EXIT_CODE) {
@@ -1096,6 +1733,10 @@ export async function runLocalDesktopSupervisor({
 
       if (healthy || (exit.code === 0 && exit.signal === null && !timedOut && !reportedReason)) {
         return exit.code ?? 0;
+      }
+
+      if (!timedOut && !reportedReason && isInterruptExit(exit)) {
+        return resolveInterruptExitCode(exit);
       }
 
       // Electron exited before reporting healthy (or timed out during startup).
@@ -1125,6 +1766,7 @@ export async function runLocalDesktopSupervisor({
           logPath,
           extraLogDetails: logSections,
         });
+        if (terminating) return terminationExitCode();
         if (rolledBack) continue;
         return 1;
       }
@@ -1152,7 +1794,12 @@ export async function runLocalDesktopSupervisor({
       process.off("SIGINT", handleTerminationSignal);
       process.off("SIGTERM", handleTerminationSignal);
     }
-    await controlServer.close();
+    if (controlServer !== null) {
+      if (ownsActiveSupervisorRecord) {
+        removeActiveSupervisorRecord(stateDir, controlServer.socketPath);
+      }
+      await controlServer.close();
+    }
   }
 }
 
