@@ -85,7 +85,10 @@ export function switcherKeyEvent(
   if (!press.ctrlKey) return { type: "commit" };
   if (command === "thread.recent.next") return { type: "tab", backwards: false };
   if (command === "thread.recent.previous") return { type: "tab", backwards: true };
+  if (press.key === "ISO_Left_Tab") return { type: "tab", backwards: true };
   if (press.key === "Tab") return { type: "tab", backwards: press.shiftKey };
+  if (press.key === "ArrowDown") return { type: "tab", backwards: false };
+  if (press.key === "ArrowUp") return { type: "tab", backwards: true };
   if (press.key === "Enter") return { type: "commit" };
   return null;
 }

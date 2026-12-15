@@ -67,7 +67,12 @@ import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
 import { flattenBitmapOntoWhite } from "./flattenOntoWhite.ts";
 import * as PreviewPasskeys from "./Passkeys.ts";
 import * as BrowserSession from "./BrowserSession.ts";
-import { isDesktopThreadSwitcherForwardInput } from "../window/DesktopThreadSwitcher.ts";
+import {
+  isDesktopThreadSwitcherForwardInput,
+  isDesktopThreadSwitcherModifierInput,
+  keepsDesktopThreadSwitcherGestureActive,
+  toDesktopThreadSwitcherForwardInputEvent,
+} from "../window/DesktopThreadSwitcher.ts";
 import {
   ANNOTATION_CAPTURED_CHANNEL,
   ANNOTATION_SEND_ENABLED_CHANNEL,
@@ -1682,21 +1687,19 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         host === undefined ||
         host.isDestroyed()
       ) {
+        if (
+          forwardingThreadSwitcherGesture &&
+          input.type === "keyDown" &&
+          !input.control &&
+          !isDesktopThreadSwitcherModifierInput(input)
+        ) {
+          forwardingThreadSwitcherGesture = false;
+        }
         return false;
       }
-      forwardingThreadSwitcherGesture =
-        input.type === "keyDown" && input.key.toLowerCase() === "tab";
+      forwardingThreadSwitcherGesture = keepsDesktopThreadSwitcherGestureActive(input);
       event.preventDefault();
-      host.webContents.sendInputEvent({
-        type: input.type === "keyUp" ? "keyUp" : "keyDown",
-        keyCode: input.key,
-        modifiers: [
-          ...(input.meta ? (["meta"] as const) : []),
-          ...(input.shift ? (["shift"] as const) : []),
-          ...(input.control ? (["control"] as const) : []),
-          ...(input.alt ? (["alt"] as const) : []),
-        ],
-      });
+      host.webContents.sendInputEvent(toDesktopThreadSwitcherForwardInputEvent(input));
       return true;
     };
     const beforeInput = (event: Electron.Event, input: Electron.Input): void => {

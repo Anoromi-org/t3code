@@ -805,14 +805,43 @@ describe("PreviewManager", () => {
             ]);
             expect(preventDefault).toHaveBeenCalledTimes(5);
 
+            // Arrow navigation keeps the forwarded gesture active until Enter or Control release.
+            beforeInput(event, tabInput as never);
+            beforeInput(event, {
+              ...tabInput,
+              key: "ArrowDown",
+              code: "ArrowDown",
+              control: false,
+            } as never);
+            beforeInput(event, {
+              ...tabInput,
+              key: "Enter",
+              code: "Enter",
+              control: false,
+            } as never);
+            beforeInput(event, {
+              ...tabInput,
+              key: "ArrowDown",
+              code: "ArrowDown",
+              control: false,
+            } as never);
+            yield* Effect.yieldNow;
+
+            expect(sendInputEvent.mock.calls.slice(5)).toEqual([
+              [{ type: "keyDown", keyCode: "Tab", modifiers: ["control"] }],
+              [{ type: "keyDown", keyCode: "Down", modifiers: [] }],
+              [{ type: "keyDown", keyCode: "Enter", modifiers: [] }],
+            ]);
+            expect(preventDefault).toHaveBeenCalledTimes(8);
+
             // A sign-in popup is its own window; the main window is not focused.
             const popup = makeFaviconWebContents({ id: 43 });
             preview.listeners.get("did-create-window")!({
               webContents: popup.webContents,
             } as never);
             popup.listeners.get("before-input-event")!(event, tabInput as never);
-            expect(sendInputEvent).toHaveBeenCalledTimes(5);
-            expect(preventDefault).toHaveBeenCalledTimes(5);
+            expect(sendInputEvent).toHaveBeenCalledTimes(8);
+            expect(preventDefault).toHaveBeenCalledTimes(8);
           }),
         );
 
