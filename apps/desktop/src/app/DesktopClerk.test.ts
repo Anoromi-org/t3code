@@ -38,6 +38,7 @@ vi.mock("@clerk/electron/storage", () => ({
 }));
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Runtime from "effect/Runtime";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
@@ -276,8 +277,8 @@ describe("DesktopClerk", () => {
     );
   });
 
-  it.effect.each(["darwin"] as const)(
-    "quits a second launch before initializing Clerk or the application runtime on %s",
+  it.effect.each(["darwin", "linux"] as const)(
+    "quits a second launch cleanly with exit code 0 before initializing Clerk or the application runtime on %s",
     (platform) =>
       Effect.gen(function* () {
         requestSingleInstanceLockMock.mockReturnValueOnce(false);
@@ -293,8 +294,13 @@ describe("DesktopClerk", () => {
           ),
         );
         const exit = yield* Effect.exit(Effect.scoped(Layer.build(runtime)));
+        let teardownExitCode: number | undefined;
+        Runtime.defaultTeardown(exit, (code) => {
+          teardownExitCode = code;
+        });
 
         assert.isTrue(Exit.hasInterrupts(exit));
+        assert.strictEqual(teardownExitCode, 0);
         assert.deepEqual(events, [
           "setPath:userData:/tmp/app-data/t3code-v2",
           "requestSingleInstanceLock",
