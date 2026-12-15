@@ -1,12 +1,19 @@
 import * as NodeFSP from "node:fs/promises";
 
 export const T3CODE_LOCAL_LAUNCH_ENV_FILE = "T3CODE_LOCAL_LAUNCH_ENV_FILE";
+export const T3CODE_LOCAL_LAUNCH_ENV_KEEP = "T3CODE_LOCAL_LAUNCH_ENV_KEEP";
 
 const REQUIRED_LAUNCH_ENV_KEYS = ["HOME", "PATH", "SHELL"];
 const RUNTIME_OVERRIDE_KEYS = [
   "T3CODE_DESKTOP_OZONE_PLATFORM",
   "T3CODE_DESKTOP_LINUX_DESKTOP_ENTRY_NAME",
   "T3CODE_PORT",
+  "T3CODE_LOCAL_SUPERVISED",
+  "T3CODE_LOCAL_REPO",
+  "T3CODE_LOCAL_BUILD_FINGERPRINT",
+  "T3CODE_LOCAL_SUPERVISOR_SOCKET",
+  "T3CODE_LOCAL_ROLLBACK_REASON",
+  "T3CODE_LOCAL_ROLLBACK_LOG_PATH",
 ];
 
 export function parseNullDelimitedLaunchEnvironment(contents) {
@@ -45,6 +52,7 @@ export function parseNullDelimitedLaunchEnvironment(contents) {
 export function projectCapturedLaunchEnvironment(capturedEnv, currentEnv) {
   const environment = { ...capturedEnv };
   delete environment[T3CODE_LOCAL_LAUNCH_ENV_FILE];
+  delete environment[T3CODE_LOCAL_LAUNCH_ENV_KEEP];
 
   for (const key of RUNTIME_OVERRIDE_KEYS) {
     const value = currentEnv[key];
@@ -57,6 +65,7 @@ export function projectCapturedLaunchEnvironment(capturedEnv, currentEnv) {
 export async function resolveElectronRuntimeEnvironment(currentEnv, fileSystem = NodeFSP) {
   const snapshotPath = currentEnv[T3CODE_LOCAL_LAUNCH_ENV_FILE]?.trim();
   if (!snapshotPath) return { ...currentEnv };
+  const keepSnapshot = currentEnv[T3CODE_LOCAL_LAUNCH_ENV_KEEP] === "1";
 
   let capturedEnv;
   let readError;
@@ -68,10 +77,12 @@ export async function resolveElectronRuntimeEnvironment(currentEnv, fileSystem =
   }
 
   let cleanupError;
-  try {
-    await fileSystem.unlink(snapshotPath);
-  } catch (error) {
-    cleanupError = error;
+  if (!keepSnapshot) {
+    try {
+      await fileSystem.unlink(snapshotPath);
+    } catch (error) {
+      cleanupError = error;
+    }
   }
 
   if (readError || cleanupError) {

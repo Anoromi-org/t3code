@@ -97,5 +97,42 @@ pkgs.runCommand "t3code-home-manager-local-check"
 
     t3code-switch --help | grep -qF "Current: $TMPDIR/not-a-checkout"
 
+    # The launcher invokes scripts/run-local-desktop.sh directly with baked dev-shell
+    # tools and env vars (no `nix develop` eval at launch) after capturing the user env.
+    ! grep -qF "nix develop" "$(command -v t3code-local)"
+    cat > "$TMPDIR/a/scripts/run-local-desktop.sh" <<'EOF'
+    #!/usr/bin/env bash
+    set -euo pipefail
+    printf 'repo=%s\n' "$1"
+    shift
+    printf 'args=%s\n' "$*"
+    printf 'electron_skip=%s\n' "$ELECTRON_SKIP_BINARY_DOWNLOAD"
+    printf 'electron_path=%s\n' "$T3CODE_DESKTOP_ELECTRON_PATH"
+    printf 'nodedir=%s\n' "$npm_config_nodedir"
+    printf 'openssl=%s\n' "$OPENSSL_DIR"
+    printf 'cert=%s\n' "$SSL_CERT_FILE"
+    printf 'env_file=%s\n' "$T3CODE_LOCAL_LAUNCH_ENV_FILE"
+    [ -x "$T3CODE_DESKTOP_ELECTRON_PATH" ]
+    [ -d "$npm_config_nodedir" ]
+    command -v node >/dev/null
+    command -v pnpm >/dev/null
+    command -v git >/dev/null
+    command -v python3 >/dev/null
+    command -v pkg-config >/dev/null
+    pkg-config --cflags --libs libsecret-1 >/dev/null
+    # Captured pre-Nix snapshot must keep user vars and omit Nix-injected vars.
+    grep -qz '^USER_LAUNCH_MARKER=before-nix$' "$T3CODE_LOCAL_LAUNCH_ENV_FILE"
+    ! grep -qz '^T3CODE_DESKTOP_ELECTRON_PATH=' "$T3CODE_LOCAL_LAUNCH_ENV_FILE"
+    ! grep -qz '^PKG_CONFIG_PATH=' "$T3CODE_LOCAL_LAUNCH_ENV_FILE"
+    EOF
+    chmod +x "$TMPDIR/a/scripts/run-local-desktop.sh"
+    export XDG_RUNTIME_DIR="$TMPDIR/runtime"
+    mkdir -p "$XDG_RUNTIME_DIR"
+    USER_LAUNCH_MARKER=before-nix T3CODE_LOCAL_REPO="$TMPDIR/a" \
+      t3code-local --example-arg > "$TMPDIR/launch.out"
+    grep -qF "repo=$TMPDIR/a" "$TMPDIR/launch.out"
+    grep -qF "args=--example-arg" "$TMPDIR/launch.out"
+    grep -qF "electron_skip=1" "$TMPDIR/launch.out"
+
     touch "$out"
   ''

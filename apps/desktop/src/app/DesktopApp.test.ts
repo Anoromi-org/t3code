@@ -41,6 +41,7 @@ import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLegacyLocalStorage from "./DesktopLegacyLocalStorage.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./DesktopLinuxUrlHandler.ts";
+import * as DesktopLocalSupervisor from "./DesktopLocalSupervisor.ts";
 import * as DesktopPreReadyPlatform from "./DesktopPreReadyPlatform.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
@@ -174,6 +175,51 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
         Effect.provideService(DesktopLinuxUrlHandler.DesktopLinuxUrlHandler, {
           register: stub.registerLinuxUrlHandler,
+        }),
+        Effect.provideService(DesktopLocalSupervisor.DesktopLocalSupervisor, {
+          isSupervised: false,
+          getState: Effect.succeed({
+            supervised: false,
+            status: "disabled" as const,
+            runningFingerprint: null,
+            currentFingerprint: null,
+            errorMessage: null,
+            errorLogPath: null,
+            rollback: null,
+          }),
+          checkForChanges: Effect.succeed({
+            supervised: false,
+            status: "disabled" as const,
+            runningFingerprint: null,
+            currentFingerprint: null,
+            errorMessage: null,
+            errorLogPath: null,
+            rollback: null,
+          }),
+          restartAndApply: Effect.succeed({
+            accepted: false,
+            state: {
+              supervised: false,
+              status: "disabled" as const,
+              runningFingerprint: null,
+              currentFingerprint: null,
+              errorMessage: null,
+              errorLogPath: null,
+              rollback: null,
+            },
+          }),
+          dismissRollback: Effect.succeed({
+            supervised: false,
+            status: "disabled" as const,
+            runningFingerprint: null,
+            currentFingerprint: null,
+            errorMessage: null,
+            errorLogPath: null,
+            rollback: null,
+          }),
+          markBootstrapComplete: () => Effect.void,
+          notifyStartupFailure: () => Effect.void,
+          listen: Effect.void,
         }),
       )
       .pipe(

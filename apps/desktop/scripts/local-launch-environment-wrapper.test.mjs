@@ -112,13 +112,21 @@ wait "$descendant_pid"
 }
 
 describe("t3code-local environment capture", () => {
-  it("captures PATH before the Home Manager launcher adds runtime tools", async () => {
+  it("captures PATH before the Home Manager launcher adds runtime tools and avoids nix develop", async () => {
     const moduleSource = await NodeFSP.readFile(HOME_MANAGER_MODULE_PATH, "utf8");
-    const captureOffset = moduleSource.indexOf("t3code_capture_local_launch_environment");
-    const pathExportOffset = moduleSource.indexOf("export PATH=");
+    const nonCommentLines = moduleSource
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("#"))
+      .join("\n");
+    const captureOffset = nonCommentLines.indexOf("t3code_capture_local_launch_environment");
+    const pathExportOffset = nonCommentLines.indexOf("export PATH=");
+    const envExportsOffset = nonCommentLines.indexOf("${localEnvExports}");
 
     expect(captureOffset).toBeGreaterThan(-1);
     expect(pathExportOffset).toBeGreaterThan(captureOffset);
+    expect(envExportsOffset).toBeGreaterThan(captureOffset);
+    expect(nonCommentLines).not.toContain("nix develop");
+    expect(nonCommentLines).toContain('"$repo_root/scripts/run-local-desktop.sh"');
   });
 
   it("creates a private pre-Nix snapshot and removes it after a failed launch", async () => {

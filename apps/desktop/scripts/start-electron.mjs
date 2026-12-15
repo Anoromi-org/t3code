@@ -1,20 +1,16 @@
 import * as NodeChildProcess from "node:child_process";
-import * as NodePath from "node:path";
 
+import { ensureAppleSpeechBuilt } from "./build-apple-speech.mjs";
+import { ensureBrowserSecretBuilt } from "./build-browser-secret.mjs";
 import { desktopDir, resolveElectronLaunchCommand } from "./electron-launcher.mjs";
 import { resolveElectronRuntimeEnvironment } from "./launch-environment.mjs";
 import { resolveDesktopOzoneArgs, resolveDesktopOzoneEnv } from "./runtime-args.mjs";
 
-NodeChildProcess.execFileSync(
-  process.execPath,
-  [NodePath.join(desktopDir, "scripts/build-browser-secret.mjs")],
-  { stdio: "inherit" },
-);
-NodeChildProcess.execFileSync(
-  process.execPath,
-  [NodePath.join(desktopDir, "scripts/build-apple-speech.mjs")],
-  { stdio: "inherit" },
-);
+ensureBrowserSecretBuilt();
+// oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher script has no Effect runtime.
+if (process.platform === "darwin") {
+  ensureAppleSpeechBuilt();
+}
 
 const childEnv = await resolveElectronRuntimeEnvironment(process.env);
 Object.assign(childEnv, resolveDesktopOzoneEnv(childEnv));

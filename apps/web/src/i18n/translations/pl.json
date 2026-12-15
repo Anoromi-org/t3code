@@ -14152,5 +14152,17 @@
   "86a3a17ab96d0adc": ["obszar roboczy ", ["workspace"]],
   "9afc4f5235e2c8b5": "Oglądaj podgląd na żywo",
   "76044a23aaf672cd": ["Przejdź do ", ["agent"]],
-  "7a537f7543d1a0f2": "Utracono połączenie z hyprnav; ta lista może być nieaktualna."
+  "7a537f7543d1a0f2": "Utracono połączenie z hyprnav; ta lista może być nieaktualna.",
+  "99ba5a895978689c": "Nie udało się ponownie uruchomić lokalnej kompilacji",
+  "2e9e3e3ea003397e": "Lokalna kompilacja nie powiodła się.",
+  "6ff08cb299ae4e68": "Lokalna ponowna kompilacja nie powiodła się",
+  "b686f7c6dd3c599e": "Lokalna kompilacja nie powiodła się. Kliknij, aby ponowić.",
+  "28357185d97012fa": "Przebuduj i uruchom ponownie T3 Code z lokalnego repozytorium. Automatycznie przywróci poprzednią wersję w razie błędu uruchamiania.",
+  "c8a42fa28fd38bd3": "Przywrócono poprzednią kompilację",
+  "c57161a75e4747b8": "Zamknij powiadomienie o przywróceniu",
+  "8af9627e12b41b81": "Przywrócono poprzednią kompilację",
+  "9967f631aa00cd68": "Budowanie lokalnych zmian…",
+  "65eb7c5a0dbbc150": "Ponów lokalną kompilację",
+  "3bd0d6005a571bca": "Uruchom ponownie i zastosuj",
+  "cd6de28fd82e21bc": [["message"], " (Dziennik: ", ["logPath"], ")"]
 }

@@ -13332,5 +13332,17 @@
   "86a3a17ab96d0adc": ["espacio de trabajo ", ["workspace"]],
   "9afc4f5235e2c8b5": "Ver vista en directo",
   "76044a23aaf672cd": ["Ir a ", ["agent"]],
-  "7a537f7543d1a0f2": "Se perdió la conexión con hyprnav; esta lista puede estar desactualizada."
+  "7a537f7543d1a0f2": "Se perdió la conexión con hyprnav; esta lista puede estar desactualizada.",
+  "99ba5a895978689c": "No se pudo reiniciar la compilación local",
+  "2e9e3e3ea003397e": "Error en la compilación local.",
+  "6ff08cb299ae4e68": "Error al recompilar localmente",
+  "b686f7c6dd3c599e": "Error en la compilación local. Haz clic para reintentar.",
+  "28357185d97012fa": "Recompila y reinicia T3 Code desde el checkout local. Revierte automáticamente si el inicio falla.",
+  "c8a42fa28fd38bd3": "Se revirtió a la compilación anterior",
+  "c57161a75e4747b8": "Descartar aviso de reversión",
+  "8af9627e12b41b81": "Se revirtió a la compilación anterior",
+  "9967f631aa00cd68": "Compilando cambios locales…",
+  "65eb7c5a0dbbc150": "Reintentar compilación local",
+  "3bd0d6005a571bca": "Reiniciar y aplicar cambios",
+  "cd6de28fd82e21bc": [["message"], " (Registro: ", ["logPath"], ")"]
 }

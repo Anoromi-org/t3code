@@ -29,18 +29,6 @@ export T3CODE_DESKTOP_LINUX_DESKTOP_ENTRY_NAME="${T3CODE_DESKTOP_LINUX_DESKTOP_E
 # The Cloudflare tunnel and learning service expect the backend on 3773. Pin it so a
 # busy port fails startup instead of silently drifting to the next free one.
 export T3CODE_PORT="${T3CODE_PORT:-3773}"
+export T3CODE_LOCAL_REPO="$repo_root"
 
-CI=true pnpm install --frozen-lockfile
-
-node_pty_dir=$(dirname "$(node -p "require.resolve('node-pty/package.json', { paths: ['apps/server'] })")")
-pnpm_exe=$(readlink -f "$(command -v pnpm)")
-pnpm_root=$(dirname "$(dirname "$pnpm_exe")")
-node_gyp="$pnpm_root/lib/pnpm/dist/node_modules/node-gyp/bin/node-gyp.js"
-rm -rf "$node_pty_dir/build"
-(
-  cd "$node_pty_dir"
-  node "$node_gyp" rebuild
-)
-
-pnpm exec vp run build:desktop
-exec node apps/desktop/scripts/start-electron.mjs "$@"
+exec node "$repo_root/scripts/local-desktop-supervisor.mjs" "$repo_root" "$@"

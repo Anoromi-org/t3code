@@ -9,31 +9,31 @@ const hostArch = process.arch;
 // oxlint-disable-next-line t3code/no-global-process-runtime -- The Speech framework exists only in the macOS SDK.
 const hostPlatform = process.platform;
 
-const { values } = NodeUtil.parseArgs({
-  options: { output: { type: "string" }, arch: { type: "string", default: hostArch } },
-});
-// Packaging passes --output and must not ship without the helper; dev builds only lose the option.
-const required = values.output !== undefined;
+const scriptPath = NodeURL.fileURLToPath(import.meta.url);
 
-if (hostPlatform !== "darwin") {
-  if (required) throw new Error("The Apple Speech helper can only be built on macOS.");
-} else {
-  const targets = { arm64: ["arm64"], x64: ["x86_64"], universal: ["arm64", "x86_64"] }[
-    values.arch
-  ];
-  if (targets === undefined) throw new Error(`Unsupported macOS architecture: ${values.arch}`);
+export function ensureAppleSpeechBuilt({ output: customOutput, arch = hostArch } = {}) {
+  // Packaging passes --output and must not ship without the helper; dev builds only lose the option.
+  const required = customOutput !== undefined;
+
+  if (hostPlatform !== "darwin") {
+    if (required) throw new Error("The Apple Speech helper can only be built on macOS.");
+    return;
+  }
+
+  const targets = { arm64: ["arm64"], x64: ["x86_64"], universal: ["arm64", "x86_64"] }[arch];
+  if (targets === undefined) throw new Error(`Unsupported macOS architecture: ${arch}`);
   const root = NodeURL.fileURLToPath(new URL("../../../native/apple-speech/", import.meta.url));
   const sources = ["AppleSpeech.swift", "AppleSpeechEngine.swift"].map((file) =>
     NodePath.resolve(root, file),
   );
-  const output = values.output ?? NodePath.resolve(root, "build", values.arch, "t3-apple-speech");
+  const output = customOutput ?? NodePath.resolve(root, "build", arch, "t3-apple-speech");
   let current = false;
   try {
     current =
       NodeFS.statSync(output).mtimeMs >=
       Math.max(
         ...sources.map((source) => NodeFS.statSync(source).mtimeMs),
-        NodeFS.statSync(NodeURL.fileURLToPath(import.meta.url)).mtimeMs,
+        NodeFS.statSync(scriptPath).mtimeMs,
       );
   } catch {}
   if (!current) {
@@ -73,4 +73,13 @@ if (hostPlatform !== "darwin") {
       for (const file of [temporary, ...slices]) NodeFS.rmSync(file, { force: true });
     }
   }
+}
+
+const isEntrypoint =
+  process.argv[1] !== undefined && NodePath.resolve(process.argv[1]) === scriptPath;
+if (isEntrypoint) {
+  const { values } = NodeUtil.parseArgs({
+    options: { output: { type: "string" }, arch: { type: "string", default: hostArch } },
+  });
+  ensureAppleSpeechBuilt(values);
 }

@@ -16,6 +16,7 @@ import {
   buildTriageContext,
   buildTriageSeedPrompt,
   type TriageEntry,
+  type TriageIncident,
   type TriageSourceClone,
 } from "./triagePrompt.ts";
 
@@ -50,6 +51,7 @@ export const writeTriageSession = Effect.fn("triage.writeTriageSession")(functio
   readonly entry: TriageEntry;
   readonly server: string;
   readonly sourceClone?: TriageSourceClone | undefined;
+  readonly incident?: TriageIncident | undefined;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -73,6 +75,7 @@ export const writeTriageSession = Effect.fn("triage.writeTriageSession")(functio
       nodeVersion: process.version,
       server: input.server,
       sourceClone: input.sourceClone,
+      incident: input.incident,
       paths: {
         stateDir: paths.stateDir,
         dbPath: paths.dbPath,
@@ -94,7 +97,7 @@ export const writeTriageSession = Effect.fn("triage.writeTriageSession")(functio
   const promptFilePath = path.join(sessionDir, TRIAGE_PROMPT_FILE_NAME);
   yield* fs.writeFileString(
     promptFilePath,
-    buildTriageSeedPrompt({ contextFilePath, entry: input.entry }),
+    buildTriageSeedPrompt({ contextFilePath, entry: input.entry, incident: input.incident }),
   );
 
   return { sessionDir, contextFilePath, promptFilePath };

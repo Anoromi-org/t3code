@@ -10,6 +10,7 @@ import { isCommandAvailable, resolveCommandPath, resolveSpawnCommand } from "@t3
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Command from "effect/cli/Command";
@@ -18,7 +19,7 @@ import * as Flag from "effect/cli/Flag";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import { resolveBaseDir } from "../os-jank.ts";
-import { buildTriageLaunchPrompt } from "../triage/triagePrompt.ts";
+import { buildTriageLaunchPrompt, type TriageIncident } from "../triage/triagePrompt.ts";
 import { describeServerProcess, writeTriageSession } from "../triage/triageSession.ts";
 import { baseDirFlag } from "./config.ts";
 import { interactiveStdin } from "./consoleStdin.ts";
@@ -192,10 +193,26 @@ const modelFlag = Flag.String("model").pipe(
   Flag.optional,
 );
 
+const MAX_TRIAGE_LOG_EXCERPT_CHARS = 4_000;
+
+const logFlag = Flag.String("log").pipe(
+  Flag.withDescription(
+    "Path to a captured crash or startup failure log to include in triage context.",
+  ),
+  Flag.optional,
+);
+
+const summaryFlag = Flag.String("summary").pipe(
+  Flag.withDescription("Short failure summary to attach to the triage context."),
+  Flag.optional,
+);
+
 export const triageCommand = Command.make("triage", {
   baseDir: baseDirFlag,
   agent: agentFlag,
   model: modelFlag,
+  log: logFlag,
+  summary: summaryFlag,
 }).pipe(
   Command.withDescription(
     "Investigate a T3 Code problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
@@ -207,6 +224,27 @@ export const triageCommand = Command.make("triage", {
       const envHome = yield* Config.String("T3CODE_HOME").pipe(Config.option);
       const baseDir = yield* resolveBaseDir(explicitBaseDir ?? Option.getOrUndefined(envHome));
       const paths = yield* ServerConfig.deriveServerPaths(baseDir, undefined, {});
+      const fs = yield* FileSystem.FileSystem;
+
+      const rawLogPath = Option.getOrUndefined(flags.log)?.trim();
+      const logPath =
+        rawLogPath && rawLogPath.length > 0 ? NodePath.resolve(rawLogPath) : undefined;
+      const summary = Option.getOrUndefined(flags.summary)?.trim() || undefined;
+      const logExcerpt =
+        logPath === undefined
+          ? undefined
+          : yield* fs.readFileString(logPath).pipe(
+              Effect.map((content) =>
+                content.length > MAX_TRIAGE_LOG_EXCERPT_CHARS
+                  ? content.slice(-MAX_TRIAGE_LOG_EXCERPT_CHARS)
+                  : content,
+              ),
+              Effect.orElseSucceed(() => undefined),
+            );
+      const incident: TriageIncident | undefined =
+        summary !== undefined || logPath !== undefined
+          ? { summary, logPath, logExcerpt }
+          : undefined;
 
       const session = yield* writeTriageSession({
         baseDir,
@@ -217,6 +255,7 @@ export const triageCommand = Command.make("triage", {
           launchedAs: yield* resolveCliCommand("triage"),
         },
         server: yield* describeServerProcess(paths.serverRuntimeStatePath),
+        incident,
       });
 
       const installed: Array<TriageAgent> = [];
@@ -287,7 +326,7 @@ export const triageCommand = Command.make("triage", {
       }
 
       const model = Option.getOrUndefined(flags.model);
-      const launchPrompt = buildTriageLaunchPrompt(promptFilePath);
+      const launchPrompt = buildTriageLaunchPrompt(promptFilePath, incident);
       // The agent starts in the session directory, so a PATH match relative to this one would
       // be searched from there. Windows keeps the bare name for its .cmd shim handling.
       const onPath =

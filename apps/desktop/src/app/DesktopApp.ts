@@ -32,6 +32,7 @@ import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLegacyLocalStorage from "./DesktopLegacyLocalStorage.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./DesktopLinuxUrlHandler.ts";
+import * as DesktopLocalSupervisor from "./DesktopLocalSupervisor.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopPreReadyPlatform from "./DesktopPreReadyPlatform.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
@@ -135,11 +136,13 @@ const handleFatalStartupError = Effect.fn("desktop.startup.handleFatalStartupErr
 ): Effect.fn.Return<
   void,
   never,
+  | DesktopLocalSupervisor.DesktopLocalSupervisor
   | DesktopShutdown.DesktopShutdown
   | DesktopState.DesktopState
   | ElectronApp.ElectronApp
   | ElectronDialog.ElectronDialog
 > {
+  const localSupervisor = yield* DesktopLocalSupervisor.DesktopLocalSupervisor;
   const shutdown = yield* DesktopShutdown.DesktopShutdown;
   const state = yield* DesktopState.DesktopState;
   const electronApp = yield* ElectronApp.ElectronApp;
@@ -153,6 +156,12 @@ const handleFatalStartupError = Effect.fn("desktop.startup.handleFatalStartupErr
     ...(detail.length > 0 ? { detail } : {}),
   });
   const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
+  if (localSupervisor.isSupervised) {
+    yield* localSupervisor.notifyStartupFailure(`Stage: ${stage}\n${message}`, detail);
+    yield* shutdown.request;
+    yield* electronApp.exit(DesktopLocalSupervisor.LOCAL_STARTUP_FAILURE_EXIT_CODE);
+    return;
+  }
   if (!wasQuitting) {
     yield* electronDialog.showErrorBox(
       m(msg("T3 Code failed to start")),
@@ -365,6 +374,9 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
     }
     // `t3 <dir>` still reaches the renderer, which opens it on this machine's connected service.
     yield* startAppActivation;
+    yield* (yield* DesktopLocalSupervisor.DesktopLocalSupervisor).markBootstrapComplete({
+      backendRequired: false,
+    });
     return;
   }
 
@@ -378,6 +390,9 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
     yield* desktopWindow.ensureMain;
   }
   yield* startAppActivation;
+  yield* (yield* DesktopLocalSupervisor.DesktopLocalSupervisor).markBootstrapComplete({
+    backendRequired: true,
+  });
   yield* Effect.forkScoped((yield* DesktopWslBackend.DesktopWslBackend).reconcile);
 });
 
@@ -469,6 +484,7 @@ const startup = Effect.gen(function* () {
     (yield* DesktopCustomFrontend.DesktopCustomFrontend).start,
     { startImmediately: true },
   );
+  yield* (yield* DesktopLocalSupervisor.DesktopLocalSupervisor).listen;
   const backendStarted = yield* startLocalBackend.pipe(
     Effect.catchCause((cause) => fatalStartupCause("bootstrap", cause)),
   );

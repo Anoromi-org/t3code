@@ -97,6 +97,34 @@ it.live.each([
     }),
 );
 
+it.live("attaches --log and --summary failure context for automatic startup triage", () =>
+  Effect.promise(async () => {
+    await using setup = await fixture(["codex"]);
+    const crashLogPath = NodePath.join(setup.root, "startup-failure.log");
+    await NodeFSP.writeFile(crashLogPath, "FATAL: database schema mismatch\n", "utf8");
+
+    const result = await setup.run([
+      "--agent",
+      "codex",
+      "--log",
+      crashLogPath,
+      "--summary",
+      "Both primary and rollback builds failed",
+    ]);
+    expect(result.code, result.stdout + result.stderr).toBe(0);
+    const launch = JSON.parse(await NodeFSP.readFile(setup.record, "utf8")) as {
+      args: string[];
+      cwd: string;
+    };
+    const context = await NodeFSP.readFile(NodePath.join(launch.cwd, "context.md"), "utf8");
+    expect(context).toContain("## Reported failure");
+    expect(context).toContain("Both primary and rollback builds failed");
+    expect(context).toContain(crashLogPath);
+    expect(context).toContain("FATAL: database schema mismatch");
+    expect(launch.args.at(-1)).toContain("investigate immediately");
+  }),
+);
+
 it.each([
   { answer: "2", picked: "codex" },
   { answer: "CLAUDE", picked: "claude" },
