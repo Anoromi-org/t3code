@@ -1394,12 +1394,17 @@ const STOP_NOTICE_REASONS = [
   "stopped due to user force cancellation",
 ] as const;
 
-// A child's idle report quotes its last response, so only a notice that names no child counts.
-const isStopNotice = (message: ChildMessage) =>
+// A child's idle report quotes its last response, so only a notice scoped to no child (or the
+// parent itself) counts.
+const isStopNotice = (message: ChildMessage, rootSessionId: string) =>
   message.sender === "system" &&
-  message.sourceMetadata?.conversationId === undefined &&
+  (message.sourceMetadata?.conversationId === undefined ||
+    message.sourceMetadata.conversationId === rootSessionId) &&
   (message.content ?? "").startsWith("[Notice]") &&
   STOP_NOTICE_REASONS.some((reason) => message.content?.includes(reason));
+
+const ANTIGRAVITY_SYSTEM_SUBAGENT_ERROR_NOTICE =
+  /\bsubagent\b.*\bwith id "([^"]+)"\s+encountered an error and has either stopped or failed to start execution\b/i;
 
 /**
  * Latest report per child in the parent's inbox (an undated report counts as the latest), and
@@ -1410,12 +1415,23 @@ async function readParentInbox(profileRoot: string, rootSessionId: string) {
   let stoppedAt: number | undefined;
   await forEachInboxMessage(profileRoot, rootSessionId, (message) => {
     // A child that ends its turn without send_message is reported by the runtime's
-    // "has gone idle" notice, which names the child only in its metadata.
+    // "has gone idle" notice (metadata), while a crashed child is named only in the error text.
+    const errorChildId =
+      message.sender === "system" &&
+      message.sourceMetadata?.conversationId === undefined &&
+      message.content !== undefined
+        ? ANTIGRAVITY_SYSTEM_SUBAGENT_ERROR_NOTICE.exec(message.content)?.[1]
+        : undefined;
     const childId =
-      message.sender === "system" ? message.sourceMetadata?.conversationId : message.sender;
+      message.sender === "system"
+        ? (message.sourceMetadata?.conversationId ??
+          (errorChildId !== undefined && NATIVE_ID.test(errorChildId) ? errorChildId : undefined))
+        : message.sender;
     const time = messageTime(message, Number.POSITIVE_INFINITY);
     reported.set(childId, Math.max(reported.get(childId) ?? Number.NEGATIVE_INFINITY, time));
-    const noticeAt = isStopNotice(message) ? messageTime(message, Number.NaN) : Number.NaN;
+    const noticeAt = isStopNotice(message, rootSessionId)
+      ? messageTime(message, Number.NaN)
+      : Number.NaN;
     if (!Number.isNaN(noticeAt)) stoppedAt = Math.max(stoppedAt ?? noticeAt, noticeAt);
   });
   return { reported, stoppedAt };
