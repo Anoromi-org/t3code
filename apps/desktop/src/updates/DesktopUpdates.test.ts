@@ -7,6 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as References from "effect/References";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -17,6 +18,7 @@ import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopLocalSupervisor from "../app/DesktopLocalSupervisor.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
@@ -1162,4 +1164,140 @@ describe("DesktopUpdates under a managed policy", () => {
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
+});
+
+describe("DesktopUpdates local checkout feed", () => {
+  it.effect(
+    "drives DesktopUpdates state, rebuilds, failures, and rollback dismissal via DesktopLocalSupervisor",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const initial: DesktopLocalSupervisor.LocalSupervisorState = {
+            supervised: true,
+            phase: "up-to-date",
+            runningFingerprint: "fp-1",
+            currentFingerprint: "fp-1",
+            errorMessage: null,
+            errorLogPath: null,
+            rollback: {
+              reason: "Previous local build exited during startup.",
+              logPath: "/tmp/t3code-local-rollback.log",
+            },
+          };
+          const stateRef = yield* Ref.make(initial);
+          const changesPubSub =
+            yield* PubSub.sliding<DesktopLocalSupervisor.LocalSupervisorState>(16);
+          let checkCalls = 0;
+          let restartMode: "fail" | "restart" = "fail";
+
+          const publish = (
+            update: (
+              prev: DesktopLocalSupervisor.LocalSupervisorState,
+            ) => DesktopLocalSupervisor.LocalSupervisorState,
+          ) =>
+            Ref.updateAndGet(stateRef, update).pipe(
+              Effect.tap((next) => PubSub.publish(changesPubSub, next)),
+            );
+
+          const supervisor: DesktopLocalSupervisor.DesktopLocalSupervisor["Service"] = {
+            isSupervised: true,
+            getState: Ref.get(stateRef),
+            subscribe: Effect.gen(function* () {
+              const sub = yield* PubSub.subscribe(changesPubSub);
+              return { latest: yield* Ref.get(stateRef), changes: Stream.fromSubscription(sub) };
+            }),
+            checkForChanges: Effect.gen(function* () {
+              checkCalls += 1;
+              const next = yield* publish((prev) => ({
+                ...prev,
+                phase: "changes-available",
+                currentFingerprint: "fp-2",
+              }));
+              return { checked: true, state: next };
+            }),
+            restartAndApply: Effect.gen(function* () {
+              yield* publish((prev) => ({
+                ...prev,
+                phase: "building",
+                errorMessage: null,
+                errorLogPath: null,
+              }));
+              if (restartMode === "fail") {
+                const failed = yield* publish((prev) => ({
+                  ...prev,
+                  phase: "build-failed",
+                  errorMessage: "Typecheck failed in apps/web",
+                  errorLogPath: "/tmp/t3code-local-build.log",
+                }));
+                return { accepted: true, failed: true, state: failed };
+              }
+              const restarting = yield* publish((prev) => ({
+                ...prev,
+                phase: "restarting",
+                errorMessage: null,
+                errorLogPath: null,
+              }));
+              return { accepted: true, failed: false, state: restarting };
+            }),
+            dismissRollback: publish((prev) => ({ ...prev, rollback: null })),
+            markBootstrapComplete: Effect.fnUntraced(function* () {}),
+            notifyStartupFailure: Effect.fnUntraced(function* () {}),
+            listen: Effect.void,
+          };
+
+          const harness = makeHarness({
+            env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+            localSupervisor: supervisor,
+          });
+
+          yield* Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            const desktopState = yield* DesktopState.DesktopState;
+            yield* updates.configure;
+
+            const configured = yield* updates.getState;
+            assert.isTrue(configured.enabled);
+            assert.equal(configured.status, "up-to-date");
+            assert.equal(configured.localFeed?.phase, "up-to-date");
+            assert.deepEqual(configured.localFeed?.rollback, initial.rollback);
+            assert.isTrue(Option.isNone(yield* updates.disabledReason));
+            assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
+            assert.equal(harness.checkCount(), 0);
+            assert.equal(harness.listenerCount(), 0);
+
+            const encoded = yield* encodeUpdateState(configured);
+            assert.deepEqual(encoded.localFeed, configured.localFeed);
+
+            const checkResult = yield* updates.check("web-ui");
+            assert.isTrue(checkResult.checked);
+            assert.equal(checkCalls, 1);
+            assert.equal(checkResult.state.status, "available");
+            assert.equal(checkResult.state.localFeed?.phase, "changes-available");
+            assert.isNull(checkResult.state.availableVersion);
+
+            const failedInstall = yield* updates.install;
+            assert.isTrue(failedInstall.accepted);
+            assert.isFalse(failedInstall.completed);
+            assert.equal(failedInstall.state.status, "error");
+            assert.equal(failedInstall.state.errorContext, "install");
+            assert.equal(failedInstall.state.message, "Typecheck failed in apps/web");
+            assert.equal(failedInstall.state.localFeed?.phase, "build-failed");
+            assert.equal(
+              failedInstall.state.localFeed?.errorLogPath,
+              "/tmp/t3code-local-build.log",
+            );
+
+            const dismissed = yield* updates.dismissLocalRollback;
+            assert.isNull(dismissed.localFeed?.rollback);
+
+            restartMode = "restart";
+            const restartResult = yield* updates.install;
+            assert.isTrue(restartResult.accepted);
+            assert.equal(restartResult.state.status, "downloading");
+            assert.equal(restartResult.state.localFeed?.phase, "restarting");
+            assert.equal(harness.quitAndInstalls(), 0);
+          }).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+        }),
+      ),
+  );
 });

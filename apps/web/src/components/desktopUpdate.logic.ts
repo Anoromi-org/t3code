@@ -10,7 +10,7 @@ import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
-export type DesktopUpdateButtonAction = "download" | "install" | "none";
+export type DesktopUpdateButtonAction = "download" | "install" | "rebuild" | "none";
 
 const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "pingdotgg/t3code";
 const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
@@ -54,6 +54,11 @@ export function getDesktopUpdateReleaseHistoryUrl(
 export function resolveDesktopUpdateButtonAction(
   state: DesktopUpdateState,
 ): DesktopUpdateButtonAction {
+  if (state.localFeed !== undefined) {
+    return state.localFeed.phase === "changes-available" || state.localFeed.phase === "build-failed"
+      ? "rebuild"
+      : "none";
+  }
   if (
     state.downloadedVersion &&
     (state.status === "downloaded" ||
@@ -78,7 +83,11 @@ export function shouldShowArm64IntelBuildWarning(state: DesktopUpdateState | nul
 }
 
 export function isDesktopUpdateButtonDisabled(state: DesktopUpdateState | null): boolean {
-  return state?.status === "downloading";
+  return (
+    state?.status === "downloading" ||
+    state?.localFeed?.phase === "building" ||
+    state?.localFeed?.phase === "restarting"
+  );
 }
 
 export function getArm64IntelBuildWarningDescription(
@@ -119,6 +128,26 @@ export function getDesktopUpdateButtonTooltip(
   state: DesktopUpdateState,
   resolve: MessageResolver = mSource,
 ): string {
+  if (state.localFeed !== undefined) {
+    switch (state.localFeed.phase) {
+      case "building":
+        return resolve(msg("Building local changes…"));
+      case "restarting":
+        return resolve(msg("Restarting…"));
+      case "changes-available":
+        return resolve(msg("Local changes ready. Click to rebuild and restart."));
+      case "build-failed": {
+        const errorMessage = state.message ?? resolve(msg("Local build failed."));
+        return state.localFeed.errorLogPath
+          ? resolve(
+              msg`${{ message: errorMessage }} (Log: ${{ logPath: state.localFeed.errorLogPath }})`,
+            )
+          : errorMessage;
+      }
+      case "up-to-date":
+        return resolve(msg("Local checkout up to date"));
+    }
+  }
   if (
     state.notAppliedVersion !== undefined &&
     (state.status === "available" || state.status === "downloaded") &&
@@ -299,6 +328,12 @@ export function getDesktopUpdateIdleTooltip(
   const disabledReason = getDesktopUpdateDisabledReason(state, managedDenial, resolve);
   if (disabledReason) {
     return { title: resolve(msg("Updates unavailable")), detail: disabledReason };
+  }
+  if (state?.localFeed !== undefined) {
+    return {
+      title: resolve(msg("Local checkout up to date")),
+      detail: resolve(msg("Click to check for changes")),
+    };
   }
   return {
     title: resolve(msg("Check for updates")),

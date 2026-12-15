@@ -238,3 +238,129 @@ describe("SidebarChromeFooter at the narrowest sidebar", () => {
     );
   });
 });
+
+function localFeedUpdate(
+  phase: NonNullable<DesktopUpdateState["localFeed"]>["phase"],
+  overrides: Partial<DesktopUpdateState> & {
+    readonly errorLogPath?: string | null;
+    readonly rollback?: NonNullable<DesktopUpdateState["localFeed"]>["rollback"];
+  } = {},
+): DesktopUpdateState {
+  const { errorLogPath = null, rollback = null, ...stateOverrides } = overrides;
+  return {
+    enabled: true,
+    status:
+      phase === "up-to-date"
+        ? "up-to-date"
+        : phase === "changes-available"
+          ? "available"
+          : phase === "build-failed"
+            ? "error"
+            : "downloading",
+    channel: "latest",
+    currentVersion: "0.0.50",
+    hostArch: "x64",
+    appArch: "x64",
+    runningUnderArm64Translation: false,
+    availableVersion: null,
+    downloadedVersion: null,
+    releaseNotes: [],
+    omittedReleaseCount: 0,
+    downloadPercent: null,
+    checkedAt: null,
+    message: phase === "build-failed" ? "Typecheck failed" : null,
+    errorContext: phase === "build-failed" ? "install" : null,
+    canRetry: phase === "build-failed",
+    localFeed: { phase, errorLogPath, rollback },
+    ...stateOverrides,
+  };
+}
+
+describe("SidebarUpdatePill local checkout feed", () => {
+  it("checks the local checkout when up to date", async () => {
+    const state = localFeedUpdate("up-to-date");
+    const checkForUpdate = vi.fn(async () => ({ checked: true, state }));
+    using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
+    setup(state);
+    await using screen = await render(<SidebarUpdatePill />);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Local checkout up to date: Click to check for changes" }),
+    );
+    expect(checkForUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("rebuilds and restarts in one click when local changes are available", async () => {
+    const state = localFeedUpdate("changes-available");
+    const installUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: false,
+      state: localFeedUpdate("restarting"),
+    }));
+    using _bridge = stubGlobal("desktopBridge", { installUpdate });
+    setup(state, { hasUpdates: true });
+    await using screen = await render(<SidebarUpdatePill />);
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Local changes ready. Click to rebuild and restart.",
+      }),
+    );
+    expect(installUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("renders active building state as disabled and allows retrying a failed build", async () => {
+    setup(localFeedUpdate("building"));
+    await using screen = await render(<SidebarUpdatePill />);
+    const buildingButton = screen.getByRole("button", { name: "Building local changes…" });
+    await expect.element(buildingButton).toHaveAttribute("aria-disabled", "true");
+
+    const failed = localFeedUpdate("build-failed", {
+      message: "tsc exited with code 2",
+      errorLogPath: "/tmp/t3code-local.log",
+    });
+    const installUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: false,
+      state: localFeedUpdate("restarting"),
+    }));
+    using _bridge = stubGlobal("desktopBridge", { installUpdate });
+    mocks.update = failed;
+    mocks.notify();
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Local build failed. Click to retry. tsc exited with code 2 (Log: /tmp/t3code-local.log)",
+      }),
+    );
+    expect(installUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("surfaces rollback details in a popover with rebuild and dismiss actions", async () => {
+    const state = localFeedUpdate("changes-available", {
+      rollback: {
+        reason: "Startup timed out waiting for backend.",
+        logPath: "/tmp/t3code-rollback.log",
+      },
+    });
+    const installUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: false,
+      state: localFeedUpdate("restarting"),
+    }));
+    const dismissLocalUpdateRollback = vi.fn(async () => localFeedUpdate("changes-available"));
+    using _bridge = stubGlobal("desktopBridge", { installUpdate, dismissLocalUpdateRollback });
+    setup(state);
+    await using screen = await render(<SidebarUpdatePill />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Rolled back to previous build" }));
+    await expect.element(page.getByText("Startup timed out waiting for backend.")).toBeVisible();
+    await expect.element(page.getByText("/tmp/t3code-rollback.log")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Rebuild & restart" }));
+    expect(installUpdate).toHaveBeenCalledOnce();
+
+    await userEvent.click(page.getByRole("button", { name: "Dismiss" }));
+    expect(dismissLocalUpdateRollback).toHaveBeenCalledOnce();
+  });
+});

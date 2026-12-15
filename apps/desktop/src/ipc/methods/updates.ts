@@ -66,3 +66,13 @@ export const checkForUpdate = DesktopIpc.makeIpcMethod({
     return yield* updates.check("web-ui");
   }),
 });
+
+export const dismissLocalUpdateRollback = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.UPDATE_DISMISS_LOCAL_ROLLBACK_CHANNEL,
+  payload: Schema.Void,
+  result: DesktopUpdateStateSchema,
+  handler: Effect.fn("desktop.ipc.updates.dismissLocalRollback")(function* () {
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    return yield* updates.dismissLocalRollback;
+  }),
+});

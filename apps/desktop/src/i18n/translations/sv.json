@@ -194,5 +194,17 @@
   "4188ef53a7b02ef1": "Bilder",
   "c38ec1ad5100c82e": "Manuell uppdatering krävs",
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
-  "9836bb67559ddebc": "Öppna nedladdningssidan"
+  "9836bb67559ddebc": "Öppna nedladdningssidan",
+  "2b5162e46d4ae6c2": "Lokalt ombygge pågår",
+  "3ee7654012edd759": "T3 Code startar om med det nya lokala bygget.",
+  "2febaff0b49d3858": "T3 Code bygger dina lokala ändringar.",
+  "5636cb6177e98285": "Det gick inte att nå den lokala byggövervakaren.",
+  "e0adc32063adbfed": "Din lokala checkout matchar det bygge som körs.",
+  "d218cdf25fdc5d15": "Lokala ändringar tillgängliga",
+  "97ae896274445b5b": "Din lokala checkout har obyggda ändringar.",
+  "d78023b23777a705": "T3 Code bygger den lokala checkouten och startar om om bygget lyckas. Återställer automatiskt om starten misslyckas.",
+  "d5f389d5524aabce": "Bygg om & starta om",
+  "22f7a8270f4a0f4e": "Lokalt bygge misslyckades",
+  "2e9e3e3ea003397e": "Lokalt bygge misslyckades.",
+  "445905ea467b3a15": "Försök bygga om igen"
 }

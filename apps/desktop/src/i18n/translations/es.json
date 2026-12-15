@@ -194,5 +194,17 @@
   "4188ef53a7b02ef1": "Imágenes",
   "c38ec1ad5100c82e": "Se requiere una actualización manual",
   "50423d47fe8e463f": "Esta copia no puede instalar actualizaciones. Ejecuta la AppImage directamente o instala el paquete .deb en Ubuntu o Debian.",
-  "9836bb67559ddebc": "Abrir descargas"
+  "9836bb67559ddebc": "Abrir descargas",
+  "2b5162e46d4ae6c2": "Recompilación local en curso",
+  "3ee7654012edd759": "T3 Code se está reiniciando con la nueva compilación local.",
+  "2febaff0b49d3858": "T3 Code está compilando tus cambios locales.",
+  "5636cb6177e98285": "No se pudo contactar con el supervisor de compilación local.",
+  "e0adc32063adbfed": "Tu checkout local coincide con la compilación en ejecución.",
+  "d218cdf25fdc5d15": "Cambios locales disponibles",
+  "97ae896274445b5b": "Tu checkout local tiene cambios sin compilar.",
+  "d78023b23777a705": "T3 Code compilará el checkout local y se reiniciará si la compilación tiene éxito. Se revertirá automáticamente si falla el inicio.",
+  "d5f389d5524aabce": "Recompilar y reiniciar",
+  "22f7a8270f4a0f4e": "Error en la compilación local",
+  "2e9e3e3ea003397e": "Error en la compilación local.",
+  "445905ea467b3a15": "Reintentar compilación"
 }

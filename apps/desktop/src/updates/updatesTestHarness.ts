@@ -13,6 +13,7 @@ import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
+import * as DesktopLocalSupervisor from "../app/DesktopLocalSupervisor.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -52,6 +53,8 @@ export interface UpdatesHarnessOptions {
   readonly wslBackend?: boolean;
   readonly metered?: boolean;
   readonly alwaysOn?: boolean;
+  /** Supplies a supervised local checkout feed instead of the default disabled supervisor. */
+  readonly localSupervisor?: DesktopLocalSupervisor.DesktopLocalSupervisor["Service"];
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
@@ -329,6 +332,10 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       }),
   });
 
+  const layerLocalSupervisor = options.localSupervisor
+    ? Layer.succeed(DesktopLocalSupervisor.DesktopLocalSupervisor, options.localSupervisor)
+    : DesktopLocalSupervisor.layerDisabled;
+
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(Layer.succeed(HostProcess.UserId, 1000)),
     Layer.provide(layerFileSystem),
@@ -347,6 +354,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         }),
       }),
     ),
+    Layer.provideMerge(layerLocalSupervisor),
     Layer.provideMerge(layerUpdater),
     Layer.provideMerge(layerPowerMonitor),
     Layer.provideMerge(layerWindow),

@@ -194,5 +194,17 @@
   "4188ef53a7b02ef1": "Bilder",
   "c38ec1ad5100c82e": "Manuelles Update erforderlich",
   "50423d47fe8e463f": "Diese Kopie kann keine Updates installieren. Starte das AppImage direkt oder installiere unter Ubuntu oder Debian das .deb-Paket.",
-  "9836bb67559ddebc": "Downloads öffnen"
+  "9836bb67559ddebc": "Downloads öffnen",
+  "2b5162e46d4ae6c2": "Lokaler Neu-Build läuft",
+  "3ee7654012edd759": "T3 Code startet mit dem neuen lokalen Build neu.",
+  "2febaff0b49d3858": "T3 Code erstellt deine lokalen Änderungen.",
+  "5636cb6177e98285": "Der lokale Build-Supervisor konnte nicht erreicht werden.",
+  "e0adc32063adbfed": "Dein lokaler Checkout entspricht dem laufenden Build.",
+  "d218cdf25fdc5d15": "Lokale Änderungen verfügbar",
+  "97ae896274445b5b": "Dein lokaler Checkout enthält nicht gebaute Änderungen.",
+  "d78023b23777a705": "T3 Code erstellt den lokalen Checkout und startet neu, sobald der Build erfolgreich ist. Bei einem Startfehler wird automatisch zurückgesetzt.",
+  "d5f389d5524aabce": "Neu erstellen & neustarten",
+  "22f7a8270f4a0f4e": "Lokaler Build fehlgeschlagen",
+  "2e9e3e3ea003397e": "Lokaler Build fehlgeschlagen.",
+  "445905ea467b3a15": "Neu-Erstellen wiederholen"
 }

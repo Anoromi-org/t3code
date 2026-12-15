@@ -49,6 +49,13 @@ export function nextRemoteDesktopUpdateStep(
       reason: disabledReason ?? "Automatic updates are disabled on this machine.",
     };
   }
+  if (state.localFeed !== undefined) {
+    return {
+      action: "done",
+      outcome: "failed",
+      reason: "This desktop app updates from a local checkout.",
+    };
+  }
   // Checks and downloads keep the previous offer in state until they finish, so judge it only afterwards.
   if (state.status === "downloading" || state.status === "checking") {
     return { action: "wait" };

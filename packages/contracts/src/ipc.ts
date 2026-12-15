@@ -303,6 +303,8 @@ export interface DesktopUpdateState {
   channelBlockedByPolicy?: true;
   /** The check failed only because this build's track differs from the saved `channel`. */
   trackMismatch?: { readonly buildChannel: DesktopUpdateChannel };
+  /** Present when running under `t3code-local` supervision; the local checkout is the update feed. */
+  localFeed?: DesktopUpdateLocalFeed;
 }
 
 export interface DesktopUpdateReleaseNote {
@@ -328,6 +330,28 @@ export const DesktopUpdateReleaseNoteSchema = Schema.Struct({
   footer: Schema.optionalKey(Schema.String),
 });
 
+export const DesktopUpdateLocalPhaseSchema = Schema.Literals([
+  "up-to-date",
+  "changes-available",
+  "building",
+  "restarting",
+  "build-failed",
+]);
+export type DesktopUpdateLocalPhase = typeof DesktopUpdateLocalPhaseSchema.Type;
+
+export const DesktopUpdateLocalRollbackSchema = Schema.Struct({
+  reason: Schema.String,
+  logPath: Schema.NullOr(Schema.String),
+});
+export type DesktopUpdateLocalRollback = typeof DesktopUpdateLocalRollbackSchema.Type;
+
+export const DesktopUpdateLocalFeedSchema = Schema.Struct({
+  phase: DesktopUpdateLocalPhaseSchema,
+  errorLogPath: Schema.NullOr(Schema.String),
+  rollback: Schema.NullOr(DesktopUpdateLocalRollbackSchema),
+});
+export type DesktopUpdateLocalFeed = typeof DesktopUpdateLocalFeedSchema.Type;
+
 export const DesktopUpdateStateSchema = Schema.Struct({
   enabled: Schema.Boolean,
   status: DesktopUpdateStatusSchema,
@@ -348,6 +372,7 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   notAppliedVersion: Schema.optionalKey(Schema.String),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
+  localFeed: Schema.optionalKey(DesktopUpdateLocalFeedSchema),
 });
 
 export const DesktopCliCommandStateSchema = Schema.Struct({
@@ -385,39 +410,6 @@ export const DesktopUpdateCheckResultSchema = Schema.Struct({
   checked: Schema.Boolean,
   state: DesktopUpdateStateSchema,
 });
-
-export const DesktopLocalBuildStatusSchema = Schema.Literals([
-  "disabled",
-  "up-to-date",
-  "changes-available",
-  "building",
-  "restarting",
-  "build-failed",
-]);
-export type DesktopLocalBuildStatus = typeof DesktopLocalBuildStatusSchema.Type;
-
-export const DesktopLocalBuildRollbackSchema = Schema.Struct({
-  reason: Schema.String,
-  logPath: Schema.NullOr(Schema.String),
-});
-export type DesktopLocalBuildRollback = typeof DesktopLocalBuildRollbackSchema.Type;
-
-export const DesktopLocalBuildStateSchema = Schema.Struct({
-  supervised: Schema.Boolean,
-  status: DesktopLocalBuildStatusSchema,
-  runningFingerprint: Schema.NullOr(Schema.String),
-  currentFingerprint: Schema.NullOr(Schema.String),
-  errorMessage: Schema.NullOr(Schema.String),
-  errorLogPath: Schema.NullOr(Schema.String),
-  rollback: Schema.NullOr(DesktopLocalBuildRollbackSchema),
-});
-export type DesktopLocalBuildState = typeof DesktopLocalBuildStateSchema.Type;
-
-export const DesktopLocalBuildRestartResultSchema = Schema.Struct({
-  accepted: Schema.Boolean,
-  state: DesktopLocalBuildStateSchema,
-});
-export type DesktopLocalBuildRestartResult = typeof DesktopLocalBuildRestartResultSchema.Type;
 
 export const PRIMARY_LOCAL_ENVIRONMENT_ID = "primary";
 
@@ -1396,15 +1388,9 @@ export interface DesktopBridge {
   downloadUpdate: () => Promise<DesktopUpdateActionResult>;
   /** With a version, installs only that downloaded build. */
   installUpdate: (expectedVersion?: string) => Promise<DesktopUpdateActionResult>;
+  /** Dismisses a `t3code-local` rollback notice surfaced on `DesktopUpdateState.localFeed`. */
+  dismissLocalUpdateRollback?: () => Promise<DesktopUpdateState>;
   onUpdateState: (listener: (state: DesktopUpdateState) => void) => () => void;
-  /** Mutable-checkout local supervisor controls; only present when launched via `t3code-local`. */
-  localBuild?: {
-    getState: () => Promise<DesktopLocalBuildState>;
-    checkForChanges: () => Promise<DesktopLocalBuildState>;
-    restartAndApply: () => Promise<DesktopLocalBuildRestartResult>;
-    dismissRollback: () => Promise<DesktopLocalBuildState>;
-    onStateChange: (listener: (state: DesktopLocalBuildState) => void) => () => void;
-  };
   cliCommand: {
     getState: () => Promise<DesktopCliCommandState>;
     install: () => Promise<DesktopCliCommandState>;

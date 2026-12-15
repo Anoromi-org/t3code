@@ -1,6 +1,9 @@
 import type {
   DesktopRuntimeInfo,
   DesktopUpdateChannel,
+  DesktopUpdateLocalFeed,
+  DesktopUpdateLocalPhase,
+  DesktopUpdateLocalRollback,
   DesktopUpdateReleaseNote,
   DesktopUpdateState,
 } from "@t3tools/contracts/ipc";
@@ -236,6 +239,69 @@ export function reduceDesktopUpdateStateOnInstallFailure(
     errorContext: "install",
     canRetry: true,
   };
+}
+
+export function reduceDesktopUpdateStateFromLocalFeed(
+  base: DesktopUpdateState,
+  local: {
+    readonly phase: DesktopUpdateLocalPhase;
+    readonly errorMessage: string | null;
+    readonly errorLogPath: string | null;
+    readonly rollback: DesktopUpdateLocalRollback | null;
+  },
+  checkedAt: string | null,
+): DesktopUpdateState {
+  const localFeed: DesktopUpdateLocalFeed = {
+    phase: local.phase,
+    errorLogPath: local.errorLogPath,
+    rollback: local.rollback,
+  };
+  const shared = {
+    ...withoutTrackMismatch(base),
+    enabled: true,
+    availableVersion: null,
+    downloadedVersion: null,
+    releaseNotes: [],
+    omittedReleaseCount: 0,
+    downloadPercent: null,
+    checkedAt,
+    localFeed,
+  };
+  switch (local.phase) {
+    case "up-to-date":
+      return {
+        ...shared,
+        status: "up-to-date",
+        message: null,
+        errorContext: null,
+        canRetry: false,
+      };
+    case "changes-available":
+      return {
+        ...shared,
+        status: "available",
+        message: null,
+        errorContext: null,
+        canRetry: false,
+      };
+    case "building":
+    case "restarting":
+      return {
+        ...shared,
+        status: "downloading",
+        message: null,
+        errorContext: null,
+        canRetry: false,
+      };
+    case "build-failed":
+      return {
+        ...shared,
+        status: "error",
+        message: local.errorMessage ?? "Local build failed.",
+        errorContext: "install",
+        canRetry: true,
+      };
+  }
 }
 
 export interface DesktopUpdateInstallRecord {

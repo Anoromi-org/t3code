@@ -38,6 +38,7 @@ import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
+import * as DesktopLocalSupervisor from "../app/DesktopLocalSupervisor.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
@@ -56,6 +57,7 @@ import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
   createInitialDesktopUpdateState,
+  reduceDesktopUpdateStateFromLocalFeed,
   reduceDesktopUpdateStateOnCheckFailure,
   reduceDesktopUpdateStateOnCheckStart,
   reduceDesktopUpdateStateOnDownloadComplete,
@@ -249,6 +251,7 @@ export class DesktopUpdates extends Context.Service<
     readonly installPrepared: (
       expectedVersion: string,
     ) => Effect.Effect<DesktopPreparedUpdateInstallResult>;
+    readonly dismissLocalRollback: Effect.Effect<DesktopUpdateState>;
   }
 >()("@t3tools/desktop/updates/DesktopUpdates") {}
 
@@ -432,6 +435,7 @@ export const make = Effect.gen(function* () {
   const networkCost = yield* DesktopNetworkCost.DesktopNetworkCost;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const localSupervisor = yield* DesktopLocalSupervisor.DesktopLocalSupervisor;
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
@@ -464,6 +468,88 @@ export const make = Effect.gen(function* () {
   const stateChanges = yield* PubSub.sliding<DesktopUpdateState>(16);
   // Serialize writes and publishes against subscription so snapshots cannot overlap the first change.
   const stateMutex = yield* Semaphore.make(1);
+
+  const syncLocalSupervisorState = Effect.fnUntraced(function* (
+    localState: DesktopLocalSupervisor.LocalSupervisorState,
+    checkedAt?: string | null,
+  ) {
+    const current = yield* Ref.get(updateStateRef);
+    const nextCheckedAt = checkedAt === undefined ? current.checkedAt : checkedAt;
+    const nextState = reduceDesktopUpdateStateFromLocalFeed(current, localState, nextCheckedAt);
+    const sameRollback =
+      (current.localFeed?.rollback === null && nextState.localFeed?.rollback === null) ||
+      (current.localFeed?.rollback?.reason === nextState.localFeed?.rollback?.reason &&
+        current.localFeed?.rollback?.logPath === nextState.localFeed?.rollback?.logPath);
+    if (
+      current.status === nextState.status &&
+      current.message === nextState.message &&
+      current.errorContext === nextState.errorContext &&
+      current.canRetry === nextState.canRetry &&
+      current.checkedAt === nextState.checkedAt &&
+      current.localFeed?.phase === nextState.localFeed?.phase &&
+      current.localFeed?.errorLogPath === nextState.localFeed?.errorLogPath &&
+      sameRollback
+    ) {
+      return current;
+    }
+    yield* setState(nextState);
+    return nextState;
+  });
+
+  const checkLocalCheckoutUpdates = Effect.fn("desktop.updates.checkLocalCheckout")(function* (
+    reason: string,
+  ) {
+    yield* Effect.annotateCurrentSpan({ reason });
+    const current = yield* Ref.get(updateStateRef);
+    if (
+      (yield* Ref.get(desktopState.quitting)) ||
+      !(yield* Ref.get(updaterConfiguredRef)) ||
+      current.localFeed?.phase === "building" ||
+      current.localFeed?.phase === "restarting"
+    ) {
+      return { checked: false, state: current };
+    }
+    if (!(yield* tryStartUpdateAction("check"))) {
+      return { checked: false, state: current };
+    }
+    return yield* Effect.gen(function* () {
+      if (current.status !== "available") {
+        yield* setState(reduceDesktopUpdateStateOnCheckStart(current, yield* currentIsoTimestamp));
+      }
+      yield* logUpdaterInfo("checking local checkout for changes", { reason });
+      const result = yield* localSupervisor.checkForChanges;
+      const nextState = yield* syncLocalSupervisorState(result.state, yield* currentIsoTimestamp);
+      return { checked: result.checked, state: nextState };
+    }).pipe(
+      Effect.onInterrupt(() => setState(current)),
+      Effect.ensuring(finishUpdateAction("check")),
+    );
+  });
+
+  const applyLocalCheckoutUpdate = Effect.fn("desktop.updates.applyLocalCheckout")(function* () {
+    const current = yield* Ref.get(updateStateRef);
+    if (
+      (yield* Ref.get(desktopState.quitting)) ||
+      !(yield* Ref.get(updaterConfiguredRef)) ||
+      current.localFeed?.phase === "building" ||
+      current.localFeed?.phase === "restarting"
+    ) {
+      return { accepted: false, completed: false, failed: false, state: current };
+    }
+    if (!(yield* tryStartUpdateAction("install"))) {
+      return { accepted: false, completed: false, failed: false, state: current };
+    }
+    return yield* Effect.gen(function* () {
+      const result = yield* localSupervisor.restartAndApply;
+      const nextState = yield* syncLocalSupervisorState(result.state);
+      return {
+        accepted: result.accepted,
+        completed: false,
+        failed: result.failed,
+        state: nextState,
+      };
+    }).pipe(Effect.ensuring(finishUpdateAction("install")));
+  });
 
   const emitState = Ref.get(updateStateRef).pipe(
     Effect.flatMap((state) => electronWindow.sendAll(IpcChannels.UPDATE_STATE_CHANNEL, state)),
@@ -1583,10 +1669,43 @@ export const make = Effect.gen(function* () {
       }),
     ),
     emitState,
-    disabledReason: Ref.get(updateStateRef).pipe(
-      Effect.flatMap((state) => resolveStateDisabledReason(state.channel)),
-    ),
+    disabledReason: localSupervisor.isSupervised
+      ? Effect.succeed(Option.none<string>())
+      : Ref.get(updateStateRef).pipe(
+          Effect.flatMap((state) => resolveStateDisabledReason(state.channel)),
+        ),
     configure: Effect.gen(function* () {
+      if (localSupervisor.isSupervised) {
+        const settings = yield* desktopSettings.get;
+        // Remote clients must not push semver release updates onto a local-checkout build.
+        yield* Ref.set(desktopState.canInstallUpdates, false);
+        const { latest, changes } = yield* localSupervisor.subscribe;
+        yield* setState(
+          reduceDesktopUpdateStateFromLocalFeed(
+            createInitialDesktopUpdateState(
+              environment.appVersion,
+              environment.runtimeInfo,
+              settings.updateChannel,
+            ),
+            latest,
+            null,
+          ),
+        );
+        yield* Ref.set(updaterConfiguredRef, true);
+        yield* Stream.runForEach(
+          changes,
+          Effect.fnUntraced(function* (localState) {
+            const checkedAt =
+              localState.phase === "up-to-date" || localState.phase === "changes-available"
+                ? yield* currentIsoTimestamp
+                : undefined;
+            yield* syncLocalSupervisorState(localState, checkedAt);
+          }),
+        ).pipe(Effect.forkScoped);
+        yield* logUpdaterInfo("using local checkout supervisor as desktop update feed");
+        return;
+      }
+
       const context = yield* Effect.context<never>();
       // Runs synchronously up to the first await, so a check's outcome is applied before the
       // check's promise resolves and wakes the actions waiting on it.
@@ -1731,6 +1850,16 @@ export const make = Effect.gen(function* () {
           releaseFloorRef,
           Option.fromNullishOr(options?.minimumVersion),
         );
+        if (localSupervisor.isSupervised) {
+          yield* desktopSettings.setUpdateChannel(nextChannel).pipe(
+            Effect.onError(() => Ref.set(releaseFloorRef, previousFloor)),
+            Effect.mapError(
+              (cause) => new DesktopUpdateChannelPersistenceError({ channel: nextChannel, cause }),
+            ),
+          );
+          return yield* updateState((current) => ({ ...current, channel: nextChannel }));
+        }
+
         const state = yield* Ref.get(updateStateRef);
         const retained = state.downloadedVersion ?? state.availableVersion;
         // A build from another track re-checks, so retrying a track switch finds an older release.
@@ -1772,6 +1901,9 @@ export const make = Effect.gen(function* () {
       options?: { readonly allowDowngrade?: boolean },
     ) {
       yield* Effect.annotateCurrentSpan({ reason });
+      if (localSupervisor.isSupervised) {
+        return yield* checkLocalCheckoutUpdates(reason);
+      }
       if (!(yield* Ref.get(updaterConfiguredRef))) {
         return {
           checked: false,
@@ -1785,6 +1917,10 @@ export const make = Effect.gen(function* () {
       };
     }),
     download: Effect.gen(function* () {
+      if (localSupervisor.isSupervised) {
+        const { accepted, completed, state } = yield* applyLocalCheckoutUpdate();
+        return { accepted, completed, state };
+      }
       const result = yield* downloadAvailableUpdate("explicit");
       return {
         accepted: result.accepted,
@@ -1792,12 +1928,27 @@ export const make = Effect.gen(function* () {
         state: yield* Ref.get(updateStateRef),
       };
     }).pipe(Effect.withSpan("desktop.updates.download")),
-    install: installWithExpectedVersion().pipe(
-      Effect.map(({ accepted, completed, state }) => ({ accepted, completed, state })),
-    ),
+    install: Effect.gen(function* () {
+      if (localSupervisor.isSupervised) {
+        const { accepted, completed, state } = yield* applyLocalCheckoutUpdate();
+        return { accepted, completed, state };
+      }
+      const { accepted, completed, state } = yield* installWithExpectedVersion();
+      return { accepted, completed, state };
+    }),
     installPrepared: Effect.fn("DesktopUpdates.installPrepared")(function (expectedVersion) {
+      if (localSupervisor.isSupervised) {
+        return applyLocalCheckoutUpdate();
+      }
       return installWithExpectedVersion(expectedVersion);
     }),
+    dismissLocalRollback: Effect.gen(function* () {
+      if (!localSupervisor.isSupervised) {
+        return yield* Ref.get(updateStateRef);
+      }
+      const localState = yield* localSupervisor.dismissRollback;
+      return yield* syncLocalSupervisorState(localState);
+    }).pipe(Effect.withSpan("desktop.updates.dismissLocalRollback")),
   });
 });
 

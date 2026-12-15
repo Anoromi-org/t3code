@@ -11,20 +11,21 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
-import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
+import type { DesktopUpdateLocalPhase, DesktopUpdateLocalRollback } from "@t3tools/contracts/ipc";
 
 export const LOCAL_RESTART_EXIT_CODE = 76;
 export const LOCAL_STARTUP_FAILURE_EXIT_CODE = 77;
@@ -36,9 +37,30 @@ const { logInfo, logWarning } = DesktopObservability.makeComponentLogger(
   "desktop-local-supervisor",
 );
 
-const DISABLED_STATE: DesktopLocalBuildState = {
+export interface LocalSupervisorState {
+  readonly supervised: boolean;
+  readonly phase: DesktopUpdateLocalPhase;
+  readonly runningFingerprint: string | null;
+  readonly currentFingerprint: string | null;
+  readonly errorMessage: string | null;
+  readonly errorLogPath: string | null;
+  readonly rollback: DesktopUpdateLocalRollback | null;
+}
+
+export interface LocalSupervisorCheckResult {
+  readonly checked: boolean;
+  readonly state: LocalSupervisorState;
+}
+
+export interface LocalSupervisorRestartResult {
+  readonly accepted: boolean;
+  readonly failed: boolean;
+  readonly state: LocalSupervisorState;
+}
+
+export const DISABLED_LOCAL_SUPERVISOR_STATE: LocalSupervisorState = {
   supervised: false,
-  status: "disabled",
+  phase: "up-to-date",
   runningFingerprint: null,
   currentFingerprint: null,
   errorMessage: null,
@@ -99,10 +121,18 @@ export class DesktopLocalSupervisor extends Context.Service<
   DesktopLocalSupervisor,
   {
     readonly isSupervised: boolean;
-    readonly getState: Effect.Effect<DesktopLocalBuildState>;
-    readonly checkForChanges: Effect.Effect<DesktopLocalBuildState>;
-    readonly restartAndApply: Effect.Effect<DesktopLocalBuildRestartResult>;
-    readonly dismissRollback: Effect.Effect<DesktopLocalBuildState>;
+    readonly getState: Effect.Effect<LocalSupervisorState>;
+    readonly subscribe: Effect.Effect<
+      {
+        readonly latest: LocalSupervisorState;
+        readonly changes: Stream.Stream<LocalSupervisorState>;
+      },
+      never,
+      Scope.Scope
+    >;
+    readonly checkForChanges: Effect.Effect<LocalSupervisorCheckResult>;
+    readonly restartAndApply: Effect.Effect<LocalSupervisorRestartResult>;
+    readonly dismissRollback: Effect.Effect<LocalSupervisorState>;
     readonly markBootstrapComplete: (options?: {
       readonly backendRequired?: boolean;
     }) => Effect.Effect<void>;
@@ -111,13 +141,34 @@ export class DesktopLocalSupervisor extends Context.Service<
   }
 >()("@t3tools/desktop/app/DesktopLocalSupervisor") {}
 
+export const layerDisabled = Layer.succeed(DesktopLocalSupervisor, {
+  isSupervised: false,
+  getState: Effect.succeed(DISABLED_LOCAL_SUPERVISOR_STATE),
+  subscribe: Effect.succeed({
+    latest: DISABLED_LOCAL_SUPERVISOR_STATE,
+    changes: Stream.empty,
+  }),
+  checkForChanges: Effect.succeed({
+    checked: false,
+    state: DISABLED_LOCAL_SUPERVISOR_STATE,
+  }),
+  restartAndApply: Effect.succeed({
+    accepted: false,
+    failed: false,
+    state: DISABLED_LOCAL_SUPERVISOR_STATE,
+  }),
+  dismissRollback: Effect.succeed(DISABLED_LOCAL_SUPERVISOR_STATE),
+  markBootstrapComplete: Effect.fnUntraced(function* () {}),
+  notifyStartupFailure: Effect.fnUntraced(function* () {}),
+  listen: Effect.void,
+});
+
 const make = Effect.gen(function* () {
   const config = yield* DesktopConfig.DesktopConfig;
   const desktopState = yield* DesktopState.DesktopState;
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const shutdown = yield* DesktopShutdown.DesktopShutdown;
   const electronApp = yield* ElectronApp.ElectronApp;
-  const electronWindow = yield* ElectronWindow.ElectronWindow;
 
   const socketPath = Option.getOrNull(config.localSupervisorSocket);
   const isSupervised = config.localSupervised && socketPath !== null;
@@ -125,10 +176,10 @@ const make = Effect.gen(function* () {
   const rollbackReason = Option.getOrNull(config.localRollbackReason);
   const rollbackLogPath = Option.getOrNull(config.localRollbackLogPath);
 
-  const initialState: DesktopLocalBuildState = isSupervised
+  const initialState: LocalSupervisorState = isSupervised
     ? {
         supervised: true,
-        status: "up-to-date",
+        phase: "up-to-date",
         runningFingerprint,
         currentFingerprint: runningFingerprint,
         errorMessage: null,
@@ -136,21 +187,27 @@ const make = Effect.gen(function* () {
         rollback:
           rollbackReason !== null ? { reason: rollbackReason, logPath: rollbackLogPath } : null,
       }
-    : DISABLED_STATE;
+    : DISABLED_LOCAL_SUPERVISOR_STATE;
 
   const stateRef = yield* Ref.make(initialState);
+  const stateChanges = yield* PubSub.sliding<LocalSupervisorState>(16);
+  // Serialize writes and publishes against subscription so snapshots cannot overlap the first change.
+  const stateMutex = yield* Semaphore.make(1);
   const bootstrapCompleteRef = yield* Ref.make(false);
   const backendReadyRef = yield* Ref.make(false);
   const readySentRef = yield* Ref.make(false);
   const failureExitingRef = yield* Ref.make(false);
 
-  const setStateAndBroadcast = Effect.fnUntraced(function* (
-    update: (current: DesktopLocalBuildState) => DesktopLocalBuildState,
-  ) {
-    const next = yield* Ref.updateAndGet(stateRef, update);
-    yield* electronWindow.sendAll(IpcChannels.LOCAL_BUILD_STATE_CHANNEL, next);
-    return next;
-  });
+  const setStateAndPublish = (
+    update: (current: LocalSupervisorState) => LocalSupervisorState,
+  ): Effect.Effect<LocalSupervisorState> =>
+    stateMutex.withPermits(1)(
+      Effect.gen(function* () {
+        const next = yield* Ref.updateAndGet(stateRef, update);
+        yield* PubSub.publish(stateChanges, next);
+        return next;
+      }),
+    );
 
   const requestSupervisor = (
     payload: Record<string, unknown>,
@@ -208,42 +265,43 @@ const make = Effect.gen(function* () {
 
   const checkForChanges = Effect.fn("desktop.localSupervisor.checkForChanges")(function* () {
     const current = yield* Ref.get(stateRef);
-    if (!isSupervised || current.status === "building" || current.status === "restarting") {
-      return current;
+    if (!isSupervised || current.phase === "building" || current.phase === "restarting") {
+      return { checked: false, state: current };
     }
     const reply = yield* requestSupervisor({ type: "check-changes" });
     if (!reply || reply.ok !== true) {
-      return yield* Ref.get(stateRef);
+      return { checked: false, state: yield* Ref.get(stateRef) };
     }
     const changed = reply.changed === true;
     const currentFingerprint =
       typeof reply.currentFingerprint === "string"
         ? reply.currentFingerprint
         : current.currentFingerprint;
-    const nextStatus = changed
-      ? current.status === "build-failed" && currentFingerprint === current.currentFingerprint
+    const nextPhase: DesktopUpdateLocalPhase = changed
+      ? current.phase === "build-failed" && currentFingerprint === current.currentFingerprint
         ? "build-failed"
         : "changes-available"
       : "up-to-date";
 
     if (
-      nextStatus === current.status &&
+      nextPhase === current.phase &&
       currentFingerprint === current.currentFingerprint &&
-      (nextStatus === "build-failed" ||
+      (nextPhase === "build-failed" ||
         (current.errorMessage === null && current.errorLogPath === null))
     ) {
-      return current;
+      return { checked: true, state: current };
     }
 
-    return yield* setStateAndBroadcast((prev) => {
-      if (prev.status === "building" || prev.status === "restarting") return prev;
+    const next = yield* setStateAndPublish((prev) => {
+      if (prev.phase === "building" || prev.phase === "restarting") return prev;
       return {
         ...prev,
-        status: nextStatus,
+        phase: nextPhase,
         currentFingerprint,
-        ...(nextStatus !== "build-failed" ? { errorMessage: null, errorLogPath: null } : {}),
+        ...(nextPhase !== "build-failed" ? { errorMessage: null, errorLogPath: null } : {}),
       };
     });
+    return { checked: true, state: next };
   });
 
   const triggerRestartExit = Effect.gen(function* () {
@@ -261,45 +319,42 @@ const make = Effect.gen(function* () {
 
   const restartAndApply = Effect.fn("desktop.localSupervisor.restartAndApply")(function* () {
     const current = yield* Ref.get(stateRef);
-    if (!isSupervised) {
-      return { accepted: false, state: current };
-    }
-    if (current.status === "building" || current.status === "restarting") {
-      return { accepted: false, state: current };
+    if (!isSupervised || current.phase === "building" || current.phase === "restarting") {
+      return { accepted: false, failed: false, state: current };
     }
 
-    yield* setStateAndBroadcast((prev) => ({
+    yield* setStateAndPublish((prev) => ({
       ...prev,
-      status: "building",
+      phase: "building",
       errorMessage: null,
       errorLogPath: null,
     }));
 
     const reply = yield* requestSupervisor({ type: "rebuild-and-restart" }, REBUILD_IPC_TIMEOUT_MS);
     if (reply && reply.ok === true && reply.action === "restart") {
-      const restartingState = yield* setStateAndBroadcast((prev) => ({
+      const restartingState = yield* setStateAndPublish((prev) => ({
         ...prev,
-        status: "restarting",
+        phase: "restarting",
         errorMessage: null,
         errorLogPath: null,
       }));
       yield* triggerRestartExit;
-      return { accepted: true, state: restartingState };
+      return { accepted: true, failed: false, state: restartingState };
     }
 
-    const failedState = yield* setStateAndBroadcast((prev) => ({
+    const failedState = yield* setStateAndPublish((prev) => ({
       ...prev,
-      status: "build-failed",
+      phase: "build-failed",
       errorMessage: reply?.error ?? "Could not reach the local build supervisor.",
       errorLogPath: typeof reply?.logPath === "string" ? reply.logPath : null,
     }));
-    return { accepted: false, state: failedState };
+    return { accepted: true, failed: true, state: failedState };
   });
 
   const dismissRollback = Effect.fn("desktop.localSupervisor.dismissRollback")(function* () {
     const current = yield* Ref.get(stateRef);
     if (!isSupervised || current.rollback === null) return current;
-    return yield* setStateAndBroadcast((prev) => ({ ...prev, rollback: null }));
+    return yield* setStateAndPublish((prev) => ({ ...prev, rollback: null }));
   });
 
   const listen: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
@@ -347,6 +402,13 @@ const make = Effect.gen(function* () {
   return DesktopLocalSupervisor.of({
     isSupervised,
     getState: Ref.get(stateRef),
+    subscribe: stateMutex.withPermits(1)(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(stateChanges);
+        const latest = yield* Ref.get(stateRef);
+        return { latest, changes: Stream.fromSubscription(subscription) };
+      }),
+    ),
     checkForChanges: checkForChanges(),
     restartAndApply: restartAndApply(),
     dismissRollback: dismissRollback(),
