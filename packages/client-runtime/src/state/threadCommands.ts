@@ -65,6 +65,7 @@ import {
   reorderPinnedThread,
   reorderActiveThread,
   setThreadAutoSettle,
+  setThreadMuted,
   settleThread,
   snoozeThread,
   startThreadTurn,
@@ -315,6 +316,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     setBot: threadCommand("set-bot", setThreadBot),
     updateBotWatchlist: threadCommand("update-bot-watchlist", updateThreadBotWatchlist),
     updateBotPins: threadCommand("update-bot-pins", updateThreadBotPins),
+    setMuted: threadCommand("set-muted", setThreadMuted),
     mergeBack: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:merge-back",
       execute: mergeThreadBack,
@@ -495,6 +497,10 @@ export function createThreadEnvironmentAtoms<R, E>(
       "snooze",
     ),
     setAutoSettle: optimistic.wrap(commands.setAutoSettle, ThreadShellUpdates.setAutoSettle),
+    setMuted: optimistic.wrap(commands.setMuted, (input) => (thread) => ({
+      ...thread,
+      muted: input.muted,
+    })),
     pin: optimistic.wrap(commands.pin, ThreadShellUpdates.pin),
     unpin: optimistic.wrap(commands.unpin, () => ThreadShellUpdates.unpin),
     reorderPin: optimistic.wrap(commands.reorderPin, ThreadShellUpdates.reorderPin),

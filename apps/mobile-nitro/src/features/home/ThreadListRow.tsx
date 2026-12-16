@@ -392,6 +392,7 @@ export interface ThreadRowContext {
   readonly snoozePresets: ReadonlyArray<SnoozePresetSetting> | undefined;
   readonly pinningSupported: boolean;
   readonly autoSettleOptOutSupported: boolean;
+  readonly muteSupported?: boolean;
   readonly titleRegenerationSupported: boolean;
   readonly reorderSupported: boolean;
   readonly searchMatch: EnvironmentThreadSearchMatch | undefined;
@@ -927,13 +928,19 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         ) : undefined
       }
       topTrailing={
-        props.hasQueuedMessages || props.pinned || hostPressure !== null ? (
+        props.hasQueuedMessages ||
+        props.pinned ||
+        thread.muted === true ||
+        hostPressure !== null ? (
           <>
             {props.hasQueuedMessages ? (
               <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
             ) : null}
             {props.pinned ? (
               <Icon name="pin" size={11} color={tone.muted} opacity={fadeOpacity} />
+            ) : null}
+            {thread.muted === true ? (
+              <Icon name="bell.slash" size={11} color={tone.muted} opacity={fadeOpacity} />
             ) : null}
             {hostPressure === null ? null : (
               <ThreadHostPressureIcon
@@ -1092,6 +1099,9 @@ function defaultThreadCard(
           ) : null}
           {props.pinned ? (
             <Icon name="pin" size={11} color={tone.muted} opacity={fadeOpacity} />
+          ) : null}
+          {thread.muted === true ? (
+            <Icon name="bell.slash" size={11} color={tone.muted} opacity={fadeOpacity} />
           ) : null}
           {live.hostPressure === null ? null : (
             <ThreadHostPressureIcon
@@ -1374,6 +1384,12 @@ function ThreadListRowView(props: ThreadRowData) {
         return;
       case "auto-settle:disabled":
         void Actions.setThreadAutoSettle(thread, false);
+        return;
+      case "mute":
+        void Actions.setThreadMuted(thread, true);
+        return;
+      case "unmute":
+        void Actions.setThreadMuted(thread, false);
         return;
       case "move-up":
         void Actions.moveThread(thread, "up");
@@ -1803,6 +1819,7 @@ function ThreadListRowView(props: ThreadRowData) {
             />
           )}
         </View>
+        {thread.muted === true ? <Icon name="bell.slash" size={11} color={tone.muted} /> : null}
         {hostPressure === null ? null : (
           <ThreadHostPressureIcon
             note={hostPressure}
@@ -1927,7 +1944,7 @@ function ThreadListRowView(props: ThreadRowData) {
       actions={swipeActionSpecs}
       hasActions={canSwipe}
       compact={variant !== "card"}
-      resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.pinnedAt}:${canSwipe}:${customButtons?.primary}:${customButtons?.secondary}`}
+      resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.pinnedAt}:${thread.muted === true}:${canSwipe}:${customButtons?.primary}:${customButtons?.secondary}`}
       background={
         sidebarPane ? theme.drawer : context.selected ? theme.splitSelection : theme.screen
       }
@@ -2082,6 +2099,21 @@ function threadRowMenu(input: {
       ]
     : [];
   const secondaryMeta: RowMenuAction[] = [
+    ...(context.muteSupported === true
+      ? [
+          thread.muted === true
+            ? {
+                id: "unmute",
+                title: m(msg({ context: "verb, thread action" })`Unmute`),
+                image: "bell",
+              }
+            : {
+                id: "mute",
+                title: m(msg({ context: "verb, thread action" })`Mute`),
+                image: "bell.slash",
+              },
+        ]
+      : []),
     ...(canMarkThreadUnread(thread)
       ? [{ id: "mark-unread", title: m(msg("Mark unread")), image: "envelope.badge" }]
       : []),

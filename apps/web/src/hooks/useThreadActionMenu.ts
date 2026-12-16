@@ -66,6 +66,7 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import { readEnvironmentSupportsThreadMute } from "../state/entities";
 
 function failureToast(title: string, error: unknown, m: M) {
   toastManager.add(
@@ -101,6 +102,7 @@ export function useThreadActionMenu(input: {
     pinThread,
     confirmAndUnpinThread,
     setThreadAutoSettle,
+    setThreadMuted,
     archiveThread,
     deleteThread,
     markThreadUnread,
@@ -142,6 +144,7 @@ export function useThreadActionMenu(input: {
       autoSettleOptOut: readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
       snooze: configLoaded,
       pinning: configLoaded,
+      mute: readEnvironmentSupportsThreadMute(threadRef.environmentId),
       titleRegeneration: configLoaded,
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
@@ -161,6 +164,7 @@ export function useThreadActionMenu(input: {
         ...(groups ? { grouped: !!thread.group, groups } : {}),
         branch: thread.branch ?? null,
         isPinned: thread.pinnedAt != null,
+        isMuted: thread.muted === true,
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
@@ -311,6 +315,16 @@ export function useThreadActionMenu(input: {
           );
           return;
         }
+        case "mute":
+          await reportFailure(m(msg("Failed to mute thread")), () =>
+            setThreadMuted(threadRef, true),
+          );
+          return;
+        case "unmute":
+          await reportFailure(m(msg("Failed to unmute thread")), () =>
+            setThreadMuted(threadRef, false),
+          );
+          return;
         case "auto-settle:enabled":
         case "auto-settle:disabled":
           await reportFailure(m(msg("Failed to update auto-settle")), () =>

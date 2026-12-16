@@ -135,6 +135,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "latestRunQuiet"
     | "latestRunStopRequested"
     | "modelSelection"
+    | "muted"
     | "pendingBackgroundTasks"
     | "pendingRuntimeRequest"
     | "settledOverride"
@@ -152,6 +153,7 @@ export function projectThreadAwarenessV2(
   const { environmentId, project, thread } = input;
   const sideChat = thread.lineage.sideChat === true;
   if (!sideChat && !isListedThreadLineage(thread.lineage)) return null;
+  if (thread.muted === true) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
   const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest);
   if (phase === null) {

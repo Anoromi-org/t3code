@@ -638,6 +638,45 @@ export async function setThreadAutoSettle(input: Thread, enabled: boolean) {
   return true;
 }
 
+export async function setThreadMuted(input: Thread, muted: boolean) {
+  const thread = liveThread(input);
+  const title = muted ? m(msg("Could not mute thread")) : m(msg("Could not unmute thread"));
+  if (!checkPermission(thread, title)) return false;
+  const capabilities = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId)
+    ?.environment.capabilities;
+  if (capabilities?.threadMute !== true) {
+    alert(
+      title,
+      m(
+        msg(
+          "This environment's server does not support muting threads yet. Update the server to use Mute.",
+        ),
+      ),
+    );
+    return false;
+  }
+  impactHaptic();
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.setMuted,
+    { environmentId: thread.environmentId, input: { threadId: thread.id, muted } },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure") {
+    alert(
+      title,
+      failureText(
+        result.cause,
+        muted
+          ? m(msg("The thread could not be muted."))
+          : m(msg("The thread could not be unmuted.")),
+      ),
+    );
+    return false;
+  }
+  return true;
+}
+
 const titleRegenerationsInFlight = new Set<string>();
 
 export async function regenerateThreadTitle(input: Thread) {

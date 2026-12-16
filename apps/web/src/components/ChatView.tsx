@@ -675,6 +675,7 @@ export default function ChatView(props: ChatViewProps) {
     reportFailure: false,
   });
   const updateThreadBotWatchlist = useOrchestrationCommand(threadEnvironment.updateBotWatchlist);
+  const setThreadMuted = useOrchestrationCommand(threadEnvironment.setMuted);
   const allThreadShells = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
@@ -3376,6 +3377,21 @@ export default function ChatView(props: ChatViewProps) {
                       {gt`Open bot`}
                     </Button>
                   ) : null}
+                  {activeThreadShell?.muted === true && canOperateThread ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => {
+                        void setThreadMuted({
+                          environmentId: activeThread.environmentId,
+                          input: { threadId: activeThread.id, muted: false },
+                        });
+                      }}
+                    >
+                      {gt({ context: "verb, unmute the thread" })`Unmute`}
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     size="xs"
@@ -3397,6 +3413,40 @@ export default function ChatView(props: ChatViewProps) {
               ),
             },
           ];
+    const manuallyMutedItems: ComposerBannerStackItem[] =
+      isServerThread &&
+      activeThread !== undefined &&
+      activeThreadShell?.muted === true &&
+      activeManagingBot === null
+        ? [
+            {
+              id: `thread-muted:${activeThread.id}`,
+              variant: "default",
+              group: "attention",
+              icon: <BellOffIcon className="size-3.5 text-muted-foreground" />,
+              title: gt`Muted · notifications silenced`,
+              ...(canOperateThread
+                ? {
+                    actions: (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => {
+                          void setThreadMuted({
+                            environmentId: activeThread.environmentId,
+                            input: { threadId: activeThread.id, muted: false },
+                          });
+                        }}
+                      >
+                        {gt({ context: "verb, unmute the thread" })`Unmute`}
+                      </Button>
+                    ),
+                  }
+                : {}),
+            },
+          ]
+        : [];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
@@ -3408,6 +3458,7 @@ export default function ChatView(props: ChatViewProps) {
         ...freshSessionItems,
         ...heldSendItems,
         ...botManagedItems,
+        ...manuallyMutedItems,
         ...systemComposerBannerItems,
         ...handoffItems,
       ];
@@ -3422,6 +3473,7 @@ export default function ChatView(props: ChatViewProps) {
       ...freshSessionItems,
       ...heldSendItems,
       ...botManagedItems,
+      ...manuallyMutedItems,
       ...systemComposerBannerItems,
       ...handoffItems,
       branchMismatchBannerItem(

@@ -38,7 +38,10 @@ export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRu
     | undefined;
 };
 
-export type ThreadListRowStatusInput = ThreadListStatusInput & ThreadUnseenCompletionInput;
+export type ThreadListRowStatusInput = ThreadListStatusInput &
+  ThreadUnseenCompletionInput & {
+    readonly muted?: boolean | undefined;
+  };
 
 export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolean {
   // A scheduled check that said nothing has no result to mark Done, but the one before it may.

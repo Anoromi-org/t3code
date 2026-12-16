@@ -1330,6 +1330,30 @@ it.effect("catches up after startup without polling after success", () =>
   }),
 );
 
+it.effect(
+  "suppresses mobile push notifications for manually muted threads without affecting bot-watched muting",
+  () =>
+    Effect.gen(function* () {
+      const manuallyMuted = shell({ status: "completed", muted: true });
+      const { relay, publications } = yield* makeTestRelay({
+        catchUpThreads: [manuallyMuted],
+        readShell: (id) => Effect.succeed(id === THREAD_ID ? manuallyMuted : null),
+      });
+      yield* relay.start();
+      yield* TestClock.adjust("1 second");
+      yield* relay.drain;
+      assert.equal(publications.length, 0);
+
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state),
+        [null],
+      );
+    }),
+);
+
 it.effect("suppresses mobile push notifications for bot-watched threads and quiet bot wakes", () =>
   Effect.gen(function* () {
     const botThreadId = ThreadId.make("thread-bot");

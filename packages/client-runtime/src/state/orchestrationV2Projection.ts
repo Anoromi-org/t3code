@@ -453,6 +453,7 @@ export function applyOrchestrationV2ProjectionEvent(
     case "thread.unpinned":
     case "thread.pin-reordered":
     case "thread.metadata-updated":
+      return { ...base, thread: event.payload, updatedAt: event.payload.updatedAt };
     case "thread.runtime-mode-updated":
     case "thread.interaction-mode-updated":
     case "thread.model-selection-updated":

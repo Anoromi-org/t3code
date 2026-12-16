@@ -507,6 +507,7 @@ export function resolveProjectFolderDot(
   let hasUnread = false;
   let hasWorking = false;
   for (const thread of threads) {
+    if (thread.muted === true) continue;
     const status = resolveThreadListRowStatus(thread);
     if (
       status === "input" ||

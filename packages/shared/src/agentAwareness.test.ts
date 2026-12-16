@@ -28,6 +28,7 @@ describe("projectThreadAwarenessV2", () => {
         | "latestRunBackgroundWake"
         | "latestRunStopRequested"
         | "status"
+        | "muted"
         | "pendingBackgroundTasks"
         | "pendingRuntimeRequest"
         | "lineage"
@@ -286,5 +287,15 @@ describe("projectThreadAwarenessV2", () => {
         }),
       }),
     ).toMatchObject({ phase: "running", headline: "Agent is working" });
+  });
+
+  it("suppresses awareness for manually muted threads", () => {
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({ status: "completed", muted: true }),
+      }),
+    ).toBeNull();
   });
 });

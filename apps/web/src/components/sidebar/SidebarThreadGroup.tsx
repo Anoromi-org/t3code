@@ -110,6 +110,7 @@ function resolveHeadingStatus(
   let best: { status: ThreadListStatus; unread: boolean; goal: boolean; rank: number } | null =
     null;
   for (const thread of members) {
+    if (thread.muted === true) continue;
     const lastVisitedAt = resolveThreadLastVisitedAt(
       thread.lastVisitedAt,
       localLastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],

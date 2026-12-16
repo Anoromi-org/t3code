@@ -375,7 +375,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
       reason: "project-not-found",
     };
   }
-  if (input.thread.value.mutedByBot === true) {
+  if (input.thread.value.mutedByBot === true || input.thread.value.muted === true) {
     return {
       projectId: input.thread.value.projectId,
       state: null,
@@ -440,7 +440,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
   const projectById = new Map(input.projects.map((project) => [project.id, project]));
   return input.threads
     .filter((thread) => {
-      if (thread.mutedByBot === true) return false;
+      if (thread.mutedByBot === true || thread.muted === true) return false;
       // Publishing a waiting subagent republishes its top-level thread.
       if (subagentUserWait(thread) !== null) return true;
       const project = projectById.get(thread.projectId);

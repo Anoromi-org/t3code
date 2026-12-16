@@ -261,6 +261,7 @@ export interface EnvironmentThreadShell {
     | import("@t3tools/contracts/orchestrationV2").OrchestrationV2LimitRecovery
     | null;
   readonly pinnedAt: string | null;
+  readonly muted?: boolean;
   readonly bot?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2ThreadBotConfig;
   readonly autoSettleDisabledAt?: string | null;
   readonly pinOrderKey: string | null;
@@ -453,6 +454,7 @@ export function presentThreadShell(
     snoozedAt: nullableIso(thread.snoozedAt ?? null),
     limitRecovery: thread.limitRecovery ?? null,
     pinnedAt: nullableIso(thread.pinnedAt ?? null),
+    muted: thread.muted === true,
     ...(bot === undefined ? {} : { bot }),
     autoSettleDisabledAt: nullableIso(thread.autoSettleDisabledAt ?? null),
     pinOrderKey: thread.pinOrderKey ?? null,

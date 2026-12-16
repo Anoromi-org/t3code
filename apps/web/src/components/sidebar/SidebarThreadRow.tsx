@@ -1131,8 +1131,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     topStatus: rawTopStatus,
   } = resolveSidebarThreadStatus(thread, lastVisitedAt, props.wokeAt, gt);
   const managingBotName = props.managingBotName ?? null;
+  const isManuallyMuted = thread.muted === true && managingBotName === null;
   const shouldRecede =
-    (managingBotName !== null && !props.isActive && !isSelected) ||
+    ((managingBotName !== null || isManuallyMuted) && !props.isActive && !isSelected) ||
     shouldRecedeThreadListRow({
       status,
       isUnread,
@@ -1140,6 +1141,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       isActive: props.isActive,
       isSelected,
     });
+  const effectiveRawTopStatus =
+    isManuallyMuted && rawTopStatus !== null
+      ? {
+          ...rawTopStatus,
+          className: "text-muted-foreground/75",
+        }
+      : rawTopStatus;
   const topStatus =
     managingBotName !== null
       ? rawTopStatus !== null
@@ -1159,7 +1167,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             icon: "muted" as const,
             className: "text-muted-foreground/70",
           }
-      : rawTopStatus;
+      : effectiveRawTopStatus;
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -1576,6 +1584,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     )
   ) : null;
 
+  const mutedIndicator = isManuallyMuted ? (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          aria-label={gt({ context: "thread status: notifications muted" })`Muted`}
+          data-testid={`sidebar-muted-indicator-${thread.id}`}
+          className="inline-flex shrink-0 items-center text-muted-foreground/65"
+        />
+      }
+      side="top"
+      label={gt({ context: "thread status: notifications muted" })`Muted`}
+    >
+      <BellOffIcon aria-hidden className="size-3 shrink-0" />
+    </SharedTooltipTrigger>
+  ) : null;
+
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
   );
@@ -1744,8 +1769,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <TopStatusIcon icon={topStatus.icon} className="size-4" />
         {topStatus.label}
       </SharedTooltipTrigger>
-    ) : rawTopStatus ? (
-      <ThreadTopStatusLabel topStatus={rawTopStatus} status={status} thread={thread} />
+    ) : effectiveRawTopStatus ? (
+      <ThreadTopStatusLabel topStatus={effectiveRawTopStatus} status={status} thread={thread} />
     ) : null
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
@@ -2115,6 +2140,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
             {botPinsIndicator}
             {pinIndicator}
+            {mutedIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
@@ -2341,6 +2367,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   label for the wider row controls. */}
               {botPinsIndicator}
               {pinIndicator}
+              {mutedIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>

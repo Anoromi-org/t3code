@@ -6855,9 +6855,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     snooze: command.limitRecovery.snooze ?? previousRecovery?.snooze ?? false,
                     requestId: command.commandId,
                   };
+          const isMuteOnlyUpdate =
+            command.muted !== undefined &&
+            command.title === undefined &&
+            command.regenerateTitle === undefined &&
+            command.branch === undefined &&
+            command.worktreePath === undefined &&
+            command.limitRecovery === undefined &&
+            command.linkedPullRequest === undefined;
           return {
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
+            ...(command.muted === undefined ? {} : { muted: command.muted }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
@@ -6908,7 +6917,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
-            updatedAt: now,
+            updatedAt: isMuteOnlyUpdate ? thread.updatedAt : now,
           };
         }
         case "thread.pull-request.link":
