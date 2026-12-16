@@ -24,6 +24,7 @@ export type ScheduleDraft = {
   /** ISO time for a one-time run. Empty until the user picks the "Once" mode. */
   readonly runAt: string;
   readonly weekdays: ReadonlyArray<number>;
+  readonly catchUp: boolean;
   readonly intervalMinutes: string;
   readonly signature: ScheduledTaskWebhookSignature | null;
   readonly maxDeliveryAgeMinutes: string;
@@ -40,6 +41,7 @@ export const DEFAULT_SCHEDULE: ScheduleDraft = {
   timeOfDay: "09:00",
   runAt: "",
   weekdays: [1, 2, 3, 4, 5],
+  catchUp: false,
   intervalMinutes: "15",
   signature: null,
   maxDeliveryAgeMinutes: "",
@@ -59,6 +61,7 @@ export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): Sch
         weekdays: task.schedule.weekdays?.length
           ? [...new Set(task.schedule.weekdays)].sort((a, b) => a - b)
           : [0, 1, 2, 3, 4, 5, 6],
+        catchUp: task.schedule.catchUp === true,
       };
     case "once":
       return { ...DEFAULT_SCHEDULE, mode: "once", runAt: task.schedule.runAt };
@@ -161,6 +164,7 @@ export function scheduleFromDraft(draft: ScheduleDraft): ScheduledTaskUpsertSche
     type: "fixed_time",
     timeOfDay: draft.timeOfDay,
     ...(weekdays.length === 7 ? {} : { weekdays }),
+    ...(draft.catchUp ? { catchUp: true } : {}),
   };
 }
 
@@ -232,9 +236,11 @@ export function describeSchedule(
     : resolve(msg("Every day"));
   const zone = scheduleTimeZoneLabel(timeZone, task.nextRunAt);
   const time = formatTime(task.schedule.timeOfDay);
-  return zone === undefined
-    ? resolve(msg`${{ days }} at ${{ time }}`)
-    : resolve(msg`${{ days }} at ${{ time }} ${{ zone }}`);
+  const base =
+    zone === undefined
+      ? resolve(msg`${{ days }} at ${{ time }}`)
+      : resolve(msg`${{ days }} at ${{ time }} ${{ zone }}`);
+  return task.schedule.catchUp === true ? resolve(msg`${{ schedule: base }} · catches up`) : base;
 }
 
 const MINUTE = 60_000;

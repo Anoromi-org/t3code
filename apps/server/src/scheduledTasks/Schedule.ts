@@ -74,7 +74,8 @@ export function isSameSchedule(a: ScheduledTaskSchedule, b: ScheduledTaskSchedul
     bTime !== null &&
     aTime.hour === bTime.hour &&
     aTime.minute === bTime.minute &&
-    weekdayKey(a.weekdays) === weekdayKey(b.weekdays)
+    weekdayKey(a.weekdays) === weekdayKey(b.weekdays) &&
+    Boolean(a.catchUp) === Boolean(b.catchUp)
   );
 }
 
@@ -89,9 +90,26 @@ export function isMissedFixedTimeRun(
   return DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) > MISSED_FIXED_TIME_GRACE_MS;
 }
 
+function sameDayFixedTimeSlot(
+  schedule: Extract<ScheduledTaskSchedule, { readonly type: "fixed_time" }>,
+  now: DateTime.DateTime,
+): DateTime.DateTime | null {
+  const time = parseTimeOfDay(schedule.timeOfDay);
+  if (time === null) return null;
+  const weekdays =
+    schedule.weekdays && schedule.weekdays.length > 0 ? new Set(schedule.weekdays) : null;
+  if (weekdays !== null && !weekdays.has(DateTime.toParts(now).weekDay)) return null;
+  const slot = DateTime.mutate(now, (date) => {
+    date.setUTCHours(time.hour, time.minute, 0, 0);
+  });
+  return DateTime.toEpochMillis(slot) <= DateTime.toEpochMillis(now) ? slot : null;
+}
+
 /**
- * The fixed-time slot that `now` is no more than the grace period past, if any. A server
- * back after missing one slot can still be on time for a later one.
+ * The fixed-time slot that `now` is still eligible to run, if any: within the grace
+ * period after its scheduled time, or (when `catchUp` is enabled) earlier on the same
+ * matching local calendar day. A server back after missing one slot can still catch a
+ * later one.
  */
 export function currentFixedTimeSlot(
   schedule: ScheduledTaskSchedule,
@@ -99,9 +117,29 @@ export function currentFixedTimeSlot(
 ): DateTime.DateTime | null {
   if (schedule.type !== "fixed_time") return null;
   // The search starts after `from`, so start just before the earliest slot still on time.
-  const slot = nextScheduledRunAt(
+  const inGrace = nextScheduledRunAt(
     schedule,
     DateTime.subtract(now, { milliseconds: MISSED_FIXED_TIME_GRACE_MS + 1 }),
   );
-  return slot !== null && DateTime.toEpochMillis(slot) <= DateTime.toEpochMillis(now) ? slot : null;
+  if (inGrace !== null && DateTime.toEpochMillis(inGrace) <= DateTime.toEpochMillis(now)) {
+    return inGrace;
+  }
+  if (schedule.catchUp !== true) return null;
+  return sameDayFixedTimeSlot(schedule, now);
+}
+
+/**
+ * Resolves the due slot to run for a task whose `dueAt <= now`, or `null` if the
+ * scheduled run was missed and no later slot is eligible to run now.
+ */
+export function resolveDueFixedTimeSlot(
+  schedule: ScheduledTaskSchedule,
+  dueAt: DateTime.DateTime,
+  now: DateTime.DateTime,
+): DateTime.DateTime | null {
+  if (!isMissedFixedTimeRun(schedule, dueAt, now)) return dueAt;
+  const slot = currentFixedTimeSlot(schedule, now);
+  return slot !== null && DateTime.toEpochMillis(slot) >= DateTime.toEpochMillis(dueAt)
+    ? slot
+    : null;
 }

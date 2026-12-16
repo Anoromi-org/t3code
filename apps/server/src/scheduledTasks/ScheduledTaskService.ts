@@ -73,9 +73,9 @@ import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2Pe
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   currentFixedTimeSlot,
-  isMissedFixedTimeRun,
   isSameSchedule,
   nextScheduledRunAt,
+  resolveDueFixedTimeSlot,
 } from "./Schedule.ts";
 import {
   redactHeaders,
@@ -1788,9 +1788,7 @@ export const layer = Layer.effect(
           ({ task, dueAt }) =>
             Effect.suspend(() => {
               // A missed slot does not skip a later one the server is back in time for.
-              const slot = isMissedFixedTimeRun(task.schedule, dueAt, now)
-                ? currentFixedTimeSlot(task.schedule, now)
-                : dueAt;
+              const slot = resolveDueFixedTimeSlot(task.schedule, dueAt, now);
               return slot === null
                 ? rescheduleMissedRun(
                     task,

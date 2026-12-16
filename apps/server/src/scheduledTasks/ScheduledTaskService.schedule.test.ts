@@ -483,6 +483,176 @@ it.effect("a fixed-time slot missed while the server was off shows on the task",
 );
 
 it.effect(
+  "a fixed-time task with catchUp runs once when booting late on a matching day and respects weekdays and recovery",
+  () =>
+    Effect.gen(function* () {
+      const at = (day: number, hour: number, minute = 0) =>
+        DateTime.makeZonedUnsafe(
+          { year: 2026, month: 7, day, hour, minute, second: 0, millisecond: 0 },
+          { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true },
+        );
+      // 2026-07-01 is Wednesday, 02 Thu, 03 Fri, 04 Sat, 05 Sun, 06 Mon.
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(1, 11, 30)));
+      const launches = yield* Ref.make<ReadonlyArray<string>>([]);
+      const sql = yield* SqlClient.SqlClient;
+      const withServer = <A, E>(
+        effect: Effect.Effect<A, E, ScheduledTaskService.ScheduledTaskService>,
+      ) =>
+        effect.pipe(
+          Effect.provide(
+            Layer.fresh(
+              makeScheduledTaskServiceLayer({
+                sql,
+                decorateLaunch: (real) => ({
+                  ...real,
+                  isNonGitProject: () => Effect.succeed(false),
+                  launch: (input) =>
+                    Ref.update(launches, (titles) => [...titles, input.title]).pipe(
+                      Effect.as(makeStubLaunchResult(ThreadId.make("thread-catch-up"), input)),
+                    ),
+                }),
+              }),
+            ),
+          ),
+        );
+
+      const { dailyId, weekdayId } = yield* withServer(
+        Effect.gen(function* () {
+          const service = yield* ScheduledTaskService.ScheduledTaskService;
+          // Brand-new task created after today's 09:00 schedules tomorrow, not immediately.
+          const { task: daily } = yield* service.upsert(
+            yield* decodeUpsertInput({
+              title: "Daily catch-up",
+              prompt: "Run daily summary.",
+              enabled: true,
+              schedule: { type: "fixed_time", timeOfDay: "09:00", catchUp: true },
+              projectId: "project-catch-up",
+              workspaceStrategy: { type: "root" },
+              modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            }),
+          );
+          const { task: weekday } = yield* service.upsert(
+            yield* decodeUpsertInput({
+              title: "Weekday catch-up",
+              prompt: "Run weekday standup.",
+              enabled: true,
+              schedule: {
+                type: "fixed_time",
+                timeOfDay: "09:00",
+                weekdays: [1, 2, 3, 4, 5],
+                catchUp: true,
+              },
+              projectId: "project-catch-up",
+              workspaceStrategy: { type: "root" },
+              modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            }),
+          );
+          expect(daily.nextRunAt).toBe(DateTime.formatIso(DateTime.toUtc(at(2, 9, 0))));
+          expect(weekday.nextRunAt).toBe(DateTime.formatIso(DateTime.toUtc(at(2, 9, 0))));
+          yield* TestClock.adjust("6 seconds");
+          return { dailyId: daily.id, weekdayId: weekday.id };
+        }),
+      );
+      expect(yield* Ref.get(launches)).toEqual([]);
+
+      // Off across Thursday 09:00; boots Thursday 11:30 (2.5 hours late): both fire once and do not double-fire.
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(2, 11, 30)));
+      const afterThursday = yield* withServer(
+        Effect.gen(function* () {
+          const service = yield* ScheduledTaskService.ScheduledTaskService;
+          yield* TestClock.adjust("6 seconds");
+          yield* TestClock.adjust("6 seconds");
+          return (yield* service.list()).tasks;
+        }),
+      );
+      expect((yield* Ref.get(launches)).toSorted()).toEqual(["Daily catch-up", "Weekday catch-up"]);
+      const thuDaily = afterThursday.find((task) => task.id === dailyId);
+      const thuWeekday = afterThursday.find((task) => task.id === weekdayId);
+      expect(thuDaily?.nextRunAt).toBe(DateTime.formatIso(DateTime.toUtc(at(3, 9, 0))));
+      expect(thuWeekday?.nextRunAt).toBe(DateTime.formatIso(DateTime.toUtc(at(3, 9, 0))));
+
+      // Off across Friday 09:00; boots Saturday 11:00:
+      // - Daily catch-up coalesces Fri+Sat into 1 Saturday run (advances to Sunday 09:00).
+      // - Weekday catch-up does NOT fire on Saturday and skips cleanly to Monday 09:00.
+      yield* Ref.set(launches, []);
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(4, 11, 0)));
+      const afterSaturday = yield* withServer(
+        Effect.gen(function* () {
+          const service = yield* ScheduledTaskService.ScheduledTaskService;
+          yield* TestClock.adjust("6 seconds");
+          return (yield* service.list()).tasks;
+        }),
+      );
+      expect(yield* Ref.get(launches)).toEqual(["Daily catch-up"]);
+      expect(afterSaturday.find((task) => task.id === dailyId)?.nextRunAt).toBe(
+        DateTime.formatIso(DateTime.toUtc(at(5, 9, 0))),
+      );
+      expect(afterSaturday.find((task) => task.id === weekdayId)?.nextRunAt).toBe(
+        DateTime.formatIso(DateTime.toUtc(at(6, 9, 0))),
+      );
+
+      // Multi-day outage for Daily (off Sun July 5, Mon July 6, Tue July 7; boots Wed July 8 at 14:00):
+      // coalesces into a single run for Wednesday and advances to Thursday 09:00.
+      yield* Ref.set(launches, []);
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(8, 14, 0)));
+      const afterOutage = yield* withServer(
+        Effect.gen(function* () {
+          const service = yield* ScheduledTaskService.ScheduledTaskService;
+          yield* TestClock.adjust("6 seconds");
+          return (yield* service.list()).tasks;
+        }),
+      );
+      expect((yield* Ref.get(launches)).toSorted()).toEqual(["Daily catch-up", "Weekday catch-up"]);
+      expect(afterOutage.find((task) => task.id === dailyId)?.nextRunAt).toBe(
+        DateTime.formatIso(DateTime.toUtc(at(9, 9, 0))),
+      );
+
+      // Crash recovery: if today's catch-up run already dispatched (accepted receipt present) before
+      // crashing as 'running', restart on the same day must NOT double-fire today's slot.
+      yield* Ref.set(launches, []);
+      const acceptedAt = at(9, 10, 0);
+      const acceptedIso = DateTime.formatIso(DateTime.toUtc(acceptedAt));
+      yield* sql`
+        UPDATE scheduled_tasks
+        SET last_run_status = 'running',
+            last_run_at = ${acceptedIso},
+            next_run_at = ${DateTime.formatIso(DateTime.toUtc(at(9, 9, 0)))}
+        WHERE task_id = ${dailyId}
+      `;
+      yield* sql`
+        INSERT INTO orchestration_command_receipts
+          (command_id, aggregate_kind, aggregate_id, command_type, accepted_at, result_sequence, status, error)
+        VALUES (
+          ${`scheduled-task:${dailyId}:${DateTime.toEpochMillis(acceptedAt)}:scheduled`},
+          'thread',
+          'thread-catch-up',
+          'thread.launch',
+          ${acceptedIso},
+          1,
+          'accepted',
+          NULL
+        )
+      `;
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(9, 11, 30)));
+      const afterRecoveredReceipt = yield* withServer(
+        Effect.gen(function* () {
+          const service = yield* ScheduledTaskService.ScheduledTaskService;
+          yield* TestClock.adjust("6 seconds");
+          return (yield* service.list()).tasks;
+        }),
+      );
+      expect(yield* Ref.get(launches)).toEqual(["Weekday catch-up"]);
+      expect(afterRecoveredReceipt.find((task) => task.id === dailyId)?.nextRunAt).toBe(
+        DateTime.formatIso(DateTime.toUtc(at(10, 9, 0))),
+      );
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
   "holds a fresh-session occurrence while the previous one awaits its background work",
   () =>
     Effect.gen(function* () {

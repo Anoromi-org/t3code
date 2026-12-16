@@ -44,6 +44,11 @@ const ScheduledTaskFixedTimeSchedule = Schema.Struct({
       description: "Default: every day.",
     }),
   ),
+  catchUp: Schema.optional(
+    Schema.Boolean.annotate({
+      description: "Run once on startup if today's time was missed.",
+    }),
+  ),
 });
 
 const ISO_WITH_OFFSET =

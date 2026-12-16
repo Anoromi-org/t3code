@@ -1129,6 +1129,32 @@ function ScheduledTaskEditor(props: {
                 );
               })}
             </View>
+            <View key="catch-up">
+              <View
+                layout={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  minHeight: 52,
+                  paddingLeft: 18,
+                  paddingRight: 18,
+                  paddingTop: 8,
+                  paddingBottom: 4,
+                }}
+              >
+                <Text fontSize={17} color={theme.foreground} layout={{ flex: 1 }}>
+                  {m(msg("Catch up if missed today"))}
+                </Text>
+                <Switch
+                  value={draft.schedule.catchUp}
+                  disabled={disabled}
+                  onChange={(catchUp) => updateSchedule({ catchUp })}
+                />
+              </View>
+              <Caption>
+                {m(msg("Run once on startup if the environment was off at the scheduled time."))}
+              </Caption>
+            </View>
           </>
         ) : draft.schedule.mode === "once" ? (
           <ValueRow

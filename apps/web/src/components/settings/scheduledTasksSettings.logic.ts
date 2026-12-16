@@ -73,20 +73,25 @@ export function scheduleLabel(
     .toSorted((a, b) => a - b);
   const time = formatTimeOfDay(schedule.timeOfDay, timestampFormat);
   const zone = scheduleTimeZoneLabel(timeZone, runAt);
+  let base: string;
   if (weekdays.length === 0 || weekdays.length === 7) {
-    return zone === undefined
-      ? resolve(msg`Daily at ${{ time }}`)
-      : resolve(msg`Daily at ${{ time }} ${{ zone }}`);
+    base =
+      zone === undefined
+        ? resolve(msg`Daily at ${{ time }}`)
+        : resolve(msg`Daily at ${{ time }} ${{ zone }}`);
+  } else if (weekdays.length === 5 && weekdays.every((day) => day >= 1 && day <= 5)) {
+    base =
+      zone === undefined
+        ? resolve(msg`Weekdays at ${{ time }}`)
+        : resolve(msg`Weekdays at ${{ time }} ${{ zone }}`);
+  } else {
+    const days = weekdays.map((day) => weekdayShortLabel(day, locale)).join(", ");
+    base =
+      zone === undefined
+        ? resolve(msg`${{ days }} at ${{ time }}`)
+        : resolve(msg`${{ days }} at ${{ time }} ${{ zone }}`);
   }
-  if (weekdays.length === 5 && weekdays.every((day) => day >= 1 && day <= 5)) {
-    return zone === undefined
-      ? resolve(msg`Weekdays at ${{ time }}`)
-      : resolve(msg`Weekdays at ${{ time }} ${{ zone }}`);
-  }
-  const days = weekdays.map((day) => weekdayShortLabel(day, locale)).join(", ");
-  return zone === undefined
-    ? resolve(msg`${{ days }} at ${{ time }}`)
-    : resolve(msg`${{ days }} at ${{ time }} ${{ zone }}`);
+  return schedule.catchUp === true ? resolve(msg`${{ schedule: base }} · catches up`) : base;
 }
 
 export function matchesScheduledTaskScope(
@@ -138,6 +143,7 @@ export interface DraftState {
   /** The stored ISO run time, sent back unchanged when the field was not edited. */
   readonly savedRunAt: string;
   readonly weekdays: ReadonlySet<number>;
+  readonly catchUp: boolean;
   readonly projectId: string;
   readonly threadId: string;
   /** The thread the form opened with, so a save can tell a cleared destination from an unbound one. */
@@ -319,6 +325,7 @@ export function scheduleFromDraft(
     type: "fixed_time",
     timeOfDay: draft.timeOfDay,
     ...(selectedEveryDay ? {} : { weekdays: [...draft.weekdays].toSorted() }),
+    ...(draft.catchUp ? { catchUp: true } : {}),
   };
 }
 
@@ -351,6 +358,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     runAt: schedule.type === "once" ? toDateTimeLocalValue(new Date(schedule.runAt)) : "",
     savedRunAt: schedule.type === "once" ? schedule.runAt : "",
     weekdays,
+    catchUp: schedule.type === "fixed_time" && schedule.catchUp === true,
     projectId: task.projectId,
     threadId: task.threadId ?? "",
     savedThreadId: task.threadId ?? "",

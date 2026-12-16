@@ -2678,6 +2678,8 @@
   "9f0a7987478b5887": "Schedule",
   "686852c3d9caee81": "Time uses the environment's time zone, which may differ from your phone's.",
   "f2fa64d0e10aef83": "Time",
+  "d4c78ef63bd76081": "Catch up if missed today",
+  "5c847a3bd1ad4916": "Run once on startup if the environment was off at the scheduled time.",
   "65acb2ad23d2a8eb": "Date",
   "c5e83111413c49b7": "Minutes between runs",
   "8c5341faff9a2780": "Intervals must be at least 1 minute. Update this interval before saving.",
@@ -3295,6 +3297,7 @@
   "4ca0309557e3e88e": ["Once, ", ["date"], " at ", ["time"]],
   "d233ff3336e524e0": [["days"], " at ", ["time"]],
   "40a6e4f62efd2581": [["days"], " at ", ["time"], " ", ["zone"]],
+  "79a3f383781bfc3f": [["schedule"], " · catches up"],
   "652b56316179c8ac": "Every week",
   "dfa48ee9d2d04b19": [
     [
@@ -12029,6 +12032,8 @@
   "3c5185df378edef9": "Runs only when every filter matches. Other requests are logged as filtered. Separate “is one of” values with commas; a value can't contain a comma.",
   "d1a74724f70edb0b": "This task no longer exists.",
   "c191069dded46bcc": "This environment is disconnected. Reconnect before saving.",
+  "40a5ece98bf59e8e": "Catch up if missed today",
+  "700639cfb0a5cb14": "Run once on startup if the environment was off at the scheduled time.",
   "0d15db4c81851479": "Requests with the same key run only once within 7 days.",
   "a5bbe09b0c89d86c": "Coalescing runs the latest payload when the window from the first delivery closes. Empty keys run normally.",
   "0e2233fb297f7c07": "Intervals must be at least 1 minute. Update this interval before saving.",
