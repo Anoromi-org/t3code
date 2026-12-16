@@ -1032,6 +1032,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,
+    setThreadMuted,
     archiveThread,
     deleteThread,
   } = useThreadActions();
@@ -2217,6 +2218,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  const attemptSetMuted = (threadRef: ScopedThreadRef, muted: boolean) => {
+    void (async () => {
+      const result = await setThreadMuted(threadRef, muted);
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: muted ? gt`Failed to mute thread` : gt`Failed to unmute thread`,
+            description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+          }),
+        );
+      }
+    })();
+  };
   const attemptUnpin = (
     threadRef: ScopedThreadRef,
     confirmation?: ReturnType<typeof requestThreadGroupUnpinConfirmation>,
@@ -3289,6 +3305,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   : {}),
                 branch: thread.branch ?? null,
                 isPinned,
+                isMuted: thread.muted === true,
                 isSettled,
                 isSnoozed,
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
@@ -3315,6 +3332,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   settlement: configLoaded,
                   snooze: configLoaded,
                   pinning: configLoaded,
+                  mute:
+                    serverConfigs.get(thread.environmentId)?.environment.capabilities.threadMute ===
+                    true,
                   titleRegeneration: configLoaded,
                 },
                 snoozePresets,
@@ -3374,6 +3394,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "unpin":
             attemptUnpin(threadRef);
+            return;
+          case "mute":
+            attemptSetMuted(threadRef, true);
+            return;
+          case "unmute":
+            attemptSetMuted(threadRef, false);
             return;
           case "turn-into-project": {
             const result = await turnThreadIntoProject(threadRef);

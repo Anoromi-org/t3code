@@ -13,6 +13,8 @@ export type ThreadActionMenuId =
   | "project-settings"
   | "pin"
   | "unpin"
+  | "mute"
+  | "unmute"
   | "settle"
   | "unsettle"
   | "auto-settle"
@@ -117,6 +119,7 @@ export interface ThreadActionMenuState {
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
   readonly isPinned: boolean;
+  readonly isMuted?: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
@@ -131,6 +134,7 @@ export interface ThreadActionMenuState {
     readonly autoSettleOptOut: boolean;
     readonly snooze: boolean;
     readonly pinning: boolean;
+    readonly mute?: boolean;
     readonly titleRegeneration: boolean;
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
@@ -409,6 +413,19 @@ export function buildSidebarThreadMenuItems(
               },
         ]
       : []),
+    ...(state.supports.mute
+      ? [
+          state.isMuted === true
+            ? {
+                id: "unmute" as const,
+                label: resolve(msg({ context: "verb, unmute the thread" })`Unmute`),
+              }
+            : {
+                id: "mute" as const,
+                label: resolve(msg({ context: "verb, mute the thread" })`Mute`),
+              },
+        ]
+      : []),
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
       : []),
@@ -601,6 +618,13 @@ export function buildThreadActionMenuItems(
                 disabled: !state.canSnoozeNow,
                 children: snoozeChildren(state.snoozePresets, resolve),
               },
+        ]
+      : []),
+    ...(state.supports.mute
+      ? [
+          state.isMuted === true
+            ? { id: "unmute" as const, label: resolve(msg("Unmute thread")), icon: "bell" }
+            : { id: "mute" as const, label: resolve(msg("Mute thread")), icon: "bell-off" },
         ]
       : []),
     ...(state.grouped !== undefined

@@ -1198,6 +1198,7 @@ function ChatsContent() {
         pinningSupported: listEnvironments.pinningEnvironmentIds.has(environmentId),
         autoSettleOptOutSupported:
           listEnvironments.autoSettleOptOutEnvironmentIds.has(environmentId),
+        muteSupported: listEnvironments.muteEnvironmentIds.has(environmentId),
         titleRegenerationSupported:
           listEnvironments.titleRegenerationEnvironmentIds.has(environmentId),
         reorderSupported: pinned

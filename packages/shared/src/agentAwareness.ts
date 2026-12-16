@@ -121,6 +121,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "latestRunQuiet"
     | "latestRunStopRequested"
     | "modelSelection"
+    | "muted"
     | "pendingBackgroundTasks"
     | "pendingRuntimeRequest"
     | "settledOverride"
@@ -137,6 +138,7 @@ export function projectThreadAwarenessV2(
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
   if (!isListedThreadLineage(thread.lineage)) return null;
+  if (thread.muted === true) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
   const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest);
   if (phase === null) {

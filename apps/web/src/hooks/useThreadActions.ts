@@ -53,6 +53,7 @@ import {
   readDelegatedUnderParent,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsThreadMute,
   readEnvironmentThreadRefs,
   readProject,
   readProjects,
@@ -175,6 +176,26 @@ export class ThreadAutoSettleOptOutUnsupportedError extends Schema.TaggedError<T
     return [
       msg(
         "This environment's server does not support turning auto-settle off per thread yet. Update the server to use it.",
+      ),
+    ];
+  }
+}
+
+export class ThreadMuteUnsupportedError extends Schema.TaggedError<ThreadMuteUnsupportedError>()(
+  "ThreadMuteUnsupportedError",
+  {
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  },
+) {
+  override get message(): string {
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [
+      msg(
+        "This environment's server does not support muting threads yet. Update the server to use Mute.",
       ),
     ];
   }
@@ -365,6 +386,9 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const setThreadAutoSettleMutation = useOrchestrationCommand(threadEnvironment.setAutoSettle, {
+    reportFailure: false,
+  });
+  const setThreadMutedMutation = useOrchestrationCommand(threadEnvironment.setMuted, {
     reportFailure: false,
   });
   const reorderPinnedThreadMutation = useOrchestrationCommand(threadEnvironment.reorderPin, {
@@ -933,6 +957,23 @@ export function useThreadActions() {
     });
   };
 
+  const setThreadMuted = async (target: ScopedThreadRef, muted: boolean) => {
+    if (!readEnvironmentSupportsThreadMute(target.environmentId)) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new ThreadMuteUnsupportedError({
+            environmentId: target.environmentId,
+            threadId: target.threadId,
+          }),
+        ),
+      );
+    }
+    return setThreadMutedMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, muted },
+    });
+  };
+
   const sendPin = async (target: ScopedThreadRef, opts: { orderKey?: string | null } = {}) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
@@ -1255,6 +1296,7 @@ export function useThreadActions() {
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,
+    setThreadMuted,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({
         environmentId: target.environmentId,

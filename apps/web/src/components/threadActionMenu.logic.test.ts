@@ -24,6 +24,7 @@ const baseState: ThreadActionMenuState = {
     autoSettleOptOut: true,
     snooze: true,
     pinning: true,
+    mute: true,
     titleRegeneration: true,
   },
   snoozePresets: [
@@ -41,12 +42,14 @@ describe("buildThreadActionMenuItems", () => {
         isPinned: reversed,
         isSettled: reversed,
         isSnoozed: reversed,
+        isMuted: reversed,
       });
       const expected = reversed
         ? [
             "unpin",
             "unsettle",
             "unsnooze",
+            "unmute",
             "rename",
             "regenerate-title",
             "auto-settle",
@@ -57,6 +60,7 @@ describe("buildThreadActionMenuItems", () => {
             "pin",
             "settle",
             "snooze",
+            "mute",
             "rename",
             "regenerate-title",
             "auto-settle",
@@ -82,6 +86,21 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
   });
+
+  it("toggles mute and unmute items with bell icons", () => {
+    const unmuted = buildThreadActionMenuItems({ ...baseState, isMuted: false });
+    expect(unmuted.find((item) => item.id === "mute")).toMatchObject({
+      id: "mute",
+      label: "Mute thread",
+      icon: "bell-off",
+    });
+    const muted = buildThreadActionMenuItems({ ...baseState, isMuted: true });
+    expect(muted.find((item) => item.id === "unmute")).toMatchObject({
+      id: "unmute",
+      label: "Unmute thread",
+      icon: "bell",
+    });
+  });
 });
 
 describe("buildSidebarThreadMenuItems", () => {
@@ -104,6 +123,7 @@ describe("buildSidebarThreadMenuItems", () => {
       ]);
     expect(disabled(items)).toEqual([
       "pin",
+      "mute",
       "rename",
       "regenerate-title",
       "organize",

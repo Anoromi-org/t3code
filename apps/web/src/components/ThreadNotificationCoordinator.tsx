@@ -113,6 +113,16 @@ export function startThreadNotifications(
     setNotificationBadge(pending.size);
   };
   // Visits are only recorded while a window is focused, so a later visit means another client read it.
+  const closePendingForThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    const key = threadKey({ environmentId, threadId });
+    closeToasts((toastKey) => toastKey === key);
+    const tag = threadNotificationTag(environmentId, threadId);
+    const entry = pending.get(tag);
+    if (entry === undefined) return;
+    entry.notification.close();
+    pending.delete(tag);
+    setNotificationBadge(pending.size);
+  };
   const closeVisitedPending = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
     const tag = threadNotificationTag(environmentId, thread.id);
     const entry = pending.get(tag);
@@ -362,7 +372,11 @@ export function startThreadNotifications(
       };
       next.set(thread.id, state);
       changed.push([prior, state]);
-      closeVisitedPending(environmentId, thread);
+      if (thread.muted === true || botWatchedThreadIds.has(thread.id)) {
+        closePendingForThread(environmentId, thread.id);
+      } else {
+        closeVisitedPending(environmentId, thread);
+      }
     }
     entry.reconnecting = false;
     entry.previous = next;
@@ -375,7 +389,7 @@ export function startThreadNotifications(
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
           !inProjectScope(environmentId, state.thread),
-        muted: botWatchedThreadIds.has(state.thread.id),
+        muted: state.thread.muted === true || botWatchedThreadIds.has(state.thread.id),
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }

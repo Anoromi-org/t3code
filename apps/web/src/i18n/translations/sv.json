@@ -7873,6 +7873,8 @@
   "a2443e01cb5501bc": "Det gick inte att markera tråden som ej klar",
   "99b72aeecee88e20": "Det gick inte att väcka tråden",
   "aaaf9d1c347e7d96": "Det gick inte att fästa tråden",
+  "1df994f4324e7ed4": "Det gick inte att tysta tråden",
+  "4bb8158523c79f68": "Det gick inte att slå på aviseringar för tråden",
   "00659cc1f70ba570": "Det gick inte att lossa tråden",
   "b06495be9eda6e6c": "Det gick inte att ändra ordningen på aktiva trådar",
   "dff11c9fb579760b": "Det gick inte att ändra ordningen på fästa trådar",
@@ -8657,6 +8659,8 @@
   "f3d6329e49155a25": "Markera tråden som ej klar",
   "62430a10261a50af": "Markera tråden som klar",
   "b4ed06cfd051c3f4": "Väck tråd",
+  "5faabdd0dcd8782e": "Slå på aviseringar för tråd",
+  "2da38b7aafd7a9b9": "Tysta tråd",
   "05c1a270adf3cba8": "Snooza",
   "c15e52da0ef2e91b": "Flytta till grupp…",
   "acddde18cffaf642": "Flytta till grupp",
@@ -8943,6 +8947,7 @@
   "2fe165f267edbf80": "Den här miljöns server stöder inte snooze än. Uppdatera servern för att använda Snooza.",
   "57496b93966ad0f7": "Den här tråden väntar på dig. Svara på den väntande begäran innan du snoozar den.",
   "c773f8ffc9995bd7": "Den här miljöns server stöder inte att stänga av automatisk markering som klar per tråd än. Uppdatera servern för att använda det.",
+  "7e51979fb767485b": "Servern för den här miljön stöder inte tystning av trådar ännu. Uppdatera servern för att använda Tysta.",
   "9ade536105186bfc": "Den här miljöns server stöder inte fästning än. Uppdatera servern för att använda Fäst.",
   "9f6d295cdaf7958b": "Den här miljöns server stöder inte att ändra ordning på fästa trådar än. Uppdatera servern för att ändra ordningen.",
   "3b890173a6021412": "Uppdatera den här miljöns server för att ändra ordning på aktiva trådar.",
@@ -21545,6 +21550,7 @@
   "615d2fdc0a93bb24": "Väckt",
   "3289313a9cc92802": "Klar",
   "915c92ecde05b381": "Väntar",
+  "b583fa077771d00d": "Tystad",
   "231c9f85d96ddef0": ["Ärende ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [
@@ -23436,6 +23442,7 @@
   "73d28359cd450c43": "Byt namn…",
   "1d0c0c1419decff5": "Fäst",
   "aefb74928bd5de6a": "Markera som klar",
+  "e221467427a39603": "Tysta",
   "4412f47232ce48f8": "Lämna över",
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "41c31c6ea26aba37": "Organisera",
@@ -23753,7 +23760,9 @@
   "38cff4f1fa314e4a": "Återställ",
   "a89c5bd5a756b71e": ["Tystad · bevakas av ", ["bot"]],
   "8d7f717587d4fea0": "Öppna bot",
+  "e89a79d23ca39b91": "Slå på ljudet",
   "4b7c261bed05981a": "Sluta bevaka",
+  "e0fb34b27527cb4d": "Tystad · aviseringar tystade",
   "a82582eb0a904a85": "Visa botens fästa objekt",
   "deb01784de51d32e": [
     [

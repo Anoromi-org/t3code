@@ -20,6 +20,8 @@ import sym_arrow_up_right from "./android/arrow-up-right.svg";
 import sym_arrow_up_right_circle from "./android/arrow-up-right-circle.svg";
 import sym_arrow_forward_up from "./android/arrow-forward-up.svg";
 import sym_atom from "./android/atom.svg";
+import sym_bell from "./android/bell.svg";
+import sym_bell_off from "./android/bell-off.svg";
 import sym_bell_ringing from "./android/bell-ringing.svg";
 import sym_bolt from "./android/bolt.svg";
 import sym_book from "./android/book.svg";
@@ -181,6 +183,8 @@ export const androidSymbolIcons: Record<string, ImageLoader> = {
   "arrow.uturn.backward": sym_arrow_back_up,
   "arrow.uturn.forward": sym_arrow_forward_up,
   atom: sym_atom,
+  bell: sym_bell,
+  "bell.slash": sym_bell_off,
   "bell.badge": sym_bell_ringing,
   "bolt.circle": sym_bolt,
   "bolt.horizontal.circle": sym_bolt,

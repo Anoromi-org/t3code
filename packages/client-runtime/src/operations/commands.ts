@@ -170,6 +170,11 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly regenerateTitle?: boolean;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly expectedEmpty?: boolean;
+  readonly muted?: boolean;
+}
+
+export interface SetThreadMutedInput extends ThreadCommandInput {
+  readonly muted: boolean;
 }
 
 export interface SetThreadRuntimeModeInput extends ThreadCommandInput {
@@ -829,7 +834,8 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
-      input.limitRecovery !== undefined
+      input.limitRecovery !== undefined ||
+      input.muted !== undefined
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
@@ -844,6 +850,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
         ...(input.linkedPullRequest === undefined
           ? {}
           : { linkedPullRequest: input.linkedPullRequest }),
+        ...(input.muted === undefined ? {} : { muted: input.muted }),
       });
     }
     if (input.modelSelection !== undefined) {
@@ -857,6 +864,17 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
     return result ?? { sequence: 0 };
   },
 );
+
+export const setThreadMuted = Effect.fn("EnvironmentCommands.setThreadMuted")(function* (
+  input: SetThreadMutedInput,
+) {
+  return yield* dispatch({
+    type: "thread.metadata.update",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    muted: input.muted,
+  });
+});
 
 export const setThreadRuntimeMode = Effect.fn("EnvironmentCommands.setThreadRuntimeMode")(
   function* (input: SetThreadRuntimeModeInput) {

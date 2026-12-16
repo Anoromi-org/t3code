@@ -57,6 +57,13 @@ function environmentSupportsAutoSettleOptOut(
   );
 }
 
+function environmentSupportsThreadMute(environmentId: EnvironmentThreadShell["environmentId"]) {
+  return (
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .threadMute === true
+  );
+}
+
 type ThreadListAction = "archive" | "unarchive" | "delete" | "settle" | "unsettle";
 
 const ACTION_FAILURES: Record<ThreadListAction, string> = {
@@ -284,6 +291,7 @@ export function useThreadListActions(): {
     thread: EnvironmentThreadShell,
     enabled: boolean,
   ) => Promise<boolean>;
+  readonly setThreadMuted: (thread: EnvironmentThreadShell, muted: boolean) => Promise<boolean>;
   readonly moveThread: (
     thread: EnvironmentThreadShell,
     direction: ThreadMoveDestination,
@@ -323,6 +331,9 @@ export function useThreadListActions(): {
   const unpinMutation = useAtomCommand(threadEnvironment.unpin, { reportFailure: false });
   const markUnreadMutation = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
   const setAutoSettleMutation = useAtomCommand(threadEnvironment.setAutoSettle, {
+    reportFailure: false,
+  });
+  const setMutedMutation = useAtomCommand(threadEnvironment.setMuted, {
     reportFailure: false,
   });
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
@@ -733,6 +744,39 @@ export function useThreadListActions(): {
         error instanceof Error && errorDisplayMessage(error, m) !== null
           ? (errorDisplayMessage(error, m) ?? error.message)
           : m(msg("The auto-settle setting could not be changed.")),
+      );
+      return false;
+    }
+    return true;
+  };
+  const setThreadMuted = async (thread: EnvironmentThreadShell, muted: boolean) => {
+    const title = muted ? m(msg("Could not mute thread")) : m(msg("Could not unmute thread"));
+    if (!checkThreadOperationPermission(m, thread, title)) return false;
+    if (!environmentSupportsThreadMute(thread.environmentId)) {
+      Dialog.alert(
+        title,
+        m(
+          msg(
+            "This environment's server does not support muting threads yet. Update the server to use Mute.",
+          ),
+        ),
+      );
+      return false;
+    }
+    selectionHaptic();
+    const result = await setMutedMutation({
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id, muted },
+    });
+    if (result._tag === "Failure") {
+      const error = Cause.squash(result.cause);
+      Dialog.alert(
+        title,
+        error instanceof Error && errorDisplayMessage(error, m) !== null
+          ? (errorDisplayMessage(error, m) ?? error.message)
+          : muted
+            ? m(msg("The thread could not be muted."))
+            : m(msg("The thread could not be unmuted.")),
       );
       return false;
     }
@@ -1771,6 +1815,9 @@ export function useThreadListActions(): {
     ),
     setThreadAutoSettle: useStableCallback((thread: EnvironmentThreadShell, enabled: boolean) =>
       setThreadAutoSettle(liveThread(thread), enabled),
+    ),
+    setThreadMuted: useStableCallback((thread: EnvironmentThreadShell, muted: boolean) =>
+      setThreadMuted(liveThread(thread), muted),
     ),
     moveThread: useStableCallback(moveThread),
     renameThread: useStableCallback((thread: EnvironmentThreadShell) =>

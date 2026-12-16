@@ -7935,6 +7935,8 @@
   "a2443e01cb5501bc": "Falha ao reabrir a thread",
   "99b72aeecee88e20": "Falha ao despertar a thread",
   "aaaf9d1c347e7d96": "Falha ao fixar a thread",
+  "1df994f4324e7ed4": "Falha ao silenciar a thread",
+  "4bb8158523c79f68": "Falha ao reativar notificações da thread",
   "00659cc1f70ba570": "Falha ao desafixar a thread",
   "b06495be9eda6e6c": "Falha ao reordenar as threads ativas",
   "dff11c9fb579760b": "Falha ao reordenar as threads fixadas",
@@ -8739,6 +8741,8 @@
   "f3d6329e49155a25": "Reabrir thread",
   "62430a10261a50af": "Concluir thread",
   "b4ed06cfd051c3f4": "Despertar thread",
+  "5faabdd0dcd8782e": "Reativar notificações da thread",
+  "2da38b7aafd7a9b9": "Silenciar thread",
   "05c1a270adf3cba8": "Adiar",
   "c15e52da0ef2e91b": "Mover para o grupo…",
   "acddde18cffaf642": "Mover para o grupo",
@@ -9027,6 +9031,7 @@
   "2fe165f267edbf80": "O servidor deste ambiente ainda não permite adiar threads. Atualize o servidor para usar Adiar.",
   "57496b93966ad0f7": "Esta thread está aguardando você. Responda à solicitação pendente antes de adiá-la.",
   "c773f8ffc9995bd7": "O servidor deste ambiente ainda não permite desativar a conclusão automática por thread. Atualize o servidor para usar este recurso.",
+  "7e51979fb767485b": "O servidor deste ambiente ainda não oferece suporte para silenciar threads. Atualize o servidor para usar Silenciar.",
   "9ade536105186bfc": "O servidor deste ambiente ainda não permite fixar threads. Atualize o servidor para usar Fixar.",
   "9f6d295cdaf7958b": "O servidor deste ambiente ainda não permite reordenar threads fixadas. Atualize o servidor para reordená-las.",
   "3b890173a6021412": "Atualize o servidor deste ambiente para reordenar as threads ativas.",
@@ -21678,6 +21683,7 @@
   "615d2fdc0a93bb24": "Despertou",
   "3289313a9cc92802": "Pronta",
   "915c92ecde05b381": "Pendente",
+  "b583fa077771d00d": "Silenciada",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [
@@ -23604,6 +23610,7 @@
   "73d28359cd450c43": "Renomear…",
   "1d0c0c1419decff5": "Fixar",
   "aefb74928bd5de6a": "Concluir",
+  "e221467427a39603": "Silenciar",
   "4412f47232ce48f8": "Transferir",
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "41c31c6ea26aba37": "Organizar",
@@ -23925,7 +23932,9 @@
   "38cff4f1fa314e4a": "Restaurar",
   "a89c5bd5a756b71e": ["Silenciada · acompanhada por ", ["bot"]],
   "8d7f717587d4fea0": "Abrir bot",
+  "e89a79d23ca39b91": "Reativar",
   "4b7c261bed05981a": "Deixar de acompanhar",
+  "e0fb34b27527cb4d": "Silenciada · notificações silenciadas",
   "a82582eb0a904a85": "Mostrar itens fixados do bot",
   "deb01784de51d32e": [
     [

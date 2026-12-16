@@ -8703,6 +8703,8 @@
   "a2443e01cb5501bc": "Nie udało się cofnąć dokończenia wątku",
   "99b72aeecee88e20": "Nie udało się wybudzić wątku",
   "aaaf9d1c347e7d96": "Nie udało się przypiąć wątku",
+  "1df994f4324e7ed4": "Nie udało się wyciszyć wątku",
+  "4bb8158523c79f68": "Nie udało się wyłączyć wyciszenia wątku",
   "00659cc1f70ba570": "Nie udało się odpiąć wątku",
   "b06495be9eda6e6c": "Nie udało się zmienić kolejności aktywnych wątków",
   "dff11c9fb579760b": "Nie udało się zmienić kolejności przypiętych wątków",
@@ -9641,6 +9643,8 @@
   "f3d6329e49155a25": "Cofnij dokończenie wątku",
   "62430a10261a50af": "Dokończ wątek",
   "b4ed06cfd051c3f4": "Wybudź wątek",
+  "5faabdd0dcd8782e": "Wyłącz wyciszenie wątku",
+  "2da38b7aafd7a9b9": "Wycisz wątek",
   "05c1a270adf3cba8": "Uśpij",
   "c15e52da0ef2e91b": "Przenieś do grupy…",
   "acddde18cffaf642": "Przenieś do grupy",
@@ -9959,6 +9963,7 @@
   "2fe165f267edbf80": "Serwer tego środowiska nie obsługuje jeszcze usypiania. Zaktualizuj serwer, aby używać funkcji Uśpij.",
   "57496b93966ad0f7": "Ten wątek czeka na Ciebie. Odpowiedz na oczekujące żądanie przed jego uśpieniem.",
   "c773f8ffc9995bd7": "Serwer tego środowiska nie obsługuje jeszcze wyłączania automatycznego dokańczania per wątek. Zaktualizuj serwer, aby z tego korzystać.",
+  "7e51979fb767485b": "Serwer tego środowiska nie obsługuje jeszcze wyciszania wątków. Zaktualizuj serwer, aby korzystać z wyciszania.",
   "9ade536105186bfc": "Serwer tego środowiska nie obsługuje jeszcze przypinania. Zaktualizuj serwer, aby użyć Przypnij.",
   "9f6d295cdaf7958b": "Serwer tego środowiska nie obsługuje jeszcze zmieniania kolejności przypiętych wątków. Zaktualizuj serwer, aby zmieniać kolejność przypięć.",
   "3b890173a6021412": "Zaktualizuj serwer tego środowiska, aby zmieniać kolejność aktywnych wątków.",
@@ -23258,6 +23263,7 @@
   "615d2fdc0a93bb24": "Obudzony",
   "3289313a9cc92802": "Gotowe",
   "915c92ecde05b381": "Oczekujące",
+  "b583fa077771d00d": "Wyciszono",
   "231c9f85d96ddef0": ["Zgłoszenie ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [
@@ -25266,6 +25272,7 @@
   "73d28359cd450c43": "Zmień nazwę…",
   "1d0c0c1419decff5": "Przypnij",
   "aefb74928bd5de6a": "Dokończ",
+  "e221467427a39603": "Wycisz",
   "4412f47232ce48f8": "Przekaż",
   "5ca008b1629ffacb": ["Pull requesty: ", ["count"]],
   "41c31c6ea26aba37": "Organizuj",
@@ -25599,7 +25606,9 @@
   "38cff4f1fa314e4a": "Przywróć",
   "a89c5bd5a756b71e": ["Wyciszono · obserwuje ", ["bot"]],
   "8d7f717587d4fea0": "Otwórz bota",
+  "e89a79d23ca39b91": "Wyłącz wyciszenie",
   "4b7c261bed05981a": "Przestań obserwować",
+  "e0fb34b27527cb4d": "Wyciszono · powiadomienia wyciszone",
   "a82582eb0a904a85": "Pokaż przypięcia bota",
   "deb01784de51d32e": [
     [

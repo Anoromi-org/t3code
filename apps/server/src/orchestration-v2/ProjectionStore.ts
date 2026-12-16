@@ -1370,6 +1370,11 @@ export function applyToProjection(
     case "thread.unpinned":
     case "thread.pin-reordered":
     case "thread.metadata-updated":
+      return {
+        ...base,
+        thread: event.payload,
+        updatedAt: event.payload.updatedAt,
+      };
     case "thread.runtime-mode-updated":
     case "thread.interaction-mode-updated":
     case "thread.model-selection-updated":
@@ -2411,6 +2416,7 @@ export function threadShellFromProjection(
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
+    muted: projection.thread.muted === true,
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: projection.thread.pinOrderKey ?? null,
@@ -2696,6 +2702,7 @@ function shellFromState(input: {
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
+    muted: input.state.thread.muted === true,
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: input.state.thread.pinOrderKey ?? null,
@@ -12702,6 +12709,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 title: state.thread.title,
                 lineage: state.thread.lineage,
                 ...(bot === undefined ? {} : { bot }),
+                muted: state.thread.muted === true,
                 mutedByBot: watchedByBotIds.has(state.thread.id),
                 ...(state.thread.delegatedFrom == null
                   ? {}

@@ -124,6 +124,7 @@ function makeFullThreadShell(
     snoozedAt: null,
     limitRecovery: null,
     pinnedAt: null,
+    muted: false,
     autoSettleDisabledAt: null,
     pinOrderKey: null,
     lastVisitedAt: null,
@@ -179,6 +180,7 @@ describe("compact shell wire codec", () => {
       visibleItemCount: 18,
       updatedAt: t1,
       pinnedAt: t1,
+      muted: true,
       lastVisitedAt: t1,
     });
     const settledThreads = Array.from({ length: 25 }, (_, index) => {

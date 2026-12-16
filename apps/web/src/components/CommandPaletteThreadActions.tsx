@@ -1,6 +1,8 @@
 import type { ContextMenuItem, ScopedThreadRef } from "@t3tools/contracts";
 import {
   ArchiveIcon,
+  BellIcon,
+  BellOffIcon,
   CheckIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -39,6 +41,8 @@ const ICONS: Record<string, LucideIcon> = {
   "list-tree": ListTreeIcon,
   ungroup: UngroupIcon,
   archive: ArchiveIcon,
+  bell: BellIcon,
+  "bell-off": BellOffIcon,
   "circle-check": CircleCheckIcon,
   clock: ClockIcon,
   copy: CopyIcon,
@@ -69,6 +73,8 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
+  mute: ["mute", "silence", "notifications", "quiet"],
+  unmute: ["unmute", "notifications", "alerts"],
 };
 
 /** The open thread's menu actions (settle, pin, snooze, archive...) as palette rows. */
