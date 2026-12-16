@@ -19,7 +19,7 @@ describe("Hyprland 0.55 dispatchers", () => {
       'hl.dsp.window.close({ window = "address:0xabc123" })',
     );
     expect(hyprlandExecDispatcher('ghostty --title="hello"', 124)).toBe(
-      'hl.dsp.exec_cmd("ghostty --title=\\\"hello\\\"", { workspace = "124 silent" })',
+      'hl.dsp.exec_cmd("ghostty --title=\\"hello\\"", { workspace = "124 silent" })',
     );
   });
 

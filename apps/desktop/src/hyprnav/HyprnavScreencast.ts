@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Electron calls the display-media handler synchronously, outside the Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Electron calls the display-media handler synchronously, outside the Effect runtime.
 /**
  * Only a display-media request right after the Watch action reaches the
  * portal, which hyprnav's picker pre-answers with the agent's window. Any

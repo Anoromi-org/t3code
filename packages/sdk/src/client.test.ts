@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Tests exercise real HTTP and WebSocket boundaries.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests exercise real HTTP and WebSocket boundaries.
 import * as NodeHttp from "node:http";
 import * as NodeEvents from "node:events";
 import { WebSocketServer, type WebSocket } from "ws";

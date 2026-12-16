@@ -635,17 +635,6 @@ export const OrchestrationV2BotPin = Schema.Struct({
 });
 export type OrchestrationV2BotPin = typeof OrchestrationV2BotPin.Type;
 
-function botPinEqual(left: OrchestrationV2BotPin, right: OrchestrationV2BotPin): boolean {
-  return (
-    left.id === right.id &&
-    left.title === right.title &&
-    left.detail === right.detail &&
-    left.runId === right.runId &&
-    left.messageId === right.messageId &&
-    DateTime.toEpochMillis(left.createdAt) === DateTime.toEpochMillis(right.createdAt)
-  );
-}
-
 export const OrchestrationV2ThreadBotConfig = Schema.Struct({
   instructions: Schema.String.check(Schema.isMaxLength(20_000)),
   subscription: OrchestrationV2BotSubscriptionScope,
@@ -659,57 +648,6 @@ export const OrchestrationV2ThreadBotConfig = Schema.Struct({
   nextPinSequence: Schema.optional(PositiveInt),
 });
 export type OrchestrationV2ThreadBotConfig = typeof OrchestrationV2ThreadBotConfig.Type;
-
-export function threadBotConfigEqual(
-  left: OrchestrationV2ThreadBotConfig | undefined,
-  right: OrchestrationV2ThreadBotConfig | undefined,
-): boolean {
-  if (left === right) return true;
-  if (left === undefined || right === undefined) return false;
-  if (left.instructions !== right.instructions) return false;
-  if (left.subscription.kind !== right.subscription.kind) return false;
-  if (left.subscription.kind === "projects" && right.subscription.kind === "projects") {
-    const rightProjectIds = right.subscription.projectIds;
-    if (
-      left.subscription.projectIds.length !== rightProjectIds.length ||
-      left.subscription.projectIds.some((id, index) => id !== rightProjectIds[index])
-    ) {
-      return false;
-    }
-  }
-  if (
-    left.watchedThreadIds.length !== right.watchedThreadIds.length ||
-    left.watchedThreadIds.some((id, index) => id !== right.watchedThreadIds[index])
-  ) {
-    return false;
-  }
-  if (
-    left.ignoredThreadIds.length !== right.ignoredThreadIds.length ||
-    left.ignoredThreadIds.some((id, index) => id !== right.ignoredThreadIds[index])
-  ) {
-    return false;
-  }
-  const leftPrevious = left.previousWatchedThreadIds ?? [];
-  const rightPrevious = right.previousWatchedThreadIds ?? [];
-  if (
-    leftPrevious.length !== rightPrevious.length ||
-    leftPrevious.some((id, index) => id !== rightPrevious[index])
-  ) {
-    return false;
-  }
-  const leftPins = left.pins ?? [];
-  const rightPins = right.pins ?? [];
-  if (
-    leftPins.length !== rightPins.length ||
-    leftPins.some((pin, index) => !botPinEqual(pin, rightPins[index]!))
-  ) {
-    return false;
-  }
-  if (left.nextPinSequence !== right.nextPinSequence) {
-    return false;
-  }
-  return true;
-}
 
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,

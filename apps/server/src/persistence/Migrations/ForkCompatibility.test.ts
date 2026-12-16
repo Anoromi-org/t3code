@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Uses Node builtins to construct isolated SQLite fixture files.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
 

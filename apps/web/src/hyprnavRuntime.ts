@@ -19,10 +19,9 @@ import type {
 import { attachWebSocketTicket } from "@t3tools/client-runtime/authorization";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
 import { PrimaryEnvironmentHttpClient } from "./environments/primary/httpClient";
-import { m } from "./i18n/messages";
 import { runPrimaryHttp } from "./lib/runtime";
 
 const HYPRNAV_SYNC_RETRY_DELAYS_MS = [250, 1_000] as const;
@@ -460,7 +459,7 @@ export async function syncHyprnavWithRetry(input: {
   const wait = input.wait ?? waitForHyprnavRetry;
   const superseded = {
     status: "error" as const,
-    message: m(msg("Hyprnav publication superseded.")),
+    message: mSource(msg("Hyprnav publication superseded.")),
   };
   if (input.isCurrent && !input.isCurrent()) return superseded;
   input.onBeforeSync?.();
@@ -475,7 +474,7 @@ export async function syncHyprnavWithRetry(input: {
   if (result.status === "ok" && hyprnavSyncNeedsScopeRetry(input.request, result)) {
     return {
       status: "error",
-      message: m(msg("Hyprnav did not apply every requested scope.")),
+      message: mSource(msg("Hyprnav did not apply every requested scope.")),
       ...(result.appliedScopes ? { appliedScopes: result.appliedScopes } : {}),
     };
   }
@@ -565,7 +564,7 @@ export async function publishHyprnavRequests(input: {
   if (typeof sync !== "function") {
     return {
       status: "unavailable",
-      message: m(msg("The Hyprnav desktop runtime is unavailable.")),
+      message: mSource(msg("The Hyprnav desktop runtime is unavailable.")),
     };
   }
 
@@ -591,7 +590,7 @@ export async function publishHyprnavRequests(input: {
   };
   for (const request of input.requests) {
     if (input.isCurrent && !input.isCurrent()) {
-      return { status: "error", message: m(msg("Hyprnav publication superseded.")) };
+      return { status: "error", message: mSource(msg("Hyprnav publication superseded.")) };
     }
     let syncRequest = request;
     const omitBindings = (
@@ -619,7 +618,7 @@ export async function publishHyprnavRequests(input: {
           binding.action === "shell-command" && binding.command.includes("{corkdiffLaunchCommand}"),
         {
           status: "error",
-          message: m(msg("Hyprnav command requires {corkdiffLaunchCommand} for this scope.")),
+          message: mSource(msg("Hyprnav command requires {corkdiffLaunchCommand} for this scope.")),
         },
       );
     }
@@ -641,7 +640,7 @@ export async function publishHyprnavRequests(input: {
           message:
             error instanceof Error
               ? error.message
-              : m(msg("Could not resolve Corkdiff credentials.")),
+              : mSource(msg("Could not resolve Corkdiff credentials.")),
         };
         omitBindings(bindingNeedsCorkdiffConnection, corkdiffConnectionFailure);
       }
@@ -652,7 +651,7 @@ export async function publishHyprnavRequests(input: {
     if (needsEditor && preferredEditor === null) {
       omitBindings((binding) => binding.action === "open-favorite-editor", {
         status: "unavailable",
-        message: m(msg("No available favorite editor is configured.")),
+        message: mSource(msg("No available favorite editor is configured.")),
       });
     }
     if (!requestHasSyncWork(syncRequest)) continue;
@@ -671,7 +670,8 @@ export async function publishHyprnavRequests(input: {
     } catch (error) {
       result = {
         status: "error",
-        message: error instanceof Error ? error.message : m(msg("Hyprnav synchronization failed.")),
+        message:
+          error instanceof Error ? error.message : mSource(msg("Hyprnav synchronization failed.")),
       };
     }
     input.onAfterSync?.(syncRequest, result);

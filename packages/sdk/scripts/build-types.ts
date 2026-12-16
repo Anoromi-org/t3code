@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Build tooling runs the compiler and writes the distributable package.
+// oxlint-disable effecttsgo/node-builtin-import -- Build tooling runs the compiler and writes the distributable package.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

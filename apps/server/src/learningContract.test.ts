@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalDate:off preferSchemaOverJson:off -- Mirrors the learning service's plain fetch/WebSocket client against a real server process.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Mirrors the learning service's plain fetch/WebSocket client against a real server process.
 /**
  * Pins the HTTP, WebSocket, and auth surface the external learning service
  * (`~/code/experiments/learning-service`, `src/t3/{cli,client,wake}.ts`) drives. If this fails

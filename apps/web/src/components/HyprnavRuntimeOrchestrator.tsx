@@ -1,13 +1,12 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { DesktopHyprnavSyncInput, ScopedThreadRef } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 import { useEffect } from "react";
 
 import { resolveAndPersistPreferredEditor, usePreferredEditor } from "../editorPreferences";
 import { isElectron } from "../env";
 import { useClientSettings } from "../hooks/useSettings";
-import { m } from "../i18n/messages";
 import {
   createCancelableHyprnavDelay,
   computeActiveHyprnavCleanup,
@@ -165,7 +164,7 @@ export function HyprnavRuntimeOrchestrator({ threadRef }: { readonly threadRef: 
               warned = true;
               toastManager.add({
                 type: "warning",
-                title: m(msg("Hyprnav browser slot failed")),
+                title: mSource(msg("Hyprnav browser slot failed")),
                 description: browserTabWarning,
               });
             }
@@ -183,8 +182,9 @@ export function HyprnavRuntimeOrchestrator({ threadRef }: { readonly threadRef: 
             warned = true;
             toastManager.add({
               type: "warning",
-              title: m(msg("Hyprnav sync failed")),
-              description: result.message ?? m(msg("Hyprnav could not sync the active worktree.")),
+              title: mSource(msg("Hyprnav sync failed")),
+              description:
+                result.message ?? mSource(msg("Hyprnav could not sync the active worktree.")),
             });
           }
         } catch (error) {
@@ -193,11 +193,11 @@ export function HyprnavRuntimeOrchestrator({ threadRef }: { readonly threadRef: 
             warned = true;
             toastManager.add({
               type: "warning",
-              title: m(msg("Hyprnav sync failed")),
+              title: mSource(msg("Hyprnav sync failed")),
               description:
                 error instanceof Error
                   ? error.message
-                  : m(msg("Hyprnav could not sync the active worktree.")),
+                  : mSource(msg("Hyprnav could not sync the active worktree.")),
             });
           }
         }

@@ -1627,7 +1627,7 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
-  if (activeThread !== null && activeThread.bot !== undefined) {
+  if (activeThread?.bot !== undefined) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     const pinCount = activeThread.bot.pins?.length ?? 0;
     actionItems.push({

@@ -121,7 +121,7 @@ export function resolveEnvModeLabel(mode: EnvMode, resolve: MessageResolver = mS
 /** Fork: names the branch a pending `/worktree <branch>` will create. */
 export function resolveNewWorktreeLabel(
   branch: string | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return branch === null
     ? resolveEnvModeLabel("worktree", resolve)

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Verifies the built distributable rather than workspace imports.
+// oxlint-disable effecttsgo/node-builtin-import -- Verifies the built distributable rather than workspace imports.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeURL from "node:url";

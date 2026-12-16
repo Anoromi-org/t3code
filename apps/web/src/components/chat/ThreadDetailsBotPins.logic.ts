@@ -1,26 +1,14 @@
 import type { MessageId, RunAttemptId, RunId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { mSource } from "gt-react";
-
-import type { MessageResolver } from "../../i18n/messages";
 import type { TimelineEntry } from "../../session-logic";
-import { formatRelativeElapsed, msUntilRelativeTimeChange } from "../../timestampFormat";
+import { msUntilRelativeTimeChange } from "../../timestampFormat";
 import { timelineEntryRunId, type MessagesTimelineRow } from "./MessagesTimeline.logic";
 
-export const BOT_PIN_STALE_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+const BOT_PIN_STALE_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 
 export function isBotPinStale(createdAt: DateTime.Utc, nowMs: number = Date.now()): boolean {
   return nowMs - DateTime.toEpochMillis(createdAt) > BOT_PIN_STALE_AGE_MS;
-}
-
-export function formatBotPinCompactAge(
-  createdAt: DateTime.Utc,
-  nowMs: number = Date.now(),
-  resolve: MessageResolver = mSource,
-): string {
-  const elapsedMs = Math.max(0, nowMs - DateTime.toEpochMillis(createdAt));
-  return formatRelativeElapsed(elapsedMs, resolve).value;
 }
 
 export function msUntilBotPinAgeChange(

@@ -23,7 +23,7 @@ import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
 
-export const LOCAL_RESTART_EXIT_CODE = 76;
+const LOCAL_RESTART_EXIT_CODE = 76;
 export const LOCAL_STARTUP_FAILURE_EXIT_CODE = 77;
 const CHECK_CHANGES_INTERVAL = Duration.seconds(8);
 const SHORT_IPC_TIMEOUT_MS = 5_000;
@@ -54,7 +54,7 @@ export interface LocalSupervisorRestartResult {
   readonly state: LocalSupervisorState;
 }
 
-export const DISABLED_LOCAL_SUPERVISOR_STATE: LocalSupervisorState = {
+const DISABLED_LOCAL_SUPERVISOR_STATE: LocalSupervisorState = {
   supervised: false,
   phase: "up-to-date",
   runningFingerprint: null,

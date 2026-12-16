@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics globalDate:off globalTimers:off nodeBuiltinImport:off
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers, effecttsgo/node-builtin-import -- Standalone CLI script using Node builtins, Date, and timers.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -161,18 +161,16 @@ function emptyRegistry(): Registry {
 }
 
 function isRegistry(value: unknown): value is Registry {
-  if (
-    !(
-      typeof value === "object" &&
-      value !== null &&
-      "version" in value &&
-      value.version === 1 &&
-      "assignments" in value &&
-      typeof value.assignments === "object" &&
-      value.assignments !== null &&
-      !Array.isArray(value.assignments)
-    )
-  ) {
+  if (!(
+    typeof value === "object" &&
+    value !== null &&
+    "version" in value &&
+    value.version === 1 &&
+    "assignments" in value &&
+    typeof value.assignments === "object" &&
+    value.assignments !== null &&
+    !Array.isArray(value.assignments)
+  )) {
     return false;
   }
   return Object.entries(value.assignments).every(

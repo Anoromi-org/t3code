@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Uses Node child_process to query hyprctl.
 import { DesktopCorkdiffFocusError, type ThreadId } from "@t3tools/contracts";
 import { hyprctlCommandError, hyprlandFocusWindowDispatcher } from "@t3tools/shared/hyprland";
 import * as NodeChildProcess from "node:child_process";
@@ -103,6 +103,9 @@ export function make(
 
     const clientsJson = yield* runHyprctl(["-j", "clients"]);
     const clients = yield* decodeHyprClientsJson(clientsJson).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("hyprctl returned invalid client data", { cause }),
+      ),
       Effect.mapError(
         () => new DesktopCorkdiffFocusError({ message: "hyprctl returned invalid client data." }),
       ),

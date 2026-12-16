@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalTimersInEffect:off -- The frame socket
+// oxlint-disable effecttsgo/global-timers-in-effect -- The frame socket runs outside Effect timers/streams.
 // is a raw Node stream handed straight to the HTTP response, and the open
 // timeout guards that socket, both outside the Effect runtime.
 /**

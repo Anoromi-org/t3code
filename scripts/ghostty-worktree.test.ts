@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off nodeBuiltinImport:off
+// oxlint-disable effecttsgo/global-date, effecttsgo/node-builtin-import -- Standalone Node script test using Node builtins and Date.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

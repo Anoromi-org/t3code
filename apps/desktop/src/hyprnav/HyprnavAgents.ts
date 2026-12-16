@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Uses Node child_process to query hyprnav CLI.
 /**
  * Desktop agents as hyprnav tracks them, plus the dialog-free screencast
  * pre-answer. Thin wrappers over the `hyprnav` CLI's JSON output.

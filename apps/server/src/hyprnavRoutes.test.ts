@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The fake daemon is a real Unix socket.
+// oxlint-disable effecttsgo/node-builtin-import -- The fake daemon is a real Unix socket.
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";

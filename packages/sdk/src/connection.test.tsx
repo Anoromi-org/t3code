@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- pre-existing fork test preserved across rebase
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { connect, pair, type Client, type Credential } from "./client.ts";

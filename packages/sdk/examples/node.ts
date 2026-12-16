@@ -1,4 +1,5 @@
-import { connect, ORCHESTRATION_V2_WS_METHODS } from "../dist/index.js";
+// oxlint-disable effecttsgo/global-console -- Standalone Node CLI example prints project titles to stdout.
+import { connect, ORCHESTRATION_V2_WS_METHODS } from "../src/index.ts";
 
 const url = process.env.T3_URL;
 const token = process.env.T3_TOKEN;

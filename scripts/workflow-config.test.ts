@@ -31,7 +31,7 @@ describe("workflow configuration", () => {
     expect(workspace).toContain("apps/*");
     expect(workspace).toContain("packages/*");
     expect(ciWorkflow).toContain("voidzero-dev/setup-vp");
-    expect(ciWorkflow).toContain("vp check");
+    expect(ciWorkflow).toContain("vpr check");
     expect(ciWorkflow).toContain("fetch-depth: 0");
     expect(ciWorkflow).toContain("git fetch --no-tags upstream main");
   });

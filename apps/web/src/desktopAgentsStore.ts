@@ -4,12 +4,12 @@
  * fallback for when EventSource is missing or keeps failing to open.
  */
 import type { DesktopHyprnavAgent } from "@t3tools/contracts";
-import { msg, type Msg } from "gt-react";
+import { mSource, msg, type Msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { resolvePrimaryEnvironmentHttpUrl } from "./environments/primary/target";
 import { type HyprnavStreamEventName, subscribeHyprnavEventStream } from "./hyprnavEventStream";
-import { m, type MessageResolver } from "./i18n/messages";
+import type { MessageResolver } from "./i18n/messages";
 
 /**
  * Electron exposes hyprnav through the preload bridge. In a browser on the
@@ -82,7 +82,7 @@ const STATE_VISUALS: Readonly<Record<string, DesktopAgentStateEntry>> = {
 /** How a registry state is spelled and coloured wherever an agent is shown. */
 export function desktopAgentStateVisual(
   state: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): DesktopAgentStateVisual {
   const visual = STATE_VISUALS[state] ?? IDLE_VISUAL;
   return { dotClass: visual.dotClass, label: resolve(visual.label) };

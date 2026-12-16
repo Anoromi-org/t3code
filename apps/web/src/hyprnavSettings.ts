@@ -8,10 +8,10 @@ import type {
   ProjectHyprnavSettings,
   ProjectHyprnavWorkspaceTarget,
 } from "@t3tools/contracts";
-import { msg, type Msg } from "gt-react";
+import { mSource, msg, type Msg } from "gt-react";
 
 import { hyprnavWorktreeTitle } from "./hyprnavRuntime";
-import { m, type MessageResolver } from "./i18n/messages";
+import type { MessageResolver } from "./i18n/messages";
 import {
   derivePhysicalProjectKey,
   type ProjectGroupingSettings,
@@ -48,7 +48,7 @@ export const HYPRNAV_WORKSPACE_ROWS: ReadonlyArray<{
 
 export function findHyprnavActionLabel(
   action: ProjectHyprnavAction,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const label = HYPRNAV_ACTION_ROWS.find((row) => row.key === action)?.label;
   return label === undefined ? action : resolve(label);
@@ -56,7 +56,7 @@ export function findHyprnavActionLabel(
 
 export function findHyprnavScopeLabel(
   scope: ProjectHyprnavScope,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const label = HYPRNAV_SCOPE_ROWS.find((row) => row.key === scope)?.label;
   return label === undefined ? scope : resolve(label);
@@ -68,7 +68,7 @@ function hyprnavScopeSlotKey(scope: ProjectHyprnavScope, slot: number): string {
 
 export function findHyprnavWorkspaceLabel(
   mode: ProjectHyprnavWorkspaceTarget["mode"],
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const label = HYPRNAV_WORKSPACE_ROWS.find((row) => row.key === mode)?.label;
   return label === undefined ? mode : resolve(label);

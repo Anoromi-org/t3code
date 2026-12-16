@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - Exercises the actual server CLI in a disposable directory.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Exercises the actual server CLI in a disposable directory.
 import * as NodeNet from "node:net";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Standalone Node worktree script helper using Node builtins.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 

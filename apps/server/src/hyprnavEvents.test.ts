@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A fake daemon on a Unix socket, outside the Effect runtime like the broker.
+// oxlint-disable effecttsgo/node-builtin-import -- A fake daemon on a Unix socket, outside the Effect runtime like the broker.
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";

@@ -25,7 +25,7 @@ export type RpcMethods = {
 };
 
 // SDK callers are plain JavaScript, so failures surface as a catchable native Error.
-// @effect-diagnostics-next-line extendsNativeError:off
+// oxlint-disable-next-line effecttsgo/extends-native-error -- Public SDK error subclasses native Error for plain JS consumers.
 export class SdkConnectionError extends Error {
   override readonly name = "SdkConnectionError";
 }

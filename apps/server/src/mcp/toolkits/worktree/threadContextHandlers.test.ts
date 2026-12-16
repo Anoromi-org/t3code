@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- pre-existing fork test preserved across rebase
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,

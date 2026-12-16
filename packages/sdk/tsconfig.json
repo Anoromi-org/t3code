@@ -3,5 +3,12 @@
   "compilerOptions": {
     "jsx": "react-jsx"
   },
-  "include": ["src", "examples/browser.tsx", "scripts", "vite.config.ts", "examples/env.d.ts"]
+  "include": [
+    "src",
+    "examples/browser.tsx",
+    "examples/node.ts",
+    "scripts",
+    "vite.config.ts",
+    "examples/env.d.ts"
+  ]
 }

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Uses Node builtins to serve local hyprnav HTTP routes.
 /**
  * Loopback-only routes wrapping the `hyprnav` CLI for a browser client on the
  * same machine. Anything not addressed to (and, when known, coming from) a

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- The broker's
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- The hyprnav SSE broker uses Node sockets and timers outside Effect.
 // reconnect delay belongs to the Node socket it guards, outside the Effect runtime.
 /**
  * One upstream connection to hyprnav's events.sock per server process, opened

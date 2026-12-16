@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off nodeBuiltinImport:off
+// oxlint-disable effecttsgo/global-timers, effecttsgo/node-builtin-import -- Uses Node child_process and timers to spawn worktree terminals.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

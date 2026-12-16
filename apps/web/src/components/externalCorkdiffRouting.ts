@@ -1,6 +1,4 @@
-import { msg } from "gt-react";
-
-import { m } from "~/i18n/messages";
+import { mSource, msg } from "gt-react";
 
 interface ExternalCorkdiffOpenInput {
   readonly cwd: string;
@@ -34,7 +32,7 @@ export async function routeDiffShortcut(input: RouteDiffShortcutInput): Promise<
   }
 
   if (!input.activeWorkspaceRoot) {
-    input.reportExternalError(m(msg("The active thread does not have a working directory.")));
+    input.reportExternalError(mSource(msg("The active thread does not have a working directory.")));
     input.openInApp();
     return;
   }
@@ -46,7 +44,7 @@ export async function routeDiffShortcut(input: RouteDiffShortcutInput): Promise<
     });
   } catch (error) {
     input.reportExternalError(
-      error instanceof Error ? error.message : m(msg("External Corkdiff failed to open.")),
+      error instanceof Error ? error.message : mSource(msg("External Corkdiff failed to open.")),
     );
     input.openInApp();
   }

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Uses Node builtins to test external hyprnav process integration.
 import type * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 

@@ -8,7 +8,7 @@ import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useClientSettings } from "../hooks/useSettings";
 import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
-import { useProjects, useThreadShells } from "../state/entities";
+import { useProjects, useVisibleThreadShells } from "../state/entities";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { registerCommands } from "../shortcuts/dispatcher";
@@ -20,7 +20,7 @@ import { resolveDraftProjectKeys, resolveProjectDraftId } from "./NavigationComm
 export function NavigationCommandMenuControl() {
   const [open, setOpen] = useState(false);
   const projects = useProjects();
-  const threads = useThreadShells();
+  const threads = useVisibleThreadShells();
   const navigate = useNavigate();
   const handleNewThread = useNewThreadHandler();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);

@@ -10,7 +10,7 @@ import { mSource, msg, type M } from "gt-i18n";
 
 export const ASYNC_ANSWER_MESSAGE_ID_PREFIX = "async-answer:";
 
-export function asyncAnswerMessageId(requestId: string): string {
+function asyncAnswerMessageId(requestId: string): string {
   return `${ASYNC_ANSWER_MESSAGE_ID_PREFIX}${requestId}`;
 }
 
