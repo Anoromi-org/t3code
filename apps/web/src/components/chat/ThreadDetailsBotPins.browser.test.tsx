@@ -9,17 +9,43 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
+import { useSyncExternalStore } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { userEvent } from "vite-plus/test/browser";
+
+interface MockUpdateBotPinsCall {
+  readonly environmentId: EnvironmentId;
+  readonly input:
+    | {
+        readonly threadId: ThreadId;
+        readonly action: "unpin";
+        readonly id: string;
+      }
+    | {
+        readonly threadId: ThreadId;
+        readonly action: "pin";
+        readonly id: string;
+        readonly title: string;
+        readonly detail?: string;
+        readonly runId?: RunId;
+        readonly messageId?: MessageId;
+        readonly pinCreatedAt?: DateTime.Utc;
+      };
+}
 
 const state = vi.hoisted(() => ({
   shells: new Map<
     string,
     { readonly title: string; readonly bot?: OrchestrationV2ThreadBotConfig }
   >(),
+  listeners: new Set<() => void>(),
   canUpdatePins: true,
-  commandCalls: [] as Array<unknown>,
+  commandCalls: [] as Array<MockUpdateBotPinsCall>,
 }));
+
+function notifyShellsChanged() {
+  for (const listener of state.listeners) listener();
+}
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- pre-existing fork bot browser test preserved across rebase
 vi.mock(import("../../state/session"), async (original) => ({
@@ -30,13 +56,46 @@ vi.mock(import("../../state/session"), async (original) => ({
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- pre-existing fork bot browser test preserved across rebase
 vi.mock(import("../../state/entities"), () => ({
   useQuietThreadShell: ((ref: { environmentId: EnvironmentId; threadId: ThreadId } | null) =>
-    ref ? (state.shells.get(`${ref.environmentId}:${ref.threadId}`) ?? null) : null) as never,
+    useSyncExternalStore(
+      (onChange) => {
+        state.listeners.add(onChange);
+        return () => state.listeners.delete(onChange);
+      },
+      () => (ref ? (state.shells.get(`${ref.environmentId}:${ref.threadId}`) ?? null) : null),
+    )) as never,
 }));
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- pre-existing fork bot browser test preserved across rebase
 vi.mock(import("../../state/use-orchestration-command"), () => ({
-  useOrchestrationCommand: (() => async (input: unknown) => {
-    state.commandCalls.push(input);
+  useOrchestrationCommand: (() => async (call: MockUpdateBotPinsCall) => {
+    state.commandCalls.push(call);
+    const key = `${call.environmentId}:${call.input.threadId}`;
+    const existing = state.shells.get(key);
+    if (existing?.bot) {
+      const currentPins = existing.bot.pins ?? [];
+      const nextPins =
+        call.input.action === "unpin"
+          ? currentPins.filter((pin) => pin.id !== call.input.id)
+          : [
+              ...currentPins.filter((pin) => pin.id !== call.input.id),
+              {
+                id: call.input.id,
+                title: call.input.title,
+                ...(call.input.detail === undefined ? {} : { detail: call.input.detail }),
+                ...(call.input.runId === undefined ? {} : { runId: call.input.runId }),
+                ...(call.input.messageId === undefined ? {} : { messageId: call.input.messageId }),
+                createdAt: call.input.pinCreatedAt ?? DateTime.makeUnsafe(Date.now()),
+              },
+            ];
+      state.shells.set(key, {
+        ...existing,
+        bot: {
+          ...existing.bot,
+          pins: nextPins,
+        },
+      });
+      notifyShellsChanged();
+    }
     return AsyncResult.success(undefined);
   }) as never,
 }));
@@ -44,7 +103,7 @@ vi.mock(import("../../state/use-orchestration-command"), () => ({
 import { render } from "../../../test/render";
 import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
 import { clearBotPinJump, useBotPinJumpStore } from "./botPinJumpStore";
-import { ThreadDetailsBotPins } from "./ThreadDetailsBotPins";
+import { clearRemovedBotPins, ThreadDetailsBotPins } from "./ThreadDetailsBotPins";
 
 const environmentId = EnvironmentId.make("environment:pins-test");
 const botThreadId = ThreadId.make("thread:bot-pins-ui");
@@ -54,6 +113,7 @@ function setup(pins?: ReadonlyArray<OrchestrationV2BotPin>, isBot = true) {
   state.canUpdatePins = true;
   state.commandCalls.length = 0;
   clearBotPinJump();
+  clearRemovedBotPins();
   state.shells.set(`${environmentId}:${botThreadId}`, {
     title: "Release Bot",
     ...(isBot
@@ -84,7 +144,7 @@ it("renders nothing for non-bot threads and bot threads with no pins", async () 
   expect(emptyBot.container.innerHTML).toBe("");
 });
 
-it("jumps to thread points for anchored and legacy pins, marks stale, and supports Done with Undo", async () => {
+it("jumps to thread points for anchored and legacy pins, marks stale, and supports unobstructed Done with inline Undo", async () => {
   const nowMs = Date.parse("2026-12-14T12:00:00.000Z");
   using _now = vi.spyOn(Date, "now").mockReturnValue(nowMs);
 
@@ -114,9 +174,9 @@ it("jumps to thread points for anchored and legacy pins, marks stale, and suppor
   ]);
 
   await using screen = await render(
-    <ToastProvider position="bottom-right">
+    <ToastProvider position="top-right">
       <AnchoredToastProvider>
-        <div className="w-72">
+        <div className="fixed top-2 right-2 w-72">
           <ThreadDetailsBotPins environmentId={environmentId} threadId={botThreadId} />
         </div>
       </AnchoredToastProvider>
@@ -159,9 +219,11 @@ it("jumps to thread points for anchored and legacy pins, marks stale, and suppor
   expect(useBotPinJumpStore.getState().request?.runId).toBeUndefined();
   expect(useBotPinJumpStore.getState().request?.messageId).toBeUndefined();
 
-  // Hover row and click Done to unpin, then click Undo toast to restore with original anchor/createdAt.
+  // Removing a pin does not pop a covering toast and leaves the next pin immediately clickable.
   await userEvent.hover(screen.getByRole("button", { name: /^Review preview deploy/ }));
   await userEvent.click(screen.getByRole("button", { name: 'Mark "Review preview deploy" done' }));
+  await expect.element(screen.getByTestId("thread-details-bot-pins-count")).toHaveTextContent("2");
+  expect(document.querySelector('[data-slot="toast-title"]')).toBeNull();
   expect(state.commandCalls).toEqual([
     {
       environmentId,
@@ -173,10 +235,34 @@ it("jumps to thread points for anchored and legacy pins, marks stale, and suppor
     },
   ]);
 
-  const undoButton = page.getByRole("button", { name: "Undo" });
+  // Immediately remove the next pin in rapid succession without obstruction.
+  await userEvent.hover(screen.getByRole("button", { name: /^Inspect migration checklist/ }));
+  await userEvent.click(
+    screen.getByRole("button", { name: 'Mark "Inspect migration checklist" done' }),
+  );
+  await expect.element(screen.getByTestId("thread-details-bot-pins-count")).toHaveTextContent("1");
+  expect(document.querySelector('[data-slot="toast-title"]')).toBeNull();
+
+  // Clicking the inline Undo restores pins in LIFO order with original anchor/createdAt.
+  const undoButton = screen.getByRole("button", { name: "Undo" });
   await expect.element(undoButton).toBeVisible();
   await userEvent.click(undoButton);
-  expect(state.commandCalls[1]).toEqual({
+  await expect.element(screen.getByTestId("thread-details-bot-pins-count")).toHaveTextContent("2");
+  expect(state.commandCalls[2]).toEqual({
+    environmentId,
+    input: {
+      threadId: botThreadId,
+      action: "pin",
+      id: "p2",
+      title: "Inspect migration checklist",
+      messageId: msg2,
+      pinCreatedAt: staleCreatedAt,
+    },
+  });
+
+  await userEvent.click(undoButton);
+  await expect.element(screen.getByTestId("thread-details-bot-pins-count")).toHaveTextContent("3");
+  expect(state.commandCalls[3]).toEqual({
     environmentId,
     input: {
       threadId: botThreadId,
@@ -188,4 +274,110 @@ it("jumps to thread points for anchored and legacy pins, marks stale, and suppor
       pinCreatedAt: recentCreatedAt,
     },
   });
+  await expect.element(screen.getByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+});
+
+it("keeps an inline Undo row when removing the last pin and restores it", async () => {
+  const createdAt = DateTime.makeUnsafe("2026-12-14T10:00:00.000Z");
+  const run1 = RunId.make("run:bot-turn-last");
+  setup([
+    {
+      id: "p-last",
+      title: "Final release check",
+      runId: run1,
+      createdAt,
+    },
+  ]);
+
+  await using screen = await render(
+    <ToastProvider position="top-right">
+      <AnchoredToastProvider>
+        <div className="fixed top-2 right-2 w-72">
+          <ThreadDetailsBotPins environmentId={environmentId} threadId={botThreadId} />
+        </div>
+      </AnchoredToastProvider>
+    </ToastProvider>,
+  );
+
+  await userEvent.hover(screen.getByRole("button", { name: /^Final release check/ }));
+  await userEvent.click(screen.getByRole("button", { name: 'Mark "Final release check" done' }));
+
+  expect(document.querySelector('[data-slot="toast-title"]')).toBeNull();
+  await expect.element(screen.getByTestId("thread-details-bot-pins-count")).toHaveTextContent("0");
+  await expect.element(screen.getByTestId("thread-details-bot-pins-empty-undo")).toBeVisible();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Pin removed");
+
+  const undoButton = screen.getByRole("button", { name: "Undo" });
+  await expect.element(undoButton).toBeVisible();
+  await userEvent.click(undoButton);
+
+  await expect.element(screen.getByTestId("thread-details-bot-pins-count")).toHaveTextContent("1");
+  await expect
+    .element(screen.getByTestId("thread-details-bot-pins-empty-undo"))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: /^Final release check/ })).toBeVisible();
+  expect(state.commandCalls[1]).toEqual({
+    environmentId,
+    input: {
+      threadId: botThreadId,
+      action: "pin",
+      id: "p-last",
+      title: "Final release check",
+      runId: run1,
+      pinCreatedAt: createdAt,
+    },
+  });
+});
+
+it("preserves inline Undo across popover close and reopen within the undo window", async () => {
+  const createdAt = DateTime.makeUnsafe("2026-12-14T10:00:00.000Z");
+  setup([
+    {
+      id: "p-popover",
+      title: "Check popover dismissal",
+      createdAt,
+    },
+  ]);
+
+  await using firstPopover = await render(
+    <ToastProvider position="top-right">
+      <AnchoredToastProvider>
+        <div className="fixed top-2 right-2 w-72">
+          <ThreadDetailsBotPins environmentId={environmentId} threadId={botThreadId} />
+        </div>
+      </AnchoredToastProvider>
+    </ToastProvider>,
+  );
+
+  await userEvent.hover(firstPopover.getByRole("button", { name: /^Check popover dismissal/ }));
+  await userEvent.click(
+    firstPopover.getByRole("button", { name: 'Mark "Check popover dismissal" done' }),
+  );
+  await expect
+    .element(firstPopover.getByTestId("thread-details-bot-pins-empty-undo"))
+    .toBeVisible();
+
+  // Simulate closing the transient Thread Details popover and reopening it before expiry.
+  await firstPopover.unmount();
+
+  await using reopenedPopover = await render(
+    <ToastProvider position="top-right">
+      <AnchoredToastProvider>
+        <div className="fixed top-2 right-2 w-72">
+          <ThreadDetailsBotPins environmentId={environmentId} threadId={botThreadId} />
+        </div>
+      </AnchoredToastProvider>
+    </ToastProvider>,
+  );
+
+  await expect
+    .element(reopenedPopover.getByTestId("thread-details-bot-pins-empty-undo"))
+    .toBeVisible();
+  await userEvent.click(reopenedPopover.getByRole("button", { name: "Undo" }));
+  await expect
+    .element(reopenedPopover.getByTestId("thread-details-bot-pins-count"))
+    .toHaveTextContent("1");
+  await expect
+    .element(reopenedPopover.getByRole("button", { name: /^Check popover dismissal/ }))
+    .toBeVisible();
 });

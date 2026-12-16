@@ -12,8 +12,8 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { CheckIcon, PinIcon } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { CheckIcon, PinIcon, Undo2Icon } from "lucide-react";
+import { useSyncExternalStore } from "react";
 
 import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -30,6 +30,129 @@ import { isBotPinStale, msUntilBotPinAgeChange } from "./ThreadDetailsBotPins.lo
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { THREAD_DETAILS_PANEL_ICON_CLASS } from "./threadDetailsPanelStyles";
+
+const BOT_PIN_UNDO_WINDOW_MS = 8_000;
+
+interface RemovedPinsSnapshot {
+  readonly pins: ReadonlyArray<OrchestrationV2BotPin>;
+  readonly busy: boolean;
+}
+
+interface RemovedPinsBucket {
+  snapshot: RemovedPinsSnapshot;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+const EMPTY_REMOVED_PINS_SNAPSHOT: RemovedPinsSnapshot = {
+  pins: [],
+  busy: false,
+};
+
+// Persists recent pin removals outside the component so closing and reopening the
+// transient Thread Details popover (including jumping to another pin) keeps Undo available.
+const removedPinsByThread = new Map<string, RemovedPinsBucket>();
+const removedPinsListeners = new Set<() => void>();
+
+function notifyRemovedPinsListeners() {
+  for (const listener of removedPinsListeners) listener();
+}
+
+function clearBucketTimer(bucket: RemovedPinsBucket) {
+  if (bucket.timer !== null) {
+    clearTimeout(bucket.timer);
+    bucket.timer = null;
+  }
+}
+
+function commitRemovedPinsBucket(
+  threadKey: string,
+  bucket: RemovedPinsBucket,
+  nextSnapshot: RemovedPinsSnapshot,
+) {
+  bucket.snapshot = nextSnapshot;
+  clearBucketTimer(bucket);
+  if (nextSnapshot.pins.length === 0 && !nextSnapshot.busy) {
+    removedPinsByThread.delete(threadKey);
+  } else {
+    removedPinsByThread.set(threadKey, bucket);
+    if (!nextSnapshot.busy && nextSnapshot.pins.length > 0) {
+      bucket.timer = setTimeout(() => {
+        if (removedPinsByThread.get(threadKey) !== bucket) return;
+        removedPinsByThread.delete(threadKey);
+        notifyRemovedPinsListeners();
+      }, BOT_PIN_UNDO_WINDOW_MS);
+    }
+  }
+  notifyRemovedPinsListeners();
+}
+
+function getOrCreateRemovedPinsBucket(threadKey: string): RemovedPinsBucket {
+  const existing = removedPinsByThread.get(threadKey);
+  if (existing) return existing;
+  return { snapshot: EMPTY_REMOVED_PINS_SNAPSHOT, timer: null };
+}
+
+function beginBotPinAction(threadKey: string): boolean {
+  const bucket = getOrCreateRemovedPinsBucket(threadKey);
+  if (bucket.snapshot.busy) return false;
+  commitRemovedPinsBucket(threadKey, bucket, {
+    pins: bucket.snapshot.pins,
+    busy: true,
+  });
+  return true;
+}
+
+function abortBotPinAction(threadKey: string) {
+  const bucket = removedPinsByThread.get(threadKey);
+  if (!bucket || !bucket.snapshot.busy) return;
+  commitRemovedPinsBucket(threadKey, bucket, {
+    pins: bucket.snapshot.pins,
+    busy: false,
+  });
+}
+
+function completeBotPinRemoval(threadKey: string, pin: OrchestrationV2BotPin) {
+  const bucket = getOrCreateRemovedPinsBucket(threadKey);
+  const nextPins = [...bucket.snapshot.pins.filter((item) => item.id !== pin.id), pin];
+  commitRemovedPinsBucket(threadKey, bucket, {
+    pins: nextPins,
+    busy: false,
+  });
+}
+
+function completeBotPinRestore(threadKey: string, pinId: string) {
+  const bucket = removedPinsByThread.get(threadKey);
+  if (!bucket) return;
+  const nextPins = bucket.snapshot.pins.filter((item) => item.id !== pinId);
+  commitRemovedPinsBucket(threadKey, bucket, {
+    pins: nextPins,
+    busy: false,
+  });
+}
+
+export function clearRemovedBotPins() {
+  for (const bucket of removedPinsByThread.values()) {
+    clearBucketTimer(bucket);
+  }
+  if (removedPinsByThread.size === 0) return;
+  removedPinsByThread.clear();
+  notifyRemovedPinsListeners();
+}
+
+function subscribeRemovedBotPins(onChange: () => void) {
+  removedPinsListeners.add(onChange);
+  return () => {
+    removedPinsListeners.delete(onChange);
+  };
+}
+
+function useRemovedBotPinsState(threadKey: string): RemovedPinsSnapshot {
+  return useSyncExternalStore(
+    subscribeRemovedBotPins,
+    () => removedPinsByThread.get(threadKey)?.snapshot ?? EMPTY_REMOVED_PINS_SNAPSHOT,
+    () => EMPTY_REMOVED_PINS_SNAPSHOT,
+  );
+}
 
 interface ThreadDetailsBotPinsProps {
   readonly environmentId: EnvironmentId;
@@ -160,16 +283,19 @@ function BotPinRow(props: {
 export function ThreadDetailsBotPins(props: ThreadDetailsBotPinsProps) {
   const gt = useGT();
   const m = useMessages();
+  const threadKey = `${props.environmentId}:${props.threadId}`;
   const activeThreadRef = scopeThreadRef(props.environmentId, props.threadId);
   const thread = useQuietThreadShell(activeThreadRef);
   const canUpdatePins = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const updateBotPins = useOrchestrationCommand(threadEnvironment.updateBotPins, {
     reportFailure: false,
   });
-  const [busyPinId, setBusyPinId] = useState<string | null>(null);
+  const { pins: removedPins, busy } = useRemovedBotPinsState(threadKey);
 
   const pins = thread?.bot?.pins ?? [];
-  if (thread?.bot === undefined || pins.length === 0) {
+  const latestRemovedPin = removedPins.at(-1) ?? null;
+  const canUndo = canUpdatePins && latestRemovedPin !== null;
+  if (thread?.bot === undefined || (pins.length === 0 && !canUndo)) {
     return null;
   }
 
@@ -193,6 +319,7 @@ export function ThreadDetailsBotPins(props: ThreadDetailsBotPinsProps) {
   };
 
   const handleUndo = async (pin: OrchestrationV2BotPin) => {
+    if (!beginBotPinAction(threadKey)) return;
     const result = await updateBotPins({
       environmentId: props.environmentId,
       input: {
@@ -206,14 +333,18 @@ export function ThreadDetailsBotPins(props: ThreadDetailsBotPinsProps) {
         pinCreatedAt: pin.createdAt,
       },
     });
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportFailure(m(msg("Could not restore pin")), squashAtomCommandFailure(result));
+    if (result._tag === "Failure") {
+      abortBotPinAction(threadKey);
+      if (!isAtomCommandInterrupted(result)) {
+        reportFailure(m(msg("Could not restore pin")), squashAtomCommandFailure(result));
+      }
+      return;
     }
+    completeBotPinRestore(threadKey, pin.id);
   };
 
   const handleDone = async (pin: OrchestrationV2BotPin) => {
-    if (busyPinId !== null) return;
-    setBusyPinId(pin.id);
+    if (!beginBotPinAction(threadKey)) return;
     const result = await updateBotPins({
       environmentId: props.environmentId,
       input: {
@@ -222,26 +353,36 @@ export function ThreadDetailsBotPins(props: ThreadDetailsBotPinsProps) {
         id: pin.id,
       },
     });
-    setBusyPinId(null);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportFailure(m(msg("Could not remove pin")), squashAtomCommandFailure(result));
+    if (result._tag === "Failure") {
+      abortBotPinAction(threadKey);
+      if (!isAtomCommandInterrupted(result)) {
+        reportFailure(m(msg("Could not remove pin")), squashAtomCommandFailure(result));
+      }
       return;
     }
-    let toastId: string | null = null;
-    toastId = toastManager.add(
-      stackedThreadToast({
-        type: "info",
-        title: m(msg`Removed pin "${{ title: pin.title }}"`),
-        actionProps: {
-          children: m(msg("Undo")),
-          onClick: () => {
-            if (toastId !== null) toastManager.close(toastId);
-            void handleUndo(pin);
-          },
-        },
-      }),
-    );
+    completeBotPinRemoval(threadKey, pin);
   };
+
+  const undoButton =
+    canUndo && latestRemovedPin !== null ? (
+      <SharedTooltipTrigger
+        render={
+          <ThreadDetailsControl
+            size="sm"
+            variant="ghost"
+            part="meta"
+            tone="primary"
+            disabled={busy}
+            onClick={() => void handleUndo(latestRemovedPin)}
+          />
+        }
+        label={gt`Restore "${{ title: latestRemovedPin.title }}"`}
+        side="left"
+      >
+        <Undo2Icon aria-hidden className="size-3" />
+        <T>Undo</T>
+      </SharedTooltipTrigger>
+    ) : null;
 
   return (
     <TooltipProvider>
@@ -249,29 +390,44 @@ export function ThreadDetailsBotPins(props: ThreadDetailsBotPinsProps) {
         headingId="thread-details-bot-pins-heading"
         title={gt({ context: "thread details section: bot pinned handoffs" })`Pins`}
         actions={
-          <span
-            data-testid="thread-details-bot-pins-count"
-            className="text-2xs font-medium text-muted-foreground tabular-nums"
-          >
-            {pins.length}
-          </span>
+          <div className="flex items-center gap-1.5">
+            {pins.length > 0 ? undoButton : null}
+            <span
+              data-testid="thread-details-bot-pins-count"
+              className="text-2xs font-medium text-muted-foreground tabular-nums"
+            >
+              {pins.length}
+            </span>
+          </div>
         }
       >
-        <ul
-          data-thread-details-pins-list
-          className="m-0 flex max-h-60 list-none flex-col overflow-y-auto p-0"
-        >
-          {pins.map((pin) => (
-            <BotPinRow
-              key={pin.id}
-              pin={pin}
-              canUpdatePins={canUpdatePins}
-              busy={busyPinId !== null}
-              onJump={handleJump}
-              onDone={(item) => void handleDone(item)}
-            />
-          ))}
-        </ul>
+        {pins.length > 0 ? (
+          <ul
+            data-thread-details-pins-list
+            className="m-0 flex max-h-60 list-none flex-col overflow-y-auto p-0"
+          >
+            {pins.map((pin) => (
+              <BotPinRow
+                key={pin.id}
+                pin={pin}
+                canUpdatePins={canUpdatePins}
+                busy={busy}
+                onJump={handleJump}
+                onDone={(item) => void handleDone(item)}
+              />
+            ))}
+          </ul>
+        ) : (
+          <div
+            data-testid="thread-details-bot-pins-empty-undo"
+            className="flex h-8 min-w-0 items-center justify-between gap-2 px-2.5 text-xs text-muted-foreground"
+          >
+            <span role="status" className="min-w-0 truncate">
+              <T>Pin removed</T>
+            </span>
+            {undoButton}
+          </div>
+        )}
       </ThreadDetailsSection>
     </TooltipProvider>
   );
