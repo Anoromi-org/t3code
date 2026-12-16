@@ -24,13 +24,14 @@ import {
 } from "../../hyprnavBrowserSlots";
 import type { MessageResolver } from "../../i18n/messages";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { mSource } from "gt-react";
 
 export interface HyprnavBrowserSlotDraft {
   readonly key: string;
@@ -74,7 +75,7 @@ export function browserSlotDraftFromSettings(
 
 export function parseHyprnavBrowserSlotsDraft(
   draft: readonly HyprnavBrowserSlotDraft[],
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): {
   readonly slots: HyprnavBrowserSlot[] | null;
   readonly message: string | null;
@@ -117,16 +118,16 @@ const registrationKey = (slot: HyprnavBrowserSlot) => JSON.stringify(registratio
 
 async function registerTab(slot: HyprnavBrowserSlot, m: MessageResolver): Promise<string | null> {
   const register = window.desktopBridge?.registerHyprnavBrowserTab;
-  if (!register) return m(msg("The Hyprnav desktop runtime is unavailable."));
+  if (!register) return mSource(msg("The Hyprnav desktop runtime is unavailable."));
   try {
     const result = await register(registrationOf(slot));
     return result.status === "ok"
       ? null
-      : (result.message ?? m(msg`Could not register the ${{ tabName: slot.tabName }} tab.`));
+      : (result.message ?? mSource(msg`Could not register the ${{ tabName: slot.tabName }} tab.`));
   } catch (error) {
     return error instanceof Error
       ? error.message
-      : m(msg`Could not register the ${{ tabName: slot.tabName }} tab.`);
+      : mSource(msg`Could not register the ${{ tabName: slot.tabName }} tab.`);
   }
 }
 
@@ -141,7 +142,7 @@ export function HyprnavBrowserSlotsSettings() {
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const primaryEnvironment = usePrimaryEnvironment();
   const projects = useProjects();
-  const threadShells = useThreadShells();
+  const threadShells = useQuietThreadShells();
   const [draft, setDraft] = useState(() => browserSlotDraftFromSettings(saved));
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ readonly text: string; readonly warning: boolean } | null>(

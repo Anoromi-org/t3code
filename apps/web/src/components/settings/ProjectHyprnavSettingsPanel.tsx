@@ -27,7 +27,7 @@ import {
   updateClientSettings,
 } from "../../hooks/useSettings";
 import { isElectron } from "../../env";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -63,7 +63,7 @@ import {
   selectProjectGroupingSettings,
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { primaryServerAvailableEditorsAtom } from "../../state/server";
 import type { Project, ThreadShell } from "../../types";
 import {
@@ -83,6 +83,7 @@ import {
 } from "./settingsLayout";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
+import { mSource } from "gt-react";
 
 export type HyprnavDraftBinding = {
   readonly id: string;
@@ -170,7 +171,7 @@ export function hyprnavDraftFromSettings(settings: ProjectHyprnavSettings): Hypr
 
 export function parseHyprnavDraft(
   draft: readonly HyprnavDraftBinding[],
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): {
   readonly settings: ProjectHyprnavSettings | null;
   readonly message: string | null;
@@ -495,7 +496,9 @@ export async function publishSettingsChange(input: {
 }): Promise<HyprnavSaveStatus> {
   if (input.localEnvironmentId === null || input.projects.length === 0) {
     return {
-      text: m(msg("Saved. Runtime synchronization is limited to the primary local environment.")),
+      text: mSource(
+        msg("Saved. Runtime synchronization is limited to the primary local environment."),
+      ),
       warning: false,
     };
   }
@@ -510,7 +513,9 @@ export async function publishSettingsChange(input: {
     });
     if (requests.length === 0) {
       return {
-        text: m(msg("Saved. Runtime synchronization is limited to the primary local environment.")),
+        text: mSource(
+          msg("Saved. Runtime synchronization is limited to the primary local environment."),
+        ),
         warning: false,
       };
     }
@@ -539,21 +544,21 @@ export async function publishSettingsChange(input: {
       },
     });
     return result.status === "ok"
-      ? { text: m(msg("Saved and synchronized with Hyprnav.")), warning: false }
+      ? { text: mSource(msg("Saved and synchronized with Hyprnav.")), warning: false }
       : {
-          text: m(
-            msg`Saved, but Hyprnav was not applied. ${{ reason: result.message ?? m(msg("The desktop runtime will retry later.")) }}`,
+          text: mSource(
+            msg`Saved, but Hyprnav was not applied. ${{ reason: result.message ?? mSource(msg("The desktop runtime will retry later.")) }}`,
           ),
           warning: true,
         };
   } catch (error) {
     return {
-      text: m(
+      text: mSource(
         msg`Saved, but Hyprnav was not applied. ${{
           reason:
             error instanceof Error
               ? error.message
-              : m(msg("The desktop runtime will retry later.")),
+              : mSource(msg("The desktop runtime will retry later.")),
         }}`,
       ),
       warning: true,
@@ -979,7 +984,7 @@ export function HyprnavDefaultsSettingsPanel() {
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const primaryEnvironment = usePrimaryEnvironment();
   const projects = useProjects();
-  const threadShells = useThreadShells();
+  const threadShells = useQuietThreadShells();
   const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
 
   return (
@@ -1049,7 +1054,7 @@ export function ProjectHyprnavSettingsSection({
   const primaryEnvironment = usePrimaryEnvironment();
   const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
   const projects = useProjects();
-  const threadShells = useThreadShells();
+  const threadShells = useQuietThreadShells();
   const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
   const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
   const settingsScope = useOptionalSettingsScope();

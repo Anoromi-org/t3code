@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Runs outside the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Uses Node builtins to test external hyprnav contract.
 /**
  * Pins the hyprnav slot 3 "Lesson" binding the learning service ships (`slot/slot3-binding.json`,
  * `slot/open-lesson`, which reads `{threadId}` from `$1` or `$T3CODE_THREAD_ID`). If this fails

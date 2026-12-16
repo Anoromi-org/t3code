@@ -400,6 +400,7 @@
   "packages/provider-muse/src/server/usage.test.ts",
   "packages/provider-opencode/src/server/usage.test.ts",
   "packages/provider-opencode/src/server/v2/OpenCode2Service.test.ts",
+  "packages/sdk/src/connection.test.tsx",
   "packages/shared/src/logging.rotation.test.ts",
   "packages/shared/src/nodeSqliteClient.test.ts",
   "packages/shared/src/shell.test.ts",

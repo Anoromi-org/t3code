@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers, effecttsgo/node-builtin-import -- Runs outside the Effect runtime.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/node-builtin-import -- Uses Node builtins and timers for hyprnav runtime integration.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

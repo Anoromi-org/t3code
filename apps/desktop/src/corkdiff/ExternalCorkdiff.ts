@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Uses Node built-ins directly.
+// oxlint-disable effecttsgo/node-builtin-import -- Uses Node child_process to manage external Corkdiff windows.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeTimersPromises from "node:timers/promises";
 

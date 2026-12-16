@@ -1,4 +1,3 @@
-import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
@@ -7,14 +6,11 @@ import * as Order from "effect/Order";
 
 import { mSource, msg } from "gt-react-native";
 
-import type { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
+import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/environmentMachineSymbols";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { MessageResolver } from "../../i18n/messages";
 import type { WorkspaceEnvironment } from "../../state/workspaceModel";
 import { hiddenProjectLabel } from "./hidden-projects";
-
-// The component module pulls in native views; this builder stays importable from unit tests.
-const MACHINE_ICONS: typeof ENVIRONMENT_MACHINE_SYMBOLS = MACHINE_SYMBOLS;
 
 export interface HomeListFilterMenuEnvironment {
   readonly environmentId: EnvironmentId;
@@ -33,7 +29,9 @@ export function homeListFilterEnvironments(
         .map((environment) => ({
           environmentId: environment.environmentId,
           label: environment.environmentLabel,
-          icon: MACHINE_ICONS[machineByEnvironmentId.get(environment.environmentId) ?? "server"],
+          icon: ENVIRONMENT_MACHINE_SYMBOLS[
+            machineByEnvironmentId.get(environment.environmentId) ?? "server"
+          ],
           connectionState: environment.connectionState,
           isPinned: environment.isPinned,
         })),

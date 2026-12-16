@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers, effecttsgo/node-builtin-import -- Runs outside the Effect runtime.
+// oxlint-disable effecttsgo/global-date, effecttsgo/node-builtin-import -- Standalone Node script test using Node builtins and Date.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

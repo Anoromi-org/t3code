@@ -4,8 +4,9 @@ import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { buildMenuItems, resolveQuickAction } from "./GitActionsControl.logic";
+import { mSource } from "gt-react";
 
 export type ProjectActionGroupId = "project-actions" | "source-control" | "open-in";
 export type GitActionRequestKind =
@@ -117,7 +118,7 @@ export function buildProjectActionDescriptors(input: {
   readonly openInTargets: ReadonlyArray<ProjectActionOpenInTarget>;
   readonly resolve?: MessageResolver;
 }): ProjectActionDescriptor[] {
-  const resolve = input.resolve ?? m;
+  const resolve = input.resolve ?? mSource;
   const descriptors: ProjectActionDescriptor[] = input.scripts.map((script) => ({
     id: `script:${script.id}`,
     group: "project-actions",
@@ -266,7 +267,7 @@ function matchRank(descriptor: ProjectActionDescriptor, query: string): number {
 export function filterProjectActionGroups(
   descriptors: ReadonlyArray<ProjectActionDescriptor>,
   query: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ProjectActionGroup[] {
   const groupOrder: ReadonlyArray<ProjectActionGroupId> = [
     "project-actions",

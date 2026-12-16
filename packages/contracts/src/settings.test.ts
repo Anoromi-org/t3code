@@ -9,7 +9,6 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
-  ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
@@ -25,7 +24,6 @@ import {
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
 const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);
@@ -103,7 +101,7 @@ describe("ClientSettings hyprnav lock sync", () => {
     const decoded = decodeClientSettings({});
     expect(decoded.hyprnavFollowLock).toBeNull();
     expect(decoded.hyprnavPublishLock).toBe(true);
-    expect(decodeClientSettingsPatch({ hyprnavFollowLock: false }).hyprnavFollowLock).toBe(false);
+    expect(decodeClientSettings({ hyprnavFollowLock: false }).hyprnavFollowLock).toBe(false);
   });
 });
 
@@ -113,7 +111,7 @@ describe("ClientSettings hyprnav browser slots", () => {
   });
 
   it("defaults browser, and param and value to the checkout", () => {
-    const decoded = decodeClientSettingsPatch({
+    const decoded = decodeClientSettings({
       hyprnavBrowserSlots: [
         { slot: 7, workspace: 17, tabName: "pr-review", url: "http://127.0.0.1:4318/" },
       ],
@@ -148,11 +146,9 @@ describe("ClientSettings hyprnav browser slots", () => {
 
   it("rejects non-positive slots and unknown browsers", () => {
     const base = { workspace: 17, tabName: "pr-review", url: "http://127.0.0.1:4318/" };
+    expect(() => decodeClientSettings({ hyprnavBrowserSlots: [{ ...base, slot: 0 }] })).toThrow();
     expect(() =>
-      decodeClientSettingsPatch({ hyprnavBrowserSlots: [{ ...base, slot: 0 }] }),
-    ).toThrow();
-    expect(() =>
-      decodeClientSettingsPatch({
+      decodeClientSettings({
         hyprnavBrowserSlots: [{ ...base, slot: 1, browser: "safari" }],
       }),
     ).toThrow();

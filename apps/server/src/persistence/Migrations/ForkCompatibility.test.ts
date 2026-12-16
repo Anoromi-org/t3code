@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Spawns real child processes to race independent migration runtimes.
+// oxlint-disable effecttsgo/node-builtin-import -- Uses Node builtins to construct isolated SQLite fixture files.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
 

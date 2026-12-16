@@ -1,6 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-timers-in-effect -- The frame socket
-// is a raw Node stream handed straight to the HTTP response, and the open
-// timeout guards that socket, both outside the Effect runtime.
+// oxlint-disable effecttsgo/global-timers-in-effect -- The frame socket runs outside Effect timers/streams.
 /**
  * Forwards hyprnav's frames.sock body byte for byte: a multipart JPEG stream or
  * the `HNVF` record stream, told apart by the first bytes. `fps`/`quality` stay

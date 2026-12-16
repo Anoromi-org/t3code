@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Uses Node built-ins directly.
+// oxlint-disable effecttsgo/node-builtin-import -- Uses Node builtins to build external Corkdiff launch commands.
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
