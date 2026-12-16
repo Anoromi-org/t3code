@@ -9,6 +9,7 @@ import {
   scheduleDraftForTask,
   scheduleFromDraft,
 } from "./scheduledTaskDraft";
+import { hasScheduledTaskDraftChanges } from "./scheduledTaskDraft";
 
 describe("scheduleDraftForTask", () => {
   it("keeps a webhook signature on save without sending a secret", () => {
@@ -84,6 +85,58 @@ describe("scheduleDraftForTask", () => {
 describe("scheduleFromDraft", () => {
   it("rejects an empty day selection rather than silently scheduling every day", () => {
     expect(scheduleFromDraft({ ...DEFAULT_SCHEDULE, weekdays: [] })).toBeNull();
+  });
+
+  it("round-trips catchUp on fixed-time schedules and tracks draft changes", () => {
+    const draft = scheduleDraftForTask({
+      schedule: {
+        type: "fixed_time",
+        timeOfDay: "09:00",
+        weekdays: [1, 2, 3, 4, 5],
+        catchUp: true,
+      },
+    });
+    expect(draft.catchUp).toBe(true);
+    expect(scheduleFromDraft(draft)).toEqual({
+      type: "fixed_time",
+      timeOfDay: "09:00",
+      weekdays: [1, 2, 3, 4, 5],
+      catchUp: true,
+    });
+    expect(scheduleFromDraft({ ...draft, catchUp: false })).toEqual({
+      type: "fixed_time",
+      timeOfDay: "09:00",
+      weekdays: [1, 2, 3, 4, 5],
+    });
+    const base = editDraft({
+      id: ScheduledTaskId.make("task"),
+      title: "Morning",
+      prompt: "Run",
+      enabled: true,
+      schedule: { type: "fixed_time", timeOfDay: "09:00" },
+      projectId: ProjectId.make("project"),
+      threadId: null,
+      sendMode: "queue",
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "mobile",
+      createdAt: "2026-09-17T00:00:00.000Z",
+      updatedAt: "2026-09-17T00:00:00.000Z",
+      nextRunAt: null,
+      lastRunAt: null,
+      lastRunStatus: "never",
+      lastRunError: null,
+      runCount: 0,
+    });
+    expect(
+      hasScheduledTaskDraftChanges(base, {
+        ...base,
+        schedule: { ...base.schedule, catchUp: true },
+      }),
+    ).toBe(true);
   });
 
   it.each([

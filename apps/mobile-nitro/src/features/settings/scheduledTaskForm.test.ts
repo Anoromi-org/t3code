@@ -1,6 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
+import { mSource } from "gt-i18n";
 
-import { DEFAULT_SCHEDULE, scheduleDraftForTask, scheduleFromDraft } from "./scheduledTaskForm.ts";
+import {
+  DEFAULT_SCHEDULE,
+  describeSchedule,
+  scheduleDraftForTask,
+  scheduleFromDraft,
+} from "./scheduledTaskForm.ts";
 
 describe("scheduleDraftForTask", () => {
   it("opens legacy sub-minute schedules at the writable minimum", () => {
@@ -98,6 +104,45 @@ describe("scheduleDraftForTask", () => {
 describe("scheduleFromDraft", () => {
   it("rejects an empty day selection rather than silently scheduling every day", () => {
     expect(scheduleFromDraft({ ...DEFAULT_SCHEDULE, weekdays: [] })).toBeNull();
+  });
+
+  it("round-trips catchUp on fixed-time schedules and reflects it in describeSchedule", () => {
+    const draft = scheduleDraftForTask({
+      schedule: {
+        type: "fixed_time",
+        timeOfDay: "09:00",
+        weekdays: [1, 2, 3, 4, 5],
+        catchUp: true,
+      },
+    });
+    expect(draft.catchUp).toBe(true);
+    expect(scheduleFromDraft(draft)).toEqual({
+      type: "fixed_time",
+      timeOfDay: "09:00",
+      weekdays: [1, 2, 3, 4, 5],
+      catchUp: true,
+    });
+    expect(scheduleFromDraft({ ...draft, catchUp: false })).toEqual({
+      type: "fixed_time",
+      timeOfDay: "09:00",
+      weekdays: [1, 2, 3, 4, 5],
+    });
+    expect(
+      describeSchedule(
+        { schedule: { type: "fixed_time", timeOfDay: "09:00", catchUp: true }, nextRunAt: null },
+        undefined,
+        mSource,
+        "en",
+      ),
+    ).toContain("· catches up");
+    expect(
+      describeSchedule(
+        { schedule: { type: "fixed_time", timeOfDay: "09:00" }, nextRunAt: null },
+        undefined,
+        mSource,
+        "en",
+      ),
+    ).not.toContain("catches up");
   });
 
   it.each([

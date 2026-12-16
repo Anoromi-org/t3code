@@ -154,9 +154,11 @@ function describeSchedule(
     : resolve(msg("Every day"));
   const zone = scheduleTimeZoneLabel(timeZone, task.nextRunAt);
   const time = formatTime(task.schedule.timeOfDay);
-  return zone === undefined
-    ? resolve(msg`${{ days }} at ${{ time }}`)
-    : resolve(msg`${{ days }} at ${{ time }} ${{ zone }}`);
+  const base =
+    zone === undefined
+      ? resolve(msg`${{ days }} at ${{ time }}`)
+      : resolve(msg`${{ days }} at ${{ time }} ${{ zone }}`);
+  return task.schedule.catchUp === true ? resolve(msg`${{ schedule: base }} · catches up`) : base;
 }
 
 // A stored wall time names no date or zone, so format it in UTC where nothing can shift it.
@@ -1295,6 +1297,26 @@ function TaskForm({
                   });
                 }}
               />
+              <View className="min-h-14 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3">
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text textRole="body" className="text-foreground">
+                    <T>Catch up if missed today</T>
+                  </Text>
+                  <Text className="text-sm text-foreground-muted">
+                    <T>Run once on startup if the environment was off at the scheduled time.</T>
+                  </Text>
+                </View>
+                <ThemedSwitch
+                  accessibilityLabel={gt`Catch up if missed today`}
+                  value={draft.schedule.catchUp}
+                  onValueChange={(catchUp) =>
+                    setDraft((current) => ({
+                      ...current,
+                      schedule: { ...current.schedule, catchUp },
+                    }))
+                  }
+                />
+              </View>
             </>
           ) : draft.schedule.mode === "webhook" && webhookDenial !== undefined && draft.enabled ? (
             <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">

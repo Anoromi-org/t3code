@@ -88,7 +88,6 @@ import {
 import { MAX_OVERDUE_ARM_MS } from "../orchestration-v2/usageLimitRecovery.ts";
 import {
   currentFixedTimeSlot,
-  isMissedFixedTimeRun,
   isSameSchedule,
   makeSlotCorrections,
   nextScheduledRunAt,
@@ -113,6 +112,7 @@ import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookF
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { withLocalTracing } from "@t3tools/shared/relayTracing";
 import { routineSpan } from "@t3tools/shared/observability";
+import { resolveDueFixedTimeSlot } from "./Schedule.ts";
 
 export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
 
@@ -2077,9 +2077,7 @@ export const layer = Layer.effect(
           ({ task, dueAt }) =>
             Effect.suspend(() => {
               // A missed slot does not skip a later one the server is back in time for.
-              const slot = isMissedFixedTimeRun(task.schedule, dueAt, now)
-                ? currentFixedTimeSlot(task.schedule, now)
-                : dueAt;
+              const slot = resolveDueFixedTimeSlot(task.schedule, dueAt, now);
               return slot === null
                 ? rescheduleMissedRun(
                     task,

@@ -21,6 +21,36 @@ describe("ScheduledTaskSchedule", () => {
       expect(() => decodeUpsertSchedule({ type: "once", runAt })).toThrow();
     }
   });
+
+  it("decodes fixed-time schedules with optional catchUp", () => {
+    expect(decodeUpsertSchedule({ type: "fixed_time", timeOfDay: "09:00" })).toEqual({
+      type: "fixed_time",
+      timeOfDay: "09:00",
+    });
+    expect(
+      decodeUpsertSchedule({
+        type: "fixed_time",
+        timeOfDay: "09:00",
+        weekdays: [1, 2, 3, 4, 5],
+        catchUp: true,
+      }),
+    ).toEqual({
+      type: "fixed_time",
+      timeOfDay: "09:00",
+      weekdays: [1, 2, 3, 4, 5],
+      catchUp: true,
+    });
+    expect(
+      decodeUpsertSchedule({ type: "fixed_time", timeOfDay: "09:00", catchUp: false }),
+    ).toEqual({
+      type: "fixed_time",
+      timeOfDay: "09:00",
+      catchUp: false,
+    });
+    expect(() =>
+      decodeUpsertSchedule({ type: "fixed_time", timeOfDay: "09:00", catchUp: "yes" }),
+    ).toThrow();
+  });
 });
 
 it.each(["literal", "{{body.bad", "{{unknown.field}}"])(

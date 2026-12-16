@@ -17,6 +17,7 @@ import {
   changeDraftProject,
   matchesScheduledTaskScope,
   scheduleFromDraft,
+  scheduleLabel,
   taskToDraft,
 } from "./scheduledTasksSettings.logic";
 
@@ -147,6 +148,36 @@ describe("fixed-time scheduled tasks", () => {
     expect(scheduleFromDraft(draft)).toEqual({ type: "fixed_time", timeOfDay: "14:30" });
     // A native time input reports "" when it is cleared or only partly filled.
     expect(scheduleFromDraft({ ...draft, timeOfDay: "" })).toBeNull();
+  });
+
+  it("round-trips catchUp and reflects it in the schedule label", () => {
+    const enabled = taskToDraft({
+      ...legacyTask,
+      schedule: {
+        type: "fixed_time",
+        timeOfDay: "09:00",
+        weekdays: [1, 2, 3, 4, 5],
+        catchUp: true,
+      },
+    });
+    expect(enabled.catchUp).toBe(true);
+    expect(scheduleFromDraft(enabled)).toEqual({
+      type: "fixed_time",
+      timeOfDay: "09:00",
+      weekdays: [1, 2, 3, 4, 5],
+      catchUp: true,
+    });
+    expect(scheduleFromDraft({ ...enabled, catchUp: false })).toEqual({
+      type: "fixed_time",
+      timeOfDay: "09:00",
+      weekdays: [1, 2, 3, 4, 5],
+    });
+    expect(
+      scheduleLabel({ type: "fixed_time", timeOfDay: "09:00", catchUp: true }, "24-hour"),
+    ).toContain("· catches up");
+    expect(scheduleLabel({ type: "fixed_time", timeOfDay: "09:00" }, "24-hour")).not.toContain(
+      "catches up",
+    );
   });
 });
 
