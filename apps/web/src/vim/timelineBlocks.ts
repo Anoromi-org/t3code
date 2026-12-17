@@ -314,6 +314,65 @@ export function discoverTimelineBlocks(viewport: HTMLElement): TimelineBlock[] {
   return blocks;
 }
 
+/**
+ * Resolves the index of the timeline block corresponding to a click target and vertical pointer
+ * coordinate, falling back to row-scoped and horizontal-band hit testing for padding/margin clicks.
+ */
+export function findTimelineBlockFromClick(
+  blocks: ReadonlyArray<TimelineBlock>,
+  target: Element,
+  clientY?: number,
+): number {
+  if (blocks.length === 0) return -1;
+
+  let directIndex = -1;
+  for (let i = 0; i < blocks.length; i += 1) {
+    const candidate = blocks[i]!.element;
+    if (!candidate.contains(target)) continue;
+    if (directIndex === -1 || blocks[directIndex]!.element.contains(candidate)) {
+      directIndex = i;
+    }
+  }
+  if (directIndex !== -1) return directIndex;
+  if (clientY === undefined || !Number.isFinite(clientY)) return -1;
+
+  const pickClosestByY = (indices: ReadonlyArray<number>, maxDistance: number): number => {
+    let bestIdx = -1;
+    let bestDist = Number.POSITIVE_INFINITY;
+    let bestCenterDist = Number.POSITIVE_INFINITY;
+    for (const idx of indices) {
+      const rect = blocks[idx]!.element.getBoundingClientRect();
+      const distance =
+        clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : 0;
+      if (distance > maxDistance) continue;
+      const centerDist = Math.abs(clientY - (rect.top + rect.bottom) / 2);
+      if (distance < bestDist || (distance === bestDist && centerDist < bestCenterDist)) {
+        bestDist = distance;
+        bestCenterDist = centerDist;
+        bestIdx = idx;
+      }
+    }
+    return bestIdx;
+  };
+
+  const rowEl = target.closest<HTMLElement>("[data-timeline-row-id]");
+  const rowId = rowEl?.dataset.timelineRowId ?? null;
+  if (rowId) {
+    const rowIndices: number[] = [];
+    for (let i = 0; i < blocks.length; i += 1) {
+      if (blocks[i]!.rowId === rowId) rowIndices.push(i);
+    }
+    if (rowIndices.length > 0) {
+      return pickClosestByY(rowIndices, Number.POSITIVE_INFINITY);
+    }
+  }
+
+  return pickClosestByY(
+    blocks.map((_, index) => index),
+    8,
+  );
+}
+
 const VIM_OVERLAY_LAYER_SELECTOR = '[data-vim-overlay-layer="true"]';
 
 interface VimOverlayElements {

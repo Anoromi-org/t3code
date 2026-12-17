@@ -490,14 +490,13 @@ export function AppSidebarLayout({
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
-    ...(vimEnabled ? { "--vim-status-height": "24px" } : {}),
     ...windowControlsInsetStyle,
   } as CSSProperties;
 
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
-        className="h-[calc(100dvh-var(--vim-status-height,0px))]! min-h-0!"
+        className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         data-vim-enabled={vimEnabled ? "true" : undefined}
         storageKey="chat_thread_sidebar_open"

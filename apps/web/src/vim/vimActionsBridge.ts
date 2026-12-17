@@ -43,6 +43,7 @@ export interface SidebarVimBridge {
 export interface BotTriageVimBridge {
   readonly isAvailable: () => boolean;
   readonly isPeekOpen: () => boolean;
+  readonly openPeek: () => void;
   readonly togglePeek: () => void;
   readonly openNext: () => void;
   readonly closePeek: () => void;
@@ -61,6 +62,7 @@ interface WindowVimBridges {
   botTriage: BotTriageVimBridge | null;
   readonly timelineListeners: Set<() => void>;
   readonly triageOpenedListeners: Set<(target: VimTriageOpenedTarget) => void>;
+  readonly triageStepUpListeners: Set<() => void>;
 }
 
 const FALLBACK_WINDOW_KEY = {} as Window;
@@ -78,6 +80,7 @@ function windowBridges(view?: Window): WindowVimBridges {
     botTriage: null,
     timelineListeners: new Set(),
     triageOpenedListeners: new Set(),
+    triageStepUpListeners: new Set(),
   };
   bridgesByWindow.set(key, created);
   return created;
@@ -108,6 +111,18 @@ export function subscribeVimTriageItemOpened(
   bridges.triageOpenedListeners.add(listener);
   return () => {
     bridges.triageOpenedListeners.delete(listener);
+  };
+}
+
+export function notifyVimTriageStepUp(view?: Window): void {
+  for (const listener of windowBridges(view).triageStepUpListeners) listener();
+}
+
+export function subscribeVimTriageStepUp(listener: () => void, view?: Window): () => void {
+  const bridges = windowBridges(view);
+  bridges.triageStepUpListeners.add(listener);
+  return () => {
+    bridges.triageStepUpListeners.delete(listener);
   };
 }
 
