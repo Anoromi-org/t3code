@@ -58,7 +58,6 @@ interface CommandEntry {
 
 interface WindowVimState {
   readonly triagePeekOpenStore: VimStore<boolean>;
-  readonly pendingKeysStore: VimStore<string>;
   readonly runtimeStore: VimStore<VimRuntimeState>;
   readonly pinnedRowIdsStore: VimStore<ReadonlyArray<string>>;
   readonly commandEntries: CommandEntry[];
@@ -74,7 +73,6 @@ function windowVimState(view?: Window): WindowVimState {
   if (existing !== undefined) return existing;
   const created: WindowVimState = {
     triagePeekOpenStore: createVimStore(false),
-    pendingKeysStore: createVimStore(""),
     runtimeStore: createVimStore<VimRuntimeState>(INITIAL_VIM_RUNTIME_STATE),
     pinnedRowIdsStore: createVimStore<ReadonlyArray<string>>(EMPTY_PINNED_ROW_IDS),
     commandEntries: [],
@@ -86,11 +84,6 @@ function windowVimState(view?: Window): WindowVimState {
 /** Whether the Bot Triage Up-Next Peek waiting list is currently open in `view`. */
 export function getVimTriagePeekOpenStore(view?: Window): VimStore<boolean> {
   return windowVimState(view).triagePeekOpenStore;
-}
-
-/** Count and partial key sequence typed so far (e.g. "3", "g", "3g") in `view`. */
-export function getVimPendingKeysStore(view?: Window): VimStore<string> {
-  return windowVimState(view).pendingKeysStore;
 }
 
 /** Current Vim mode, active pane, and cheatsheet visibility in `view`. */
@@ -135,7 +128,6 @@ export function setVimCheatsheetOpen(open: boolean, view?: Window): void {
 export function resetVimRuntimeState(view?: Window): void {
   clearThreadComposerFocusSuppression();
   const state = windowVimState(view);
-  state.pendingKeysStore.set("");
   state.triagePeekOpenStore.set(false);
   state.pinnedRowIdsStore.set(EMPTY_PINNED_ROW_IDS);
   state.runtimeStore.set(INITIAL_VIM_RUNTIME_STATE);
@@ -248,7 +240,7 @@ function eventTargetElement(event: KeyboardEvent): Element | null {
   return isElementOfAnyWindow(first) ? first : null;
 }
 
-function isVimOverlayOpen(doc: Document = document): boolean {
+export function isVimOverlayOpen(doc: Document = document): boolean {
   const view = doc.defaultView ?? undefined;
   if (isAnyCommandSurfaceOpen()) return true;
   if (windowVimState(view).runtimeStore.get().cheatsheetOpen) return true;
@@ -284,9 +276,7 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutMs = options.sequenceTimeoutMs ?? 1500;
   const ownerView = options.doc?.defaultView ?? undefined;
-  const setPending =
-    options.onPendingKeysChange ??
-    ((value: string) => windowVimState(ownerView).pendingKeysStore.set(value));
+  const setPending = options.onPendingKeysChange ?? (() => {});
   const readCommands = options.getCommands ?? (() => activeVimCommands(ownerView));
 
   const reset = () => {

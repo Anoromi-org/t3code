@@ -22,7 +22,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { createScrollSpring } from "~/lib/scrollSpring";
 import { cn } from "~/lib/utils";
-import { registerBotTriageVimBridge } from "~/vim/vimActionsBridge";
+import { notifyVimTriageStepUp, registerBotTriageVimBridge } from "~/vim/vimActionsBridge";
 import { getVimTriagePeekOpenStore, setVimModeAndPane, type VimCommand } from "~/vim/vimEngine";
 import { useVimCommands } from "~/vim/useVimCommands";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -224,6 +224,7 @@ export function BotTriagePreviewSlot(props: {
         finishBotTriagePreview(threadKey);
       };
       const markKeyScrolled = (event: KeyboardEvent) => {
+        if (getVimTriagePeekOpenStore(ownerDocument.defaultView ?? undefined).get()) return;
         const target = event.target instanceof Element ? event.target : null;
         // Keys typed in the composer or moving through the queue list do not scroll the thread.
         if (target?.closest("input, textarea, [contenteditable], [data-bot-triage-edge]")) return;
@@ -374,6 +375,7 @@ export function BotTriageUpNext(props: {
   };
   const closeList = useStableCallback((restoreTimelineFocus = false) => {
     setListOpen(false);
+    if (isForeground) getVimTriagePeekOpenStore(view).set(false);
     endPreview(true);
     if (restoreTimelineFocus) {
       const ownerDocument = edgeRef.current?.ownerDocument ?? document;
@@ -384,11 +386,16 @@ export function BotTriageUpNext(props: {
     if (waiting.length === 0) return;
     setActiveIndex(0);
     setListOpen(true);
+    if (isForeground) getVimTriagePeekOpenStore(view).set(true);
     clearTimeout(hoverTimer.current);
     const first = waiting[0];
     if (first !== undefined) {
       showBotTriagePreview(threadKey, first, true);
     }
+  });
+  const stepUpToTimeline = useStableCallback(() => {
+    closeList(true);
+    notifyVimTriageStepUp(view);
   });
   const focusWaitingRow = useStableCallback((nextIndex: number) => {
     if (waiting.length === 0) return;
@@ -405,6 +412,7 @@ export function BotTriageUpNext(props: {
   const open = useStableCallback(async (item: OrchestrationV2BotTriageItem) => {
     const ownerDocument = edgeRef.current?.ownerDocument ?? document;
     setListOpen(false);
+    if (isForeground) getVimTriagePeekOpenStore(view).set(false);
     // The opened item scrolls into view itself; going back to the old position would fight it.
     endPreview(false);
     if (vimEnabled) {
@@ -465,6 +473,7 @@ export function BotTriageUpNext(props: {
       {
         isAvailable: isBridgeAvailableStable,
         isPeekOpen: isPeekOpenStable,
+        openPeek: openList,
         togglePeek: togglePeekStable,
         openNext: openNextStable,
         closePeek: closePeekStable,
@@ -476,13 +485,14 @@ export function BotTriageUpNext(props: {
     waiting.length,
     isBridgeAvailableStable,
     isPeekOpenStable,
+    openList,
     togglePeekStable,
     openNextStable,
     closePeekStable,
     view,
   ]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps Vim status strip hints synchronized with Peek list visibility
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps timeline Vim command gating synchronized with Peek list visibility
   useEffect(() => {
     if (!isForeground) return;
     const peekStore = getVimTriagePeekOpenStore(view);
@@ -514,7 +524,13 @@ export function BotTriageUpNext(props: {
       id: "triageUp",
       group: "move",
       keys: ["n", "k", "ArrowUp"],
-      run: (times) => focusWaitingRow(resolvedActiveIndex - (times ?? 1)),
+      run: (times) => {
+        if (resolvedActiveIndex === 0) {
+          stepUpToTimeline();
+          return;
+        }
+        focusWaitingRow(resolvedActiveIndex - (times ?? 1));
+      },
     },
     {
       id: "top",

@@ -20,7 +20,6 @@ import { useVimCommands } from "./useVimCommands";
 import { useVimSidebarController } from "./useVimSidebarController";
 import { useVimTimelineController } from "./useVimTimelineController";
 import { VimCheatsheetDialog } from "./VimCheatsheetDialog";
-import { VimStatusStrip } from "./VimStatusStrip";
 import { findAppSidebarElement } from "./sidebarNavigation";
 import type { VimActiveKeyset } from "./vimKeymap";
 
@@ -300,10 +299,5 @@ function ActiveVimModeHost({ keyset }: { readonly keyset: VimActiveKeyset }) {
     };
   }, [doc, keyset, view]);
 
-  return (
-    <>
-      <VimStatusStrip keyset={keyset} />
-      <VimCheatsheetDialog keyset={keyset} />
-    </>
-  );
+  return <VimCheatsheetDialog keyset={keyset} />;
 }
