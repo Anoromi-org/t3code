@@ -160,6 +160,7 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
     case "thread.bot.set":
     case "thread.bot.watchlist.update":
     case "thread.bot.pins.update":
+    case "thread.bot.triage.open":
     case "thread.visit":
     case "thread.mark-unread":
     case "thread.metadata.update":

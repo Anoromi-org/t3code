@@ -37,6 +37,7 @@ import {
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
 import { toastManager } from "./ui/toast";
 import { Toggle, ToggleGroup } from "./ui/toggle-group";
@@ -94,6 +95,9 @@ function BotConfigForm({
 
   const [name, setName] = useState(() => editingThread?.title ?? "");
   const [instructions, setInstructions] = useState(() => editingThread?.bot?.instructions ?? "");
+  const [triageQueueEnabled, setTriageQueueEnabled] = useState(
+    () => editingThread?.bot?.triageQueueEnabled === true,
+  );
   const [subscriptionKind, setSubscriptionKind] = useState<SubscriptionKind>(() => {
     if (editingThread?.bot) return editingThread.bot.subscription.kind;
     return envProjects.length > 0 ? "projects" : "all_projects";
@@ -147,6 +151,7 @@ function BotConfigForm({
           threadId: editingThread.id,
           instructions: instructions.trim(),
           subscription,
+          triageQueueEnabled,
         },
       });
       if (botResult._tag === "Failure") {
@@ -261,6 +266,7 @@ function BotConfigForm({
           subscription,
           watchedThreadIds: [],
           ignoredThreadIds: [],
+          ...(triageQueueEnabled ? { triageQueueEnabled: true } : {}),
         },
       },
     });
@@ -416,6 +422,22 @@ function BotConfigForm({
                   })}
                 </div>
               ) : null}
+            </div>
+
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-0.5">
+                <Label htmlFor="bot-config-triage-queue">{gt`Triage queue`}</Label>
+                <p className="text-xs text-muted-foreground">
+                  {gt`Show one topic of each wake at a time; the rest wait in Up next, highest priority first.`}
+                </p>
+              </div>
+              <Switch
+                id="bot-config-triage-queue"
+                data-testid="bot-config-triage-queue"
+                checked={triageQueueEnabled}
+                disabled={isSaving || !canOperate}
+                onCheckedChange={setTriageQueueEnabled}
+              />
             </div>
 
             {isEditing && editingThread?.bot ? (

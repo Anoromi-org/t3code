@@ -12,6 +12,8 @@ import {
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { MessagesTimeline } from "./MessagesTimeline";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
+import { withoutHiddenRuns } from "@t3tools/shared/botTriage";
 
 /**
  * The timeline with the streamed text. ChatView reads the thread through its quiet
@@ -26,8 +28,11 @@ export function ThreadTimeline({
   activeThreadKey,
   syncing,
   detailLoading,
+  hiddenRunIds,
   ...timelineProps
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
+  /** A bot triage queue's runs still waiting to be opened; see botTriageFeedFilter. */
+  hiddenRunIds: ReadonlySet<RunId> | null;
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   threadDetailRef: ScopedThreadRef | null;
   /** Without the nodes: every tool call replaces them, so the timeline reads them itself. */
@@ -38,7 +43,8 @@ export function ThreadTimeline({
   syncing: boolean;
   detailLoading: boolean;
 }) {
-  const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  const liveTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  const visibleTurnItems = withoutHiddenRuns(liveTurnItems, hiddenRunIds);
   const nodes = useThreadNodes(threadDetailRef);
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
   const serverEntries = useIncrementalTimelineEntries(

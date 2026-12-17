@@ -13374,5 +13374,15 @@
   "5747e2fca0e87182": "Revertido",
   "86fc6d6c5e0a9759": "Tentar recompilar novamente",
   "3e714b5d5743411e": "Recompilar e reiniciar",
-  "b1f2e749dd333666": "Falha no build"
+  "b1f2e749dd333666": "Falha no build",
+  "45d378bd6b4dd711": "Não foi possível abrir o próximo item",
+  "e78d14badf1b2e11": "Alta",
+  "72e6afb38d34183a": "Média",
+  "55dd5007d2ba296f": "Baixa",
+  "a4a40b94034cda98": [["count"], " a mais ·"],
+  "3ea004bdba8eda1f": ["+", ["count"], " novos"],
+  "162e646fc88baa7e": "Espiar",
+  "2769ade1e5eccf30": "Novo",
+  "dc504548c03ee874": "Fila de triagem",
+  "cfa977e3d29c8496": "Mostra um tópico de cada despertar por vez; o resto aguarda em A seguir, por prioridade."
 }

@@ -42,6 +42,7 @@ import {
   forkSideChat,
   forkThreadFromRun,
   markThreadUnread,
+  openThreadBotTriageItem,
   mergeThreadBack,
   promoteQueuedRun,
   reorderQueuedRun,
@@ -317,6 +318,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     updateBotWatchlist: threadCommand("update-bot-watchlist", updateThreadBotWatchlist),
     updateBotPins: threadCommand("update-bot-pins", updateThreadBotPins),
     setMuted: threadCommand("set-muted", setThreadMuted),
+    openBotTriageItem: threadCommand("open-bot-triage-item", openThreadBotTriageItem),
     mergeBack: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:merge-back",
       execute: mergeThreadBack,

@@ -524,6 +524,8 @@ import { buildManagingBotMap } from "../lib/botWatchers";
 import { useBotDialogStore } from "../botDialogStore";
 import { showBotPinsPanel } from "./chat/botPinJumpStore";
 import { Button } from "./ui/button";
+import { botTriageFeedFilter } from "@t3tools/shared/botTriage";
+import { BotTriageUpNext } from "./chat/BotTriageQueue";
 
 const EMPTY_FEEDBACK_SUBMISSIONS: ReadonlyArray<CodexFeedbackSubmission> = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
@@ -3264,6 +3266,14 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const botTriageFeed = isServerThread
+    ? botTriageFeedFilter(
+        activeThreadShell?.bot,
+        serverProjection === null
+          ? null
+          : { runs: serverProjection.runs, visibleTurnItems: serverConversationRows },
+      )
+    : null;
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const fallbackSelection = draftFallback?.selection;
@@ -4523,6 +4533,8 @@ export default function ChatView(props: ChatViewProps) {
                     ? { onAskAssistantTextInSideChat: askInSideChatStable }
                     : {})}
                   onReplyToResponse={replyToResponseStable}
+                  botTriageWaitingItemIds={botTriageFeed?.waitingItemIds ?? null}
+                  hiddenRunIds={botTriageFeed?.hiddenRunIds ?? null}
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
                     : {})}
@@ -4687,6 +4699,17 @@ export default function ChatView(props: ChatViewProps) {
                       onOpenThread={onOpenRelatedThreadStable}
                     />
                     <div className="relative">
+                      {botTriageFeed !== null &&
+                      activeThreadRef !== null &&
+                      activeThreadShell?.bot !== undefined &&
+                      !isDraftHeroState ? (
+                        <BotTriageUpNext
+                          key={activeThreadKey}
+                          threadRef={activeThreadRef}
+                          bot={activeThreadShell.bot}
+                          canOperate={canOperateThread}
+                        />
+                      ) : null}
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}

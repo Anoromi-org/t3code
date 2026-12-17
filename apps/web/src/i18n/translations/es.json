@@ -13414,5 +13414,15 @@
   "5747e2fca0e87182": "Revertido",
   "86fc6d6c5e0a9759": "Reintentar compilación",
   "3e714b5d5743411e": "Recompilar y reiniciar",
-  "b1f2e749dd333666": "Error al compilar"
+  "b1f2e749dd333666": "Error al compilar",
+  "45d378bd6b4dd711": "No se pudo abrir el siguiente elemento",
+  "e78d14badf1b2e11": "Alta",
+  "72e6afb38d34183a": "Media",
+  "55dd5007d2ba296f": "Baja",
+  "a4a40b94034cda98": [["count"], " más ·"],
+  "3ea004bdba8eda1f": ["+", ["count"], " nuevos"],
+  "162e646fc88baa7e": "Ver",
+  "2769ade1e5eccf30": "Nuevo",
+  "dc504548c03ee874": "Cola de triaje",
+  "cfa977e3d29c8496": "Muestra un tema de cada aviso a la vez; el resto espera en A continuación, por prioridad."
 }

@@ -1,0 +1,252 @@
+import { MessageId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2BotTriageItem,
+  OrchestrationV2ProjectedTurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  botTriageFeedFilter,
+  orderBotTriageQueue,
+  parseBotTriageSections,
+  splitBotTriageMessage,
+  withoutHiddenRuns,
+} from "./botTriage.ts";
+
+describe("parseBotTriageSections", () => {
+  it("splits a digest at its markers and keeps each section's priority", () => {
+    const text = [
+      "Morning digest.",
+      '<!-- t3:item priority="low" title="CI is green" -->',
+      "### 1. Status",
+      "All checks pass.",
+      "---",
+      '<!-- t3:item priority="high" title="Decide ENG-9410 next step" -->',
+      "### 2. Dry run",
+      "Option 1 or option 2?",
+      '<!-- t3:item priority="urgent" -->',
+      "## Council update",
+      "Notes were posted. More later.",
+    ].join("\n");
+    expect(
+      parseBotTriageSections(text).map(({ sectionIndex, priority, title, text: body }) => ({
+        sectionIndex,
+        priority,
+        title,
+        body,
+      })),
+    ).toEqual([
+      {
+        sectionIndex: 0,
+        priority: "low",
+        title: "CI is green",
+        body: "### 1. Status\nAll checks pass.",
+      },
+      {
+        sectionIndex: 1,
+        priority: "high",
+        title: "Decide ENG-9410 next step",
+        body: "### 2. Dry run\nOption 1 or option 2?",
+      },
+      {
+        sectionIndex: 2,
+        priority: "medium",
+        title: "Council update",
+        body: "## Council update\nNotes were posted. More later.",
+      },
+    ]);
+    expect(splitBotTriageMessage(text).lead).toBe("Morning digest.");
+  });
+
+  it("makes a message without markers one medium item titled from its opening", () => {
+    expect(parseBotTriageSections("**Nothing new.** Watching 3 threads.")).toMatchObject([
+      { sectionIndex: 0, priority: "medium", title: "Nothing new." },
+    ]);
+    expect(parseBotTriageSections("  ")).toEqual([]);
+  });
+});
+
+describe("orderBotTriageQueue", () => {
+  const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 16, 9, minute));
+  const item = (
+    id: string,
+    priority: OrchestrationV2BotTriageItem["priority"],
+    status: OrchestrationV2BotTriageItem["status"],
+    createdMinute: number,
+  ): OrchestrationV2BotTriageItem => ({
+    id,
+    messageId: MessageId.make(`msg:${id}`),
+    sectionIndex: 0,
+    priority,
+    title: id,
+    excerpt: "",
+    status,
+    createdAt: at(createdMinute),
+    updatedAt: at(createdMinute),
+  });
+
+  it("orders waiting items by priority, oldest first, and leaves shown items out", () => {
+    const ordered = orderBotTriageQueue([
+      item("new-high", "high", "waiting", 5),
+      item("old-low", "low", "waiting", 1),
+      item("shown-high", "high", "shown", 0),
+      item("old-high", "high", "waiting", 2),
+      item("medium", "medium", "waiting", 4),
+    ]);
+    expect(ordered.map((entry) => entry.id)).toEqual(["old-high", "new-high", "medium", "old-low"]);
+  });
+});
+
+describe("botTriageFeedFilter", () => {
+  const at = DateTime.makeUnsafe(Date.UTC(2026, 11, 16, 9, 0));
+  const item = (
+    runId: string,
+    sectionIndex: number,
+    status: OrchestrationV2BotTriageItem["status"],
+  ): OrchestrationV2BotTriageItem => ({
+    id: `msg:${runId}#${sectionIndex}`,
+    messageId: MessageId.make(`msg:${runId}`),
+    runId: RunId.make(runId),
+    sectionIndex,
+    priority: "medium",
+    title: "Topic",
+    excerpt: "",
+    status,
+    createdAt: at,
+    updatedAt: at,
+  });
+  const run = (id: string, ordinal: number, status: "running" | "completed" | "failed") => ({
+    id: RunId.make(id),
+    ordinal,
+    status,
+    userMessageId: MessageId.make(`prompt:${id}`),
+  });
+  const prompt = (id: string, createdBy: "user" | "agent") => ({
+    item: { type: "user_message", createdBy, messageId: MessageId.make(`prompt:${id}`) },
+  });
+  const bot = (items: ReadonlyArray<OrchestrationV2BotTriageItem>) => ({
+    instructions: "",
+    subscription: { kind: "none" as const },
+    watchedThreadIds: [],
+    ignoredThreadIds: [],
+    triageQueueEnabled: true,
+    triageItems: items,
+    triageLastRunId: RunId.make("waiting"),
+  });
+
+  it("holds back waiting wakes and wakes not yet queued, never opened, failed or user runs", () => {
+    const filter = botTriageFeedFilter(
+      bot([
+        item("legacy-run-is-unqueued", 0, "shown"),
+        item("partly-shown", 0, "shown"),
+        item("partly-shown", 1, "waiting"),
+        item("waiting", 0, "waiting"),
+      ]),
+      {
+        runs: [
+          run("opened-wake", 1, "completed"),
+          run("partly-shown", 2, "completed"),
+          run("waiting", 3, "completed"),
+          run("user-reply", 4, "completed"),
+          run("arriving-wake", 5, "completed"),
+          run("answering-wake", 6, "running"),
+          run("failed-wake", 7, "failed"),
+        ],
+        visibleTurnItems: [
+          prompt("opened-wake", "agent"),
+          prompt("partly-shown", "agent"),
+          prompt("waiting", "agent"),
+          prompt("user-reply", "user"),
+          prompt("arriving-wake", "agent"),
+          prompt("answering-wake", "agent"),
+          prompt("failed-wake", "agent"),
+        ],
+      },
+    );
+    expect([...(filter?.hiddenRunIds ?? [])].toSorted()).toEqual([
+      "answering-wake",
+      "arriving-wake",
+      "waiting",
+    ]);
+    expect([...(filter?.waitingItemIds ?? [])].toSorted()).toEqual([
+      "msg:partly-shown#1",
+      "msg:waiting#0",
+    ]);
+  });
+
+  it("leaves the feed alone when the queue is off", () => {
+    expect(
+      botTriageFeedFilter(
+        { ...bot([item("waiting", 0, "waiting")]), triageQueueEnabled: false },
+        null,
+      ),
+    ).toBeNull();
+  });
+
+  it("gives back the same sets while nothing they hold changes", () => {
+    const config = bot([item("waiting", 0, "waiting")]);
+    const projection = {
+      runs: [run("waiting", 1, "completed"), run("answering-wake", 2, "running")],
+      visibleTurnItems: [prompt("answering-wake", "agent")],
+    };
+    const first = botTriageFeedFilter(config, projection);
+    expect(botTriageFeedFilter(config, { ...projection })).toBe(first);
+    const answered = botTriageFeedFilter(config, {
+      ...projection,
+      runs: [run("waiting", 1, "completed"), run("answering-wake", 2, "completed")],
+    });
+    expect(answered).toBe(first);
+    const ingested = botTriageFeedFilter(
+      { ...config, triageLastRunId: RunId.make("answering-wake") },
+      {
+        ...projection,
+        runs: [run("waiting", 1, "completed"), run("answering-wake", 2, "completed")],
+      },
+    );
+    expect([...(ingested?.hiddenRunIds ?? [])]).toEqual(["waiting"]);
+  });
+});
+
+describe("withoutHiddenRuns", () => {
+  const row = (id: string, runId: string | null): OrchestrationV2ProjectedTurnItem => {
+    const at = DateTime.makeUnsafe(Date.UTC(2026, 11, 16, 9, 0));
+    return {
+      position: 0,
+      visibility: "local",
+      sourceThreadId: ThreadId.make("thread"),
+      sourceItemId: TurnItemId.make(id),
+      item: {
+        id: TurnItemId.make(id),
+        threadId: ThreadId.make("thread"),
+        runId: runId === null ? null : RunId.make(runId),
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed",
+        title: null,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+        type: "command_execution",
+        input: "vp check",
+        output: "ok",
+        exitCode: 0,
+      },
+    };
+  };
+  const rows = [row("a", "shown-run"), row("b", "held-run"), row("c", null)];
+
+  // The timeline projection reuses its entries only when it gets the same rows array back.
+  it("returns the same filtered rows for the same rows and hidden runs", () => {
+    const first = withoutHiddenRuns(rows, new Set([RunId.make("held-run")]));
+    expect(first.map((entry) => entry.sourceItemId)).toEqual(["a", "c"]);
+    expect(withoutHiddenRuns(rows, new Set([RunId.make("held-run")]))).toBe(first);
+    expect(withoutHiddenRuns([...rows], new Set([RunId.make("held-run")]))).not.toBe(first);
+    expect(withoutHiddenRuns(rows, new Set([RunId.make("gone-run")]))).toBe(rows);
+    expect(withoutHiddenRuns(rows, null)).toBe(rows);
+  });
+});

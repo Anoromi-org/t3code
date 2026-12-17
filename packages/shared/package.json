@@ -222,6 +222,10 @@
     "./hyprland": {
       "types": "./src/hyprland.ts",
       "import": "./src/hyprland.ts"
+    },
+    "./botTriage": {
+      "types": "./src/botTriage.ts",
+      "import": "./src/botTriage.ts"
     }
   },
   "dependencies": {

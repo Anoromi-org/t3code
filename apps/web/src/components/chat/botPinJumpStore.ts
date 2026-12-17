@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { getClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { setThreadDetailsItem, THREAD_DETAILS_ITEMS } from "./threadDetailsItems";
+import type { OrchestrationV2BotTriageItem } from "@t3tools/contracts/orchestrationV2";
 
 export interface BotPinJumpRequest {
   readonly requestId: number;
@@ -16,6 +17,8 @@ export interface BotPinJumpRequest {
   readonly runId?: RunId;
   readonly messageId?: MessageId;
   readonly createdAtMs: number;
+  /** A triage item's section to bring into view instead of flashing the whole message. */
+  readonly sectionId?: string;
 }
 
 interface BotPinJumpStoreState {
@@ -39,6 +42,25 @@ export function requestBotPinJump(threadRef: ScopedThreadRef, pin: Orchestration
       ...(pin.runId === undefined ? {} : { runId: pin.runId }),
       ...(pin.messageId === undefined ? {} : { messageId: pin.messageId }),
       createdAtMs: DateTime.toEpochMillis(pin.createdAt),
+    },
+  }));
+}
+
+export function requestBotTriageJump(
+  threadRef: ScopedThreadRef,
+  item: OrchestrationV2BotTriageItem,
+): void {
+  const threadKey = scopedThreadKey(threadRef);
+  useBotPinJumpStore.setState((state) => ({
+    nextRequestId: state.nextRequestId + 1,
+    request: {
+      requestId: state.nextRequestId,
+      threadKey,
+      pinId: item.id,
+      ...(item.runId === undefined ? {} : { runId: item.runId }),
+      messageId: item.messageId,
+      createdAtMs: DateTime.toEpochMillis(item.createdAt),
+      sectionId: item.id,
     },
   }));
 }

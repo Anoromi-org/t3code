@@ -14234,5 +14234,15 @@
   "5747e2fca0e87182": "Przywrócono",
   "86fc6d6c5e0a9759": "Ponów przebudowanie",
   "3e714b5d5743411e": "Przebuduj i uruchom ponownie",
-  "b1f2e749dd333666": "Błąd kompilacji"
+  "b1f2e749dd333666": "Błąd kompilacji",
+  "45d378bd6b4dd711": "Nie można otworzyć następnego elementu",
+  "e78d14badf1b2e11": "Wysoki",
+  "72e6afb38d34183a": "Średni",
+  "55dd5007d2ba296f": "Niski",
+  "a4a40b94034cda98": [["count"], " więcej ·"],
+  "3ea004bdba8eda1f": ["+", ["count"], " nowe"],
+  "162e646fc88baa7e": "Podgląd",
+  "2769ade1e5eccf30": "Nowe",
+  "dc504548c03ee874": "Kolejka priorytetów",
+  "cfa977e3d29c8496": "Pokazuje jeden temat z każdego wybudzenia naraz; reszta czeka w Następne według priorytetu."
 }
