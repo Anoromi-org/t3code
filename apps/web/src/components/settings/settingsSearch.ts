@@ -1272,6 +1272,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Legal"), msg("Third-party notices")],
   },
   {
+    id: "vim-mode",
+    title: msg("Vim mode"),
+    to: "/settings/keybindings",
+    searchTerms: [msg("vim andrii-vim modal keyset normal visual cite keyboard navigation")],
+  },
+  {
     id: "keybindings",
     title: msg("Keybindings"),
     to: "/settings/keybindings",

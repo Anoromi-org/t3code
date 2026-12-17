@@ -8,6 +8,8 @@ import {
 } from "react";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon, XIcon } from "lucide-react";
+import { getClientSettings } from "~/hooks/useSettings";
+import { setVimModeAndPane } from "~/vim/vimEngine";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { cn } from "~/lib/utils";
@@ -78,6 +80,24 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
     props.matchCount === 0 || props.status === "loading" || props.counting === true;
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (
+      event.key === "Enter" &&
+      getClientSettings().vimKeyset !== "off" &&
+      !event.shiftKey &&
+      hasQuery
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.blur();
+      const ownerDoc = event.currentTarget.ownerDocument;
+      setVimModeAndPane("normal", "timeline", ownerDoc.defaultView ?? undefined);
+      ownerDoc
+        .querySelector<HTMLElement>(
+          '[data-workspace-area="conversation"] [data-workspace-focus-default]',
+        )
+        ?.focus({ preventScroll: true });
+      return;
+    }
     if (event.key !== "Enter") return;
     event.preventDefault();
     event.stopPropagation();

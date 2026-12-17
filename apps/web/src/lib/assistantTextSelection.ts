@@ -135,12 +135,12 @@ function selectedTextBoundary(range: Range, node: Node, last: boolean): Text | n
   return null;
 }
 
-export function captureAssistantTextSelection(
+export function captureAssistantTextRange(
   viewport: HTMLElement,
-  selection: Selection | null,
+  sourceRange: Range,
 ): { source: HTMLElement; selector: AssistantTextSelector; range: Range } | null {
-  if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return null;
-  const range = selection.getRangeAt(0).cloneRange();
+  if (sourceRange.collapsed) return null;
+  const range = sourceRange.cloneRange();
   const first = selectedTextBoundary(range, range.commonAncestorContainer, false);
   const last = selectedTextBoundary(range, range.commonAncestorContainer, true);
   if (first === null || last === null) return null;
@@ -172,6 +172,14 @@ export function captureAssistantTextSelection(
   if (rawStart === null) return null;
   const selector = createAssistantTextSelector(stream.text, rawStart, rawEnd);
   return selector === null ? null : { source, selector, range };
+}
+
+export function captureAssistantTextSelection(
+  viewport: HTMLElement,
+  selection: Selection | null,
+): { source: HTMLElement; selector: AssistantTextSelector; range: Range } | null {
+  if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return null;
+  return captureAssistantTextRange(viewport, selection.getRangeAt(0));
 }
 
 /** How much of a response a reply carries: enough to recognise it, not to resend it. */

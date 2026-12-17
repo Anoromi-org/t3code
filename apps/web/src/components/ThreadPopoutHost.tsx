@@ -43,6 +43,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { PortalContainerContext } from "./ui/portal-container";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
+import { VimModeHost } from "../vim/VimModeHost";
 
 /**
  * The router as a pop-out's chat uses it. The app has one router, and its location is what the
@@ -171,6 +172,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
                   threadId={threadRef.threadId}
                   routeKind="server"
                 />
+                <VimModeHost />
               </ComposerHandleContext>
             </SharedTooltipProvider>
           </PortalContainerContext>

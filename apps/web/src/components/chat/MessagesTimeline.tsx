@@ -123,6 +123,7 @@ import {
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
   liveAnswerPreview,
+  workGroupId,
   type MessagesTimelineRow,
   type TimelineLatestRun,
   timelineEntryRunId,
@@ -188,6 +189,12 @@ import {
 import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
 import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
 import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
+import { BackgroundThreadContext } from "./backgroundThread";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { cancelActiveScrollSpring } from "~/lib/scrollSpring";
+import { notifyVimTriageItemOpened, registerTimelineVimBridge } from "~/vim/vimActionsBridge";
+import { getVimPinnedRowIdsStore } from "~/vim/vimEngine";
+import { useVimStore } from "~/vim/useVimCommands";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
@@ -518,6 +525,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   historyControls,
 }: MessagesTimelineProps) {
   const m = useMessages();
+  const backgroundThread = use(BackgroundThreadContext);
   const windowsHost = useAtomValue(
     serverEnvironment.configValueAtom(activeThreadEnvironmentId),
     (config) => config?.environment.platform.os === "windows",
@@ -1077,10 +1085,97 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const onAppFullscreenChange = (rowId: string, fullscreen: boolean) => {
     setFullscreenAppRowId((current) => (fullscreen ? rowId : current === rowId ? null : current));
   };
+  const view = useOwnerWindow();
   const selectedRowIds = useSelectedTimelineRowIds(timelineViewportElement);
+  const vimPinnedRowIds = useVimStore(getVimPinnedRowIdsStore(view));
+  const vimTimelineRowsRef = useRef(rows);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps latest timeline rows readable by the Vim bridge without re-registering on every stream chunk
+  useEffect(() => {
+    vimTimelineRowsRef.current = rows;
+  });
+  const collapseAllFoldsStable = useStableCallback(() => {
+    setExpandedWorkGroupIds(new Set());
+    setRunFolds(INITIAL_RUN_FOLDS);
+    setExpandedAttemptIds(new Set());
+  });
+  const expandAllFoldsStable = useStableCallback(() => {
+    const nextWorkGroups = new Set<string>();
+    const nextRuns = new Set<RunId>();
+    const nextAttempts = new Set<RunAttemptId>();
+    const foldRunIds = timelineTurnFoldRunIdsByEntryId(
+      {
+        timelineEntries,
+        latestRun,
+        runningRunId,
+        isWorking,
+        runlessWorkActive,
+        toolCallVisibility,
+        revealedMessageId,
+      },
+      m,
+    );
+    for (const runId of foldRunIds.values()) {
+      nextRuns.add(runId);
+    }
+    for (const entry of timelineEntries) {
+      if (entry.kind === "work") {
+        nextWorkGroups.add(workGroupId(entry.id));
+      }
+      if (entry.attempt?.status === "superseded") {
+        nextAttempts.add(entry.attempt.id);
+      }
+    }
+    for (const row of vimTimelineRowsRef.current) {
+      if (row.kind === "work-toggle" || row.kind === "work-live") {
+        nextWorkGroups.add(row.groupId);
+      } else if (row.kind === "thinking" && row.groupId !== undefined) {
+        nextWorkGroups.add(row.groupId);
+      } else if (row.kind === "turn-fold") {
+        nextRuns.add(row.runId);
+      } else if (row.kind === "attempt-fold") {
+        nextAttempts.add(row.attemptId);
+      }
+    }
+    setExpandedWorkGroupIds(nextWorkGroups);
+    // Expanding everything is the reader's choice, so no run closes by itself afterwards.
+    setRunFolds({ expandedRunIds: nextRuns, autoExpandedRunId: null });
+    setExpandedAttemptIds(nextAttempts);
+  });
+  const navigateTimelineStable = useStableCallback(navigateTimeline);
+  const getBottomInsetStable = useStableCallback(() => contentInsetEndAdjustment);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the foreground timeline viewport and fold controls with the Vim bridge
+  useEffect(() => {
+    if (backgroundThread || !timelineViewportElement) return;
+    return registerTimelineVimBridge(
+      {
+        getViewport: () => timelineViewportElement,
+        getThreadRef: () => citationThreadRef,
+        getThreadKey: () => listIdentityKey,
+        getListRef: () => listRef.current,
+        getRows: () => vimTimelineRowsRef.current,
+        getBottomInset: getBottomInsetStable,
+        notifyNavigate: navigateTimelineStable,
+        collapseAllFolds: collapseAllFoldsStable,
+        expandAllFolds: expandAllFoldsStable,
+      },
+      view,
+    );
+  }, [
+    backgroundThread,
+    timelineViewportElement,
+    citationThreadRef,
+    listIdentityKey,
+    listRef,
+    getBottomInsetStable,
+    navigateTimelineStable,
+    collapseAllFoldsStable,
+    expandAllFoldsStable,
+    view,
+  ]);
   const alwaysRenderIndices = [
     ...(restoringAlwaysRender?.indices ?? []),
     ...timelineRowSpanIndices(rows, selectedRowIds),
+    ...timelineRowSpanIndices(rows, vimPinnedRowIds),
   ];
   // Screen readers can only reach headings in the DOM. Keeping the first and
   // last messages mounted lets heading navigation wrap to either end.
@@ -1924,6 +2019,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     const threadKey = routeThreadKey;
     viewportRef.current?.navigate({ releasesFollow: true });
     const list = listRef.current;
+    cancelActiveScrollSpring(list?.getScrollableNode() ?? null);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const sectionId = botPinJumpRequest.sectionId;
     const triggerHighlight = () => {
@@ -1933,6 +2029,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         timelineViewportElement
           ?.querySelector<HTMLElement>(`[data-triage-item-id="${CSS.escape(sectionId)}"]`)
           ?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+        notifyVimTriageItemOpened(rowId, sectionId, view);
         clearBotPinJump(requestId);
         return;
       }
@@ -2004,6 +2101,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     routeThreadKey,
     rows,
     timelineViewportElement,
+    view,
   ]);
 
   // LegendList moves rows one commit late; per-row providers prevent thread context leaks.

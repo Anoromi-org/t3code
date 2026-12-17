@@ -1,8 +1,10 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useEffect } from "react";
 
+import { getClientSettings } from "../../hooks/useSettings";
 import { restoreFocusOnThreadEnter } from "../../lib/terminalFocus";
 import { canReturnFocusTo, requestWorkspaceFocus } from "../../lib/workspaceFocus";
+import { isThreadComposerFocusSuppressed, setVimModeAndPane } from "../../vim/vimEngine";
 
 /** Restores thread focus as soon as the composer mounts. */
 export function useFocusComposerOnThreadOpen(
@@ -21,6 +23,17 @@ export function useFocusComposerOnThreadOpen(
         // Keep focus on a sidebar rename input or the draft project picker trigger.
         const active = root.ownerDocument.activeElement;
         if (active?.matches("[data-sidebar-row] input, [data-draft-project-trigger]")) return;
+        if (getClientSettings().vimKeyset !== "off" && isThreadComposerFocusSuppressed()) {
+          const scroller =
+            root.querySelector<HTMLElement>(
+              '[data-workspace-area="conversation"] [data-workspace-focus-default]',
+            ) ??
+            root.querySelector<HTMLElement>(".messages-timeline-scroll") ??
+            root.querySelector<HTMLElement>('[data-workspace-area="conversation"]');
+          scroller?.focus({ preventScroll: true });
+          setVimModeAndPane("normal", "timeline", root.ownerDocument.defaultView ?? undefined);
+          return;
+        }
         // Thread pop-outs leave conversation tabs in the main window.
         if (sideChatId && root.ownerDocument === document) {
           if (window.matchMedia("(pointer: coarse)").matches) return;

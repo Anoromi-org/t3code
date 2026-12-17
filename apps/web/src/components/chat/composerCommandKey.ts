@@ -31,6 +31,9 @@ import {
   listOutdentForTab,
 } from "@t3tools/client-runtime/composer-editor/list-continuation";
 import type { Dispatch, RefObject, SetStateAction } from "react";
+import { getClientSettings } from "../../hooks/useSettings";
+import { eventDocument } from "../../lib/ownerWindow";
+import { setVimModeAndPane } from "../../vim/vimEngine";
 
 const continueListForEnter = (value: string, start: number, end: number) =>
   start === end ? listContinuationForEnter(value, start) : null;
@@ -277,7 +280,29 @@ export function composerCommandKeyHandler(input: {
         dismissPromptSuggestion();
         return true;
       }
-      if (!menuIsActive) return false;
+      if (!menuIsActive) {
+        if (
+          getClientSettings().vimKeyset !== "off" &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.shiftKey
+        ) {
+          const ownerDoc = eventDocument(event);
+          const active = ownerDoc.activeElement;
+          if (active && "blur" in active && typeof active.blur === "function") {
+            active.blur();
+          }
+          setVimModeAndPane("normal", "timeline", ownerDoc.defaultView ?? undefined);
+          ownerDoc
+            .querySelector<HTMLElement>(
+              '[data-workspace-area="conversation"] [data-workspace-focus-default]',
+            )
+            ?.focus({ preventScroll: true });
+          return true;
+        }
+        return false;
+      }
       dismissComposerTrigger(trigger);
       return true;
     }
