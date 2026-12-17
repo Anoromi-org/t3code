@@ -70,6 +70,8 @@ import {
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
+import { registerSidebarVimBridge } from "../vim/vimActionsBridge";
+import { VimModeHost } from "../vim/VimModeHost";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
@@ -326,7 +328,20 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { isMobile, open, openMobile, setOpen, setOpenMobile, toggleSidebar } = useSidebar();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers sidebar expansion handler for Vim `g s` navigation
+  useEffect(() => {
+    if (!showSidebar) return;
+    return registerSidebarVimBridge({
+      ensureOpen: () => {
+        if (isMobile) {
+          if (!openMobile) setOpenMobile(true);
+        } else if (!open) {
+          setOpen(true);
+        }
+      },
+    });
+  }, [isMobile, open, openMobile, setOpen, setOpenMobile, showSidebar]);
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -452,6 +467,7 @@ export function AppSidebarLayout({
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
+  const vimEnabled = useClientSettings((settings) => settings.vimKeyset !== "off");
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
   const resetSidebarWidth = () => {
@@ -474,14 +490,16 @@ export function AppSidebarLayout({
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
+    ...(vimEnabled ? { "--vim-status-height": "24px" } : {}),
     ...windowControlsInsetStyle,
   } as CSSProperties;
 
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
-        className="h-dvh! min-h-0!"
+        className="h-[calc(100dvh-var(--vim-status-height,0px))]! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
+        data-vim-enabled={vimEnabled ? "true" : undefined}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
@@ -520,6 +538,7 @@ export function AppSidebarLayout({
         <NavigationCommandMenuControl />
         <HyprnavLockFollower />
         {isElectron ? <HistorySwipeNavigation /> : null}
+        <VimModeHost />
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
   );

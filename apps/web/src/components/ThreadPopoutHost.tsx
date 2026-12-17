@@ -33,6 +33,7 @@ import {
 } from "../threadPopoutStore";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
+import { VimModeHost } from "../vim/VimModeHost";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -164,6 +165,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
                   threadId={threadRef.threadId}
                   routeKind="server"
                 />
+                <VimModeHost />
               </ComposerHandleContext>
             </SharedTooltipProvider>
           </PortalContainerContext>

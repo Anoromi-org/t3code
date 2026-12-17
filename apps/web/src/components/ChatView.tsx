@@ -176,7 +176,13 @@ import {
   selectAssistantCitationKey,
   useSideChatCitationReveal,
 } from "../lib/assistantCitationNavigation";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import {
+  captureAssistantMessageOpening,
+  type AssistantCitationSourceAnchor,
+} from "~/lib/assistantTextSelection";
+import { responseContextRecord } from "~/lib/composerContextRecords";
+import { registerChatVimBridge } from "~/vim/vimActionsBridge";
+import { getVimRuntimeStore } from "~/vim/vimEngine";
 import { useStore } from "zustand";
 import { shallow } from "zustand/vanilla/shallow";
 import { useShallow } from "zustand/react/shallow";
@@ -268,6 +274,7 @@ import {
   shouldShowInstanceBadge,
 } from "../providerInstances";
 import {
+  getClientSettings,
   useClientSettings,
   useClientSettingsHydrated,
   useEnvironmentSettings,
@@ -334,6 +341,8 @@ import {
   usePrimaryEnvironment,
 } from "../state/environments";
 import {
+  readResponseSubagents,
+  readThreadTurnItems,
   resolveThreadDetailRef,
   useEnvironmentSupportsServerBrowser,
   useProject,
@@ -2685,6 +2694,12 @@ export default function ChatView(props: ChatViewProps) {
           frame = null;
           if (doc.querySelector("[data-mcp-app-fullscreen]") !== null) return;
           if (
+            getClientSettings().vimKeyset !== "off" &&
+            getVimRuntimeStore(view).get().mode !== "insert"
+          ) {
+            return;
+          }
+          if (
             !isInSideChatPane(doc.activeElement) &&
             shouldRefocusComposerOnWindowFocus(doc.activeElement, doc.getSelection())
           ) {
@@ -3467,7 +3482,7 @@ export default function ChatView(props: ChatViewProps) {
     branchToolbarRef,
     closeThreadFind: () => {
       if (activeThreadKey !== null) closeThreadFindIn(activeThreadKey);
-      focusComposerStable();
+      if (getClientSettings().vimKeyset === "off") focusComposerStable();
     },
     commands: {
       ...terminalShortcuts,
@@ -3561,6 +3576,75 @@ export default function ChatView(props: ChatViewProps) {
     toggleRightPanelMaximizedStable,
     closeActiveRightPanelSurfaceStable,
     copyActiveThreadReferenceStable,
+  ]);
+
+  const openDetailsForVimStable = useStableCallback(() => {
+    if (!activeThreadRef) return;
+    useRightPanelStore
+      .getState()
+      .setThreadPanelOpen(activeThreadRef, threadPanelPresentation, true);
+  });
+  const openThreadFindForVimStable = useStableCallback(() => {
+    if (!isServerThread || serverConfig?.threadFind !== true || activeThreadKey === null) {
+      return false;
+    }
+    openThreadFind(activeThreadKey);
+    return true;
+  });
+  const replyToMessageForVimStable = useStableCallback((messageId: string) => {
+    if (!activeThreadRef) return false;
+    const item = readThreadTurnItems(activeThreadRef).find(
+      (entry) => entry.item.type === "assistant_message" && entry.item.messageId === messageId,
+    );
+    if (!item || item.item.type !== "assistant_message") return false;
+    const source = [
+      ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
+    ].find(
+      (element) =>
+        element.dataset.assistantCitationSource === messageId &&
+        element.dataset.assistantCitationThread === activeThreadRef.threadId &&
+        element.dataset.assistantCitationEnvironment === activeThreadRef.environmentId,
+    );
+    const opening = captureAssistantMessageOpening(source ?? null, source?.textContent ?? "");
+    if (!opening) return false;
+    return replyToResponseStable(
+      responseContextRecord({
+        citation: { version: 1, ...activeThreadRef, messageId: item.item.messageId, ...opening },
+        itemId: item.sourceItemId,
+        subagents: readResponseSubagents(activeThreadRef, item.sourceItemId),
+      }),
+    );
+  });
+  const closeThreadFindForVimStable = useStableCallback(() => {
+    if (activeThreadKey !== null) closeThreadFindIn(activeThreadKey);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the active foreground chat actions with the Vim bridge
+  useEffect(() => {
+    if (embedded || backgroundThread || activeThreadId === null) return;
+    return registerChatVimBridge(
+      {
+        focusComposer: focusComposerStable,
+        openDetails: openDetailsForVimStable,
+        openThreadFind: openThreadFindForVimStable,
+        isThreadFindOpen: () => isThreadFindActive,
+        closeThreadFind: closeThreadFindForVimStable,
+        citeAssistantText: citeAssistantTextStable,
+        replyToMessage: replyToMessageForVimStable,
+      },
+      view,
+    );
+  }, [
+    embedded,
+    backgroundThread,
+    activeThreadId,
+    focusComposerStable,
+    openDetailsForVimStable,
+    openThreadFindForVimStable,
+    isThreadFindActive,
+    closeThreadFindForVimStable,
+    citeAssistantTextStable,
+    replyToMessageForVimStable,
+    view,
   ]);
 
   usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
@@ -4307,7 +4391,11 @@ export default function ChatView(props: ChatViewProps) {
             onDragLeave={workspaceFileDropHandlers.onDragLeave}
             onDrop={workspaceFileDropHandlers.onDrop}
           >
-            <ThreadFind onClose={focusComposerStable} />
+            <ThreadFind
+              onClose={() => {
+                if (getClientSettings().vimKeyset === "off") focusComposerStable();
+              }}
+            />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
             <ChatBannerLane
               environmentId={activeThread.environmentId}
@@ -4525,6 +4613,7 @@ export default function ChatView(props: ChatViewProps) {
                           threadRef={activeThreadRef}
                           bot={activeThreadShell.bot}
                           canOperate={canOperateThread}
+                          active={!embedded && !backgroundThread}
                         />
                       ) : null}
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>

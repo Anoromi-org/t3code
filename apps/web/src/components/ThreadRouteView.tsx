@@ -268,7 +268,7 @@ export function ThreadRouteView({
 
   return (
     <SidebarInset
-      className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
+      className="h-[calc(100svh-var(--vim-status-height,0px))] min-h-0 overflow-hidden overscroll-y-none md:h-[calc(100dvh-var(--vim-status-height,0px))]"
       inert={background}
     >
       {target.kind === "server" && !background ? (

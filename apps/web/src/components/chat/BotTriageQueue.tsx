@@ -19,8 +19,12 @@ import { use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } fro
 import { create } from "zustand";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { createScrollSpring } from "~/lib/scrollSpring";
 import { cn } from "~/lib/utils";
+import { registerBotTriageVimBridge } from "~/vim/vimActionsBridge";
+import { getVimTriagePeekOpenStore, setVimModeAndPane, type VimCommand } from "~/vim/vimEngine";
+import { useVimCommands } from "~/vim/useVimCommands";
 import { useClientSettings } from "../../hooks/useSettings";
 import { formatShortTimestamp } from "../../timestampFormat";
 import {
@@ -34,6 +38,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { BackgroundThreadContext } from "./backgroundThread";
 import { requestBotTriageJump } from "./botPinJumpStore";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL } from "./TimelineRowParts";
@@ -244,7 +249,12 @@ export function BotTriagePreviewSlot(props: {
     const current = session.current;
     if (leaving) {
       if (current.userScrolled) finishBotTriagePreview(threadKey);
-      else current.spring.scrollTo(current.savedScrollTop, () => finishBotTriagePreview(threadKey));
+      else {
+        current.spring.scrollTo(current.savedScrollTop, {
+          onArrive: () => finishBotTriagePreview(threadKey),
+          onCancel: () => finishBotTriagePreview(threadKey),
+        });
+      }
       return;
     }
     const block = blockRef.current;
@@ -321,69 +331,91 @@ export function BotTriageUpNext(props: {
   readonly threadRef: ScopedThreadRef;
   readonly bot: OrchestrationV2ThreadBotConfig;
   readonly canOperate: boolean;
+  readonly active?: boolean;
+  readonly onOpenItem?: (item: OrchestrationV2BotTriageItem) => Promise<void> | void;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const view = useOwnerWindow();
+  const backgroundThread = use(BackgroundThreadContext);
+  const isForeground = (props.active ?? true) && !backgroundThread;
   const { threadRef } = props;
   const threadKey = scopedThreadKey(threadRef);
   const edgeRef = useRef<HTMLDivElement>(null);
+  const rowButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [listOpen, setListOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [opening, setOpening] = useState(false);
+  const vimKeyset = useClientSettings((settings) => settings.vimKeyset);
+  const vimEnabled = vimKeyset !== "off";
   const openItem = useOrchestrationCommand(threadEnvironment.openBotTriageItem, {
     reportFailure: false,
   });
+  const waiting = orderBotTriageQueue(props.bot.triageItems ?? []);
+  const next = waiting[0];
+  const resolvedActiveIndex =
+    waiting.length === 0 ? 0 : Math.max(0, Math.min(activeIndex, waiting.length - 1));
+
+  const focusTimelineAfterTriage = (ownerDocument: Document) => {
+    const scroller =
+      ownerDocument.querySelector<HTMLElement>(
+        '[data-workspace-area="conversation"] [data-workspace-focus-default]',
+      ) ?? ownerDocument.querySelector<HTMLElement>(".messages-timeline-scroll");
+    scroller?.focus({ preventScroll: true });
+    if (vimEnabled) {
+      setVimModeAndPane("normal", "timeline", view);
+    }
+  };
+
   const endPreview = (restoreScroll: boolean) => {
     clearTimeout(hoverTimer.current);
     clearBotTriagePreview(threadKey, restoreScroll);
   };
-  const closeList = useStableCallback(() => {
+  const closeList = useStableCallback((restoreTimelineFocus = false) => {
     setListOpen(false);
     endPreview(true);
+    if (restoreTimelineFocus) {
+      const ownerDocument = edgeRef.current?.ownerDocument ?? document;
+      focusTimelineAfterTriage(ownerDocument);
+    }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the waiting list on a press outside it or Escape, which arrive as document events
-  useEffect(() => {
-    if (!listOpen) return;
-    const closeOnOutsidePress = (event: PointerEvent) => {
-      if (event.target instanceof Node && !edgeRef.current?.contains(event.target)) {
-        closeList();
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeList();
-    };
-    // A pop-out window renders this in its own document.
+  const openList = useStableCallback(() => {
+    if (waiting.length === 0) return;
+    setActiveIndex(0);
+    setListOpen(true);
+    clearTimeout(hoverTimer.current);
+    const first = waiting[0];
+    if (first !== undefined) {
+      showBotTriagePreview(threadKey, first, true);
+    }
+  });
+  const focusWaitingRow = useStableCallback((nextIndex: number) => {
+    if (waiting.length === 0) return;
+    const clamped = Math.max(0, Math.min(nextIndex, waiting.length - 1));
+    setActiveIndex(clamped);
+    const targetItem = waiting[clamped];
+    if (targetItem !== undefined) {
+      showBotTriagePreview(threadKey, targetItem, true);
+    }
+    const button = rowButtonRefs.current[clamped];
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: "nearest" });
+  });
+  const open = useStableCallback(async (item: OrchestrationV2BotTriageItem) => {
     const ownerDocument = edgeRef.current?.ownerDocument ?? document;
-    ownerDocument.addEventListener("pointerdown", closeOnOutsidePress);
-    ownerDocument.addEventListener("keydown", closeOnEscape);
-    return () => {
-      ownerDocument.removeEventListener("pointerdown", closeOnOutsidePress);
-      ownerDocument.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [listOpen, closeList]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a preview of a thread left behind would otherwise stay in the shared preview store
-  useEffect(
-    () => () => {
-      clearTimeout(hoverTimer.current);
-      clearBotTriagePreview(threadKey, false);
-    },
-    [threadKey],
-  );
-
-  const waiting = orderBotTriageQueue(props.bot.triageItems ?? []);
-  const next = waiting[0];
-  if (next === undefined) return null;
-  // New: arrived after the user last caught up, so while they were reading the feed.
-  const openedAt = props.bot.triageOpenedAt;
-  const isNew = (item: OrchestrationV2BotTriageItem) =>
-    openedAt !== undefined && DateTime.isGreaterThan(item.createdAt, openedAt);
-  const newCount = waiting.filter(isNew).length;
-
-  const open = async (item: OrchestrationV2BotTriageItem) => {
     setListOpen(false);
     // The opened item scrolls into view itself; going back to the old position would fight it.
     endPreview(false);
+    if (vimEnabled) {
+      focusTimelineAfterTriage(ownerDocument);
+    }
     setOpening(true);
+    if (props.onOpenItem !== undefined) {
+      await props.onOpenItem(item);
+      setOpening(false);
+      return;
+    }
     const result = await openItem({
       environmentId: threadRef.environmentId,
       input: { threadId: threadRef.threadId, itemId: item.id },
@@ -411,14 +443,172 @@ export function BotTriageUpNext(props: {
         description: thrownErrorMessage(error, m) ?? String(error),
       }),
     );
-  };
+  });
+
+  const isBridgeAvailableStable = useStableCallback(() => waiting.length > 0);
+  const isPeekOpenStable = useStableCallback(() => listOpen);
+  const togglePeekStable = useStableCallback(() => {
+    if (listOpen) closeList(true);
+    else openList();
+  });
+  const openNextStable = useStableCallback(() => {
+    if (next !== undefined && props.canOperate && !opening) {
+      void open(next);
+    }
+  });
+  const closePeekStable = useStableCallback(() => closeList(true));
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers foreground bot triage Peek/Next actions with the Vim bridge
+  useEffect(() => {
+    if (!isForeground || waiting.length === 0) return;
+    return registerBotTriageVimBridge(
+      {
+        isAvailable: isBridgeAvailableStable,
+        isPeekOpen: isPeekOpenStable,
+        togglePeek: togglePeekStable,
+        openNext: openNextStable,
+        closePeek: closePeekStable,
+      },
+      view,
+    );
+  }, [
+    isForeground,
+    waiting.length,
+    isBridgeAvailableStable,
+    isPeekOpenStable,
+    togglePeekStable,
+    openNextStable,
+    closePeekStable,
+    view,
+  ]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps Vim status strip hints synchronized with Peek list visibility
+  useEffect(() => {
+    if (!isForeground) return;
+    const peekStore = getVimTriagePeekOpenStore(view);
+    peekStore.set(listOpen && waiting.length > 0);
+    return () => {
+      peekStore.set(false);
+    };
+  }, [isForeground, listOpen, view, waiting.length]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the active waiting row when the Peek list opens so keyboard navigation and preview sync immediately
+  useEffect(() => {
+    if (!isForeground || !listOpen || !vimEnabled || waiting.length === 0) return;
+    const frame = requestAnimationFrame(() => {
+      const button = rowButtonRefs.current[resolvedActiveIndex];
+      button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isForeground, listOpen, vimEnabled, waiting.length, resolvedActiveIndex]);
+
+  const triagePeekCommands: ReadonlyArray<VimCommand> = [
+    {
+      id: "triageDown",
+      group: "move",
+      keys: ["t", "j", "ArrowDown"],
+      run: (times) => focusWaitingRow(resolvedActiveIndex + (times ?? 1)),
+    },
+    {
+      id: "triageUp",
+      group: "move",
+      keys: ["n", "k", "ArrowUp"],
+      run: (times) => focusWaitingRow(resolvedActiveIndex - (times ?? 1)),
+    },
+    {
+      id: "top",
+      group: "move",
+      keys: ["g g"],
+      run: () => focusWaitingRow(0),
+    },
+    {
+      id: "bottom",
+      group: "move",
+      keys: ["G"],
+      run: () => focusWaitingRow(waiting.length - 1),
+    },
+    {
+      id: "triageOpen",
+      group: "panes",
+      keys: ["Enter"],
+      run: () => {
+        const selected = waiting[resolvedActiveIndex];
+        if (selected !== undefined && props.canOperate && !opening) {
+          void open(selected);
+        }
+      },
+    },
+    {
+      id: "triagePeek",
+      group: "panes",
+      keys: ["g p"],
+      run: () => closeList(true),
+    },
+    {
+      id: "triageNext",
+      group: "panes",
+      keys: ["g n"],
+      run: openNextStable,
+    },
+    {
+      id: "cancel",
+      group: "select",
+      keys: ["Escape"],
+      run: () => closeList(true),
+    },
+  ];
+  useVimCommands(triagePeekCommands, isForeground && vimEnabled && listOpen && waiting.length > 0);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the waiting list on a press outside it or Escape, which arrive as document events
+  useEffect(() => {
+    if (!listOpen) return;
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      if (event.target instanceof Node && !edgeRef.current?.contains(event.target)) {
+        closeList(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeList(vimEnabled);
+    };
+    // A pop-out window renders this in its own document.
+    const ownerDocument = edgeRef.current?.ownerDocument ?? document;
+    ownerDocument.addEventListener("pointerdown", closeOnOutsidePress);
+    ownerDocument.addEventListener("keydown", closeOnEscape);
+    return () => {
+      ownerDocument.removeEventListener("pointerdown", closeOnOutsidePress);
+      ownerDocument.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [listOpen, closeList, vimEnabled]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a preview of a thread left behind would otherwise stay in the shared preview store
+  useEffect(
+    () => () => {
+      clearTimeout(hoverTimer.current);
+      clearBotTriagePreview(threadKey, false);
+    },
+    [threadKey],
+  );
+
+  if (next === undefined) return null;
+  // New: arrived after the user last caught up, so while they were reading the feed.
+  const openedAt = props.bot.triageOpenedAt;
+  const isNew = (item: OrchestrationV2BotTriageItem) =>
+    openedAt !== undefined && DateTime.isGreaterThan(item.createdAt, openedAt);
+  const newCount = waiting.filter(isNew).length;
 
   return (
     <div
       ref={edgeRef}
       data-testid="bot-triage-up-next"
       className="relative mx-4"
-      onPointerLeave={() => endPreview(true)}
+      onPointerLeave={() => {
+        const active = edgeRef.current?.ownerDocument.activeElement ?? null;
+        if (listOpen && active !== null && edgeRef.current?.contains(active)) return;
+        endPreview(true);
+      }}
     >
       {listOpen ? (
         <ul
@@ -426,18 +616,31 @@ export function BotTriageUpNext(props: {
           data-bot-triage-edge="list"
           className="absolute inset-x-0 bottom-full z-20 mb-1.5 flex max-h-56 flex-col overflow-y-auto rounded-lg border bg-popover p-1.5 text-popover-foreground text-xs shadow-lg"
         >
-          {waiting.map((item) => (
+          {waiting.map((item, index) => (
             <li key={item.id}>
               <button
+                ref={(node) => {
+                  rowButtonRefs.current[index] = node;
+                }}
                 type="button"
                 disabled={!props.canOperate || opening}
-                className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent focus-visible:bg-accent disabled:cursor-default"
+                data-triage-row-active={
+                  vimEnabled && index === resolvedActiveIndex ? "true" : undefined
+                }
+                className={cn(
+                  "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent focus-visible:bg-accent disabled:cursor-default",
+                  vimEnabled && index === resolvedActiveIndex && "bg-accent",
+                )}
                 onPointerEnter={(event) => {
                   if (event.pointerType !== "mouse") return;
                   clearTimeout(hoverTimer.current);
+                  setActiveIndex(index);
                   showBotTriagePreview(threadKey, item, true);
                 }}
-                onFocus={() => showBotTriagePreview(threadKey, item, true)}
+                onFocus={() => {
+                  setActiveIndex(index);
+                  showBotTriagePreview(threadKey, item, true);
+                }}
                 onClick={() => void open(item)}
               >
                 <PriorityDot priority={item.priority} />
@@ -472,13 +675,14 @@ export function BotTriageUpNext(props: {
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
           onClick={() => {
             if (listOpen) {
-              closeList();
+              closeList(false);
               return;
             }
+            setActiveIndex(0);
             setListOpen(true);
             clearTimeout(hoverTimer.current);
             // Keep a preview already showing clear of the list that now covers the thread's end.
-            if (useBotTriagePreviewStore.getState().item !== null) {
+            if (useBotTriagePreviewStore.getState().item !== null || vimEnabled) {
               showBotTriagePreview(threadKey, next, true);
             }
           }}

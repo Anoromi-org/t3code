@@ -94,6 +94,10 @@ export const DiffLayout = Schema.Literals(["stacked", "split"]);
 export type DiffLayout = typeof DiffLayout.Type;
 const DEFAULT_DIFF_LAYOUT: DiffLayout = "stacked";
 
+export const VimKeyset = Schema.Literals(["off", "andrii-vim", "vim"]);
+export type VimKeyset = typeof VimKeyset.Type;
+export const DEFAULT_VIM_KEYSET: VimKeyset = "off";
+
 export const SidebarProjectSortOrder = Schema.Literals(["updated_at", "created_at", "manual"]);
 export type SidebarProjectSortOrder = typeof SidebarProjectSortOrder.Type;
 export const DEFAULT_SIDEBAR_PROJECT_SORT_ORDER: SidebarProjectSortOrder = "updated_at";
@@ -695,6 +699,8 @@ export const ClientSettingsSchema = Schema.Struct({
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
   // KaTeX out of the render path entirely.
   mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Opt-in modal Vim navigation and visual citing. Off keeps key listeners and UI unmounted.
+  vimKeyset: VimKeyset.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_VIM_KEYSET))),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 export type ClientSettingsPatch = Partial<ClientSettings>;

@@ -29,11 +29,13 @@ import { T, useGT, useMessages } from "gt-react";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
+  DEFAULT_VIM_KEYSET,
   type KeybindingCommand,
   type KeybindingShortcut,
   type KeybindingWhenNode,
   type ServerRemoveKeybindingInput,
   type ServerUpsertKeybindingInput,
+  type VimKeyset,
 } from "@t3tools/contracts";
 import {
   mergeWithDefaultKeybindings,
@@ -50,7 +52,7 @@ import { formatShortcutKeyParts, formatShortcutLabel } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { useClientSettings } from "../../hooks/useSettings";
+import { persistClientSettingsPatch, useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
 import { Button } from "../ui/button";
@@ -1699,6 +1701,7 @@ export function KeybindingsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <VimModeSettingsSection />
       <SettingsSection
         {...searchableSetting("keybindings")}
         headerAction={!isElectron ? <BrowserKeybindingNotice /> : null}
@@ -1770,5 +1773,63 @@ export function KeybindingsSettingsPanel() {
         )}
       </div>
     </SettingsPageContainer>
+  );
+}
+
+function VimModeSettingsSection() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const vimKeyset = useClientSettings((settings) => settings.vimKeyset);
+  const options: ReadonlyArray<{ readonly value: VimKeyset; readonly label: string }> = [
+    { value: "off", label: gt({ context: "setting state, disabled" })`Off` },
+    { value: "andrii-vim", label: "andrii-vim" },
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Vim keyset proper name
+    { value: "vim", label: "Vim" },
+  ];
+  const selectedLabel =
+    options.find((option) => option.value === vimKeyset)?.label ??
+    gt({ context: "setting state, disabled" })`Off`;
+
+  return (
+    <SettingsSection title={gt`Modal navigation`}>
+      <SettingsRow
+        {...searchableSetting("vim-mode")}
+        description={gt`Navigate the timeline and sidebar, select ranges, and cite assistant responses without leaving the keyboard.`}
+        resetAction={
+          vimKeyset !== DEFAULT_VIM_KEYSET ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => void persistClientSettingsPatch({ vimKeyset: DEFAULT_VIM_KEYSET })}
+            >
+              <T>Reset</T>
+            </Button>
+          ) : null
+        }
+        control={
+          <Select
+            value={vimKeyset}
+            onValueChange={(value) => {
+              const option = options.find((candidate) => candidate.value === value);
+              if (option) {
+                void persistClientSettingsPatch({ vimKeyset: option.value });
+              }
+            }}
+          >
+            <SelectTrigger size="sm" className="w-36" aria-label={gt`Vim mode`}>
+              <SelectValue>{selectedLabel}</SelectValue>
+            </SelectTrigger>
+            <SelectContent align="end" alignItemWithTrigger={false}>
+              {options.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+      />
+    </SettingsSection>
   );
 }

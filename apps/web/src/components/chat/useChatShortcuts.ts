@@ -1,5 +1,6 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useRef } from "react";
+import { getClientSettings } from "../../hooks/useSettings";
 import { isAnyCommandSurfaceOpen } from "../../commandSurface";
 import {
   findStepFromShortcut,
@@ -184,7 +185,11 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       return cachedShortcutContext;
     };
 
-    if (!inSideChatPane && shouldTypeToFocusComposer(event)) {
+    if (
+      !inSideChatPane &&
+      getClientSettings().vimKeyset === "off" &&
+      shouldTypeToFocusComposer(event)
+    ) {
       const shortcutContext = getShortcutContext();
       const claimsCiteSelection =
         (event.view?.document ?? document).querySelector(
@@ -250,6 +255,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     )
       return;
     if (input.threadFindActive) {
+      if (getClientSettings().vimKeyset !== "off") return;
       const context = input.getShortcutContext(event.target);
       if (context.terminalFocus || context.previewFocus || context.modelPickerOpen) return;
       // The narrow right panel sheet closes on Escape and ignores defaultPrevented.
