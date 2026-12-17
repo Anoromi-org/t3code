@@ -1,0 +1,240 @@
+import {
+  BOT_TRIAGE_EXCERPT_MAX_LENGTH,
+  BOT_TRIAGE_TITLE_MAX_LENGTH,
+  type MessageId,
+  type OrchestrationV2Actor,
+  type OrchestrationV2BotTriageItem,
+  type OrchestrationV2BotTriagePriority,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadBotConfig,
+  type RunId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+
+export interface BotTriageSection {
+  readonly sectionIndex: number;
+  readonly priority: OrchestrationV2BotTriagePriority;
+  readonly title: string;
+  readonly excerpt: string;
+  /** The section's markdown without its marker, for rendering it on its own. */
+  readonly text: string;
+}
+
+const MARKER_PATTERN = /<!--\s*t3:item\b([^>]*?)-->/g;
+const ATTRIBUTE_PATTERN = /([a-z]+)\s*=\s*"([^"]*)"/g;
+const TRAILING_RULE_PATTERN = /\n\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+
+function readAttributes(source: string): Map<string, string> {
+  const attributes = new Map<string, string>();
+  for (const match of source.matchAll(ATTRIBUTE_PATTERN)) {
+    attributes.set(match[1]!, match[2]!);
+  }
+  return attributes;
+}
+
+function readPriority(value: string | undefined): OrchestrationV2BotTriagePriority {
+  return value === "high" || value === "low" ? value : "medium";
+}
+
+function plainText(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
+    .replace(/[*_`~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function truncate(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+function autoTitle(markdown: string): string {
+  const lines = markdown.split("\n").map((line) => line.trim());
+  const heading = lines.find((line) => /^#{1,6}\s+\S/.test(line));
+  const firstLine = heading ?? lines.find((line) => plainText(line).length > 0) ?? "";
+  const text = plainText(firstLine);
+  const sentence = /^(.+?[.!?])(?:\s|$)/.exec(text)?.[1] ?? text;
+  return truncate(sentence, BOT_TRIAGE_TITLE_MAX_LENGTH);
+}
+
+function section(
+  sectionIndex: number,
+  markdown: string,
+  priority: OrchestrationV2BotTriagePriority,
+  title: string | undefined,
+): BotTriageSection | null {
+  const text = markdown.replace(TRAILING_RULE_PATTERN, "").trim();
+  const excerpt = truncate(plainText(text), BOT_TRIAGE_EXCERPT_MAX_LENGTH);
+  const resolvedTitle = truncate(title?.trim() || autoTitle(text), BOT_TRIAGE_TITLE_MAX_LENGTH);
+  if (resolvedTitle.length === 0) return null;
+  return { sectionIndex, priority, title: resolvedTitle, excerpt, text };
+}
+
+/**
+ * Splits a bot message at its `<!-- t3:item priority="…" title="…" -->` markers. Text before the
+ * first marker stays with the message but is not an item. A message without markers is one
+ * medium item, so nothing the bot says drops out of the queue.
+ */
+export function parseBotTriageSections(text: string): ReadonlyArray<BotTriageSection> {
+  const markers = [...text.matchAll(MARKER_PATTERN)];
+  if (markers.length === 0) {
+    const only = section(0, text, "medium", undefined);
+    return only === null ? [] : [only];
+  }
+  const sections: Array<BotTriageSection> = [];
+  for (const [index, marker] of markers.entries()) {
+    const start = marker.index + marker[0].length;
+    const end = markers[index + 1]?.index ?? text.length;
+    const attributes = readAttributes(marker[1] ?? "");
+    const parsed = section(
+      index,
+      text.slice(start, end),
+      readPriority(attributes.get("priority")),
+      attributes.get("title"),
+    );
+    if (parsed !== null) sections.push(parsed);
+  }
+  return sections;
+}
+
+/** The message split for rendering: a lead-in without a marker, then one part per section. */
+export function splitBotTriageMessage(text: string): {
+  readonly lead: string;
+  readonly sections: ReadonlyArray<BotTriageSection>;
+} {
+  const first = text.search(MARKER_PATTERN);
+  if (first < 0) return { lead: text, sections: [] };
+  return { lead: text.slice(0, first).trim(), sections: parseBotTriageSections(text) };
+}
+
+const PRIORITY_RANK: Record<OrchestrationV2BotTriagePriority, number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
+
+const epoch = DateTime.toEpochMillis;
+
+/** Waiting items by priority, oldest first; items ingested together keep the bot's order. */
+export function orderBotTriageQueue(
+  items: ReadonlyArray<OrchestrationV2BotTriageItem>,
+): ReadonlyArray<OrchestrationV2BotTriageItem> {
+  return items
+    .filter((item) => item.status === "waiting")
+    .sort(
+      (left, right) =>
+        PRIORITY_RANK[left.priority] - PRIORITY_RANK[right.priority] ||
+        epoch(left.createdAt) - epoch(right.createdAt),
+    );
+}
+
+const OPEN_RUN_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+
+export interface BotTriageFeedFilter {
+  readonly hiddenRunIds: ReadonlySet<RunId>;
+  readonly waitingItemIds: ReadonlySet<string>;
+}
+
+function sameSet<T>(left: ReadonlySet<T>, right: ReadonlySet<T>): boolean {
+  if (left.size !== right.size) return false;
+  for (const value of left) if (!right.has(value)) return false;
+  return true;
+}
+
+// Keyed by bot config so a render that changes nothing (typing, streaming) gets the same sets
+// back and memoized timeline rows keep hitting.
+const feedFilterCache = new WeakMap<OrchestrationV2ThreadBotConfig, BotTriageFeedFilter>();
+
+/**
+ * What the feed leaves out while the bot's triage queue is on: runs whose every item still
+ * waits, and wakes still being answered or finished after the newest wake the queue took in,
+ * so a wake does not show in the feed before the server sorts it. Null when the queue is off.
+ */
+export function botTriageFeedFilter(
+  bot: OrchestrationV2ThreadBotConfig | undefined,
+  projection: {
+    readonly runs: ReadonlyArray<
+      Pick<OrchestrationV2Run, "id" | "ordinal" | "status" | "userMessageId">
+    >;
+    readonly visibleTurnItems: ReadonlyArray<{
+      readonly item: {
+        readonly type: string;
+        readonly createdBy?: OrchestrationV2Actor;
+        readonly messageId?: MessageId;
+      };
+    }>;
+  } | null,
+): BotTriageFeedFilter | null {
+  if (bot?.triageQueueEnabled !== true) return null;
+  const items = bot.triageItems ?? [];
+  const waitingItemIds = new Set(
+    items.filter((item) => item.status === "waiting").map((item) => item.id),
+  );
+  const queuedRunIds = new Set(items.flatMap((item) => (item.runId ? [item.runId] : [])));
+  const shownRunIds = new Set(
+    items.flatMap((item) => (item.status === "shown" && item.runId ? [item.runId] : [])),
+  );
+  const hiddenRunIds = new Set([...queuedRunIds].filter((runId) => !shownRunIds.has(runId)));
+  const wakePrompts = new Set(
+    (projection?.visibleTurnItems ?? []).flatMap(({ item }) =>
+      item.type === "user_message" && item.createdBy !== "user" && item.messageId
+        ? [item.messageId]
+        : [],
+    ),
+  );
+  const runs = projection?.runs ?? [];
+  const lastIngestedOrdinal = runs.find((run) => run.id === bot.triageLastRunId)?.ordinal;
+  for (const run of runs) {
+    if (queuedRunIds.has(run.id) || !wakePrompts.has(run.userMessageId)) continue;
+    if (
+      OPEN_RUN_STATUSES.has(run.status) ||
+      (run.status === "completed" &&
+        lastIngestedOrdinal !== undefined &&
+        run.ordinal > lastIngestedOrdinal)
+    ) {
+      hiddenRunIds.add(run.id);
+    }
+  }
+  const previous = feedFilterCache.get(bot);
+  if (
+    previous &&
+    sameSet(previous.hiddenRunIds, hiddenRunIds) &&
+    sameSet(previous.waitingItemIds, waitingItemIds)
+  ) {
+    return previous;
+  }
+  const next = { hiddenRunIds, waitingItemIds };
+  feedFilterCache.set(bot, next);
+  return next;
+}
+
+type FeedRows = ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+
+const visibleRowsCache = new WeakMap<
+  FeedRows,
+  { readonly hiddenRunIds: ReadonlySet<RunId>; readonly rows: FeedRows }
+>();
+
+/**
+ * The feed rows without the hidden runs' rows. The same rows and hidden runs give back the
+ * same array, so the timeline projection's reference checks and thread-switch cache still hit.
+ */
+export function withoutHiddenRuns(
+  rows: FeedRows,
+  hiddenRunIds: ReadonlySet<RunId> | null,
+): FeedRows {
+  if (hiddenRunIds === null || hiddenRunIds.size === 0) return rows;
+  const cached = visibleRowsCache.get(rows);
+  if (cached && sameSet(cached.hiddenRunIds, hiddenRunIds)) {
+    return cached.rows;
+  }
+  const kept = rows.filter((row) => row.item.runId === null || !hiddenRunIds.has(row.item.runId));
+  const visible = kept.length === rows.length ? rows : kept;
+  visibleRowsCache.set(rows, { hiddenRunIds, rows: visible });
+  return visible;
+}

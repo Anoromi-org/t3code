@@ -3795,3 +3795,121 @@ it.effect(
       assert.include((refused.result as { readonly message: string }).message, "bot thread");
     }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("shows a caught-up wake's top item, holds the rest, and drops a wake once opened", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const botId = ThreadId.make("thread:bot-triage");
+    const messageId = MessageId.make("msg:bot-digest");
+    const bot = () =>
+      projections.getThreadProjection(botId).pipe(Effect.map(({ thread }) => thread.bot));
+
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-bot-triage"),
+      threadId: botId,
+      projectId: ProjectId.make("project:bot-triage"),
+      title: "Release Bot",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      bot: {
+        instructions: "Manage releases.",
+        subscription: { kind: "none" },
+        watchedThreadIds: [],
+        ignoredThreadIds: [],
+      },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.bot.set",
+      commandId: CommandId.make("enable-triage"),
+      threadId: botId,
+      triageQueueEnabled: true,
+    });
+    const draft = (wake: number, sectionIndex: number, priority: "high" | "medium" | "low") => ({
+      messageId,
+      runId: RunId.make(`run:wake-${wake}`),
+      sectionIndex,
+      priority,
+      title: `Item ${sectionIndex}`,
+      excerpt: "Details.",
+    });
+    const statuses = () =>
+      bot().pipe(
+        Effect.map((config) =>
+          (config?.triageItems ?? []).map((item) => [item.id, item.status] as const),
+        ),
+      );
+    const id = (sectionIndex: number) => `${messageId}#${sectionIndex}`;
+    // Caught up: the wake's highest-priority item goes to the feed, the rest wait.
+    yield* orchestrator.dispatch({
+      type: "thread.bot.triage.ingest",
+      commandId: CommandId.make("ingest-1"),
+      threadId: botId,
+      runId: RunId.make("run:wake-1"),
+      items: [draft(1, 0, "low"), draft(1, 1, "high")],
+    });
+    assert.deepEqual(yield* statuses(), [
+      [id(0), "waiting"],
+      [id(1), "shown"],
+    ]);
+    // With items waiting, a later wake waits as a whole; ids already held are kept as they are.
+    yield* orchestrator.dispatch({
+      type: "thread.bot.triage.ingest",
+      commandId: CommandId.make("ingest-2"),
+      threadId: botId,
+      runId: RunId.make("run:wake-2"),
+      items: [draft(2, 1, "low"), draft(2, 2, "high")],
+    });
+    assert.deepEqual(yield* statuses(), [
+      [id(0), "waiting"],
+      [id(1), "shown"],
+      [id(2), "waiting"],
+    ]);
+
+    const open = (sectionIndex: number) =>
+      orchestrator.dispatch({
+        type: "thread.bot.triage.open",
+        commandId: CommandId.make(`open-${sectionIndex}`),
+        threadId: botId,
+        itemId: id(sectionIndex),
+      });
+    // Opening wake 2's last waiting item drops that wake; wake 1 still has an item waiting.
+    yield* open(2);
+    assert.deepEqual(yield* statuses(), [
+      [id(0), "waiting"],
+      [id(1), "shown"],
+    ]);
+    assert.ok((yield* bot())?.triageOpenedAt !== undefined);
+
+    // Editing the bot's instructions keeps the queue and its switch.
+    yield* orchestrator.dispatch({
+      type: "thread.bot.set",
+      commandId: CommandId.make("edit-instructions"),
+      threadId: botId,
+      instructions: "Manage releases and previews.",
+    });
+    const edited = yield* bot();
+    assert.equal(edited?.triageQueueEnabled, true);
+    assert.equal(edited?.triageItems?.length, 2);
+
+    // Caught up: the queue empties.
+    yield* open(0);
+    assert.deepEqual(yield* statuses(), []);
+
+    const unknownItem = yield* orchestrator
+      .dispatch({
+        type: "thread.bot.triage.open",
+        commandId: CommandId.make("unknown-item"),
+        threadId: botId,
+        itemId: "msg:missing#0",
+      })
+      .pipe(Effect.result);
+    assert.ok(Result.isFailure(unknownItem));
+  }).pipe(Effect.provide(layerTest)),
+);

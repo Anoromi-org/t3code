@@ -200,6 +200,11 @@ export interface SetThreadBotInput extends ThreadCommandInput {
   readonly subscription?: import("@t3tools/contracts").OrchestrationV2BotSubscriptionScope;
   readonly watchedThreadIds?: ReadonlyArray<ThreadId>;
   readonly ignoredThreadIds?: ReadonlyArray<ThreadId>;
+  readonly triageQueueEnabled?: boolean;
+}
+
+export interface OpenThreadBotTriageItemInput extends ThreadCommandInput {
+  readonly itemId: string;
 }
 
 export interface UpdateThreadBotWatchlistInput extends ThreadCommandInput {
@@ -932,8 +937,22 @@ export const setThreadBot = Effect.fn("EnvironmentCommands.setThreadBot")(functi
     ...(input.subscription === undefined ? {} : { subscription: input.subscription }),
     ...(input.watchedThreadIds === undefined ? {} : { watchedThreadIds: input.watchedThreadIds }),
     ...(input.ignoredThreadIds === undefined ? {} : { ignoredThreadIds: input.ignoredThreadIds }),
+    ...(input.triageQueueEnabled === undefined
+      ? {}
+      : { triageQueueEnabled: input.triageQueueEnabled }),
   });
 });
+
+export const openThreadBotTriageItem = Effect.fn("EnvironmentCommands.openThreadBotTriageItem")(
+  function* (input: OpenThreadBotTriageItemInput) {
+    return yield* dispatch({
+      type: "thread.bot.triage.open",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      itemId: input.itemId,
+    });
+  },
+);
 
 export const updateThreadBotWatchlist = Effect.fn("EnvironmentCommands.updateThreadBotWatchlist")(
   function* (input: UpdateThreadBotWatchlistInput) {

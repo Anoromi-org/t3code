@@ -118,6 +118,7 @@ import {
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { clearBotPinJump, useBotPinJumpRequest } from "./botPinJumpStore";
+import { BotTriagePreviewSlot } from "./BotTriageQueue";
 import { resolveBotPinJumpTarget } from "./ThreadDetailsBotPins.logic";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
@@ -203,11 +204,14 @@ function TimelineListFooter({
   composerInset,
   onGrow,
   status,
+  preview,
   children,
 }: {
   readonly composerInset: number;
   readonly onGrow: (() => void) | undefined;
   readonly status: ReactNode;
+  /** Outside the observed content: it scrolls itself into view, so following the end would fight it. */
+  readonly preview?: ReactNode;
   readonly children?: ReactNode;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
@@ -225,6 +229,7 @@ function TimelineListFooter({
   return (
     <div>
       <div ref={contentRef}>{children}</div>
+      {preview}
       <div className="relative min-h-4 overflow-clip">
         {status === null ? null : (
           <div className="pointer-events-none absolute inset-x-0 top-0">{status}</div>
@@ -279,6 +284,7 @@ interface MessagesTimelineProps {
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
+  botTriageWaitingItemIds?: ReadonlySet<string> | null;
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
   syncing?: boolean;
@@ -419,6 +425,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   getShortcutContext,
   onAskAssistantTextInSideChat,
   onReplyToResponse,
+  botTriageWaitingItemIds = null,
   isWorking,
   syncing = false,
   runlessWorkActive = false,
@@ -1564,6 +1571,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onRespondToApproval,
     citationRequest: readyCitationRequest,
     onReplyToResponse,
+    botTriageWaitingItemIds,
     listRef,
     timestampFormat,
     routeThreadKey,
@@ -1887,8 +1895,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
     viewportRef.current?.navigate({ releasesFollow: true });
     const list = listRef.current;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const sectionId = botPinJumpRequest.sectionId;
     const triggerHighlight = () => {
       if (handledBotPinJumpIdRef.current !== requestId) return;
+      if (sectionId !== undefined) {
+        // An opened triage item is the feed's newest read, so bring its section into view without a flash.
+        timelineViewportElement
+          ?.querySelector<HTMLElement>(`[data-triage-item-id="${CSS.escape(sectionId)}"]`)
+          ?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+        clearBotPinJump(requestId);
+        return;
+      }
       setBotPinHighlight({
         threadKey,
         rowId,
@@ -2032,11 +2049,24 @@ const ConversationTimeline = memo(function ConversationTimeline({
         ? ""
         : `${activeBotPinHighlight.rowId}:${activeBotPinHighlight.variant}`,
   };
+  const getTimelineScrollNode = useStableCallback(
+    (): HTMLElement | null => listRef.current?.getScrollableNode() ?? null,
+  );
   const timelineListFooter = (
     <TimelineListFooter
       composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
       onGrow={onFooterGrow}
       status={footerStatus}
+      preview={
+        botTriageWaitingItemIds === null ? null : (
+          <TimelineRowCtx value={sharedState}>
+            <BotTriagePreviewSlot
+              threadKey={routeThreadKey}
+              getScrollNode={getTimelineScrollNode}
+            />
+          </TimelineRowCtx>
+        )
+      }
     >
       {gapControls(null)}
       {footer}

@@ -6,7 +6,8 @@ import {
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts";
+import { botTriageItemId, MessageId, type TurnItemId } from "@t3tools/contracts";
+import { splitBotTriageMessage } from "@t3tools/shared/botTriage";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
@@ -17,6 +18,7 @@ import { GitForkIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
+import { BotTriageSection } from "./BotTriageQueue";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
@@ -47,6 +49,44 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       ? gt`(empty response)`
       : text;
 
+  const renderMarkdown = (markdownText: string, streamingId: string) => (
+    <ChatMarkdown
+      text={markdownText}
+      renderInsights
+      previewMarkdownFences
+      cwd={ctx.markdownCwd}
+      agentDirectories={() =>
+        ctx.threadRef && row.projectedItem && ctx.markdownCwd
+          ? agentWorkingDirectories(
+              readThreadTurnItems(ctx.threadRef),
+              row.projectedItem,
+              ctx.markdownCwd,
+            )
+          : []
+      }
+      threadRef={ctx.threadRef ?? undefined}
+      isStreaming={Boolean(row.message.streaming)}
+      streamingId={streamingId}
+      lineBreaks={shouldPreserveAssistantLineBreaks(markdownText)}
+      skills={ctx.skills}
+      headingLevelOffset={MESSAGE_HEADING_LEVEL}
+      onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+      onRunShellCommand={ctx.onRunShellCommand}
+      onImageExpand={ctx.onImageExpand}
+      mediaSizes={row.message.mediaSizes}
+    />
+  );
+  const waitingItemIds = ctx.botTriageWaitingItemIds ?? null;
+  const triage =
+    waitingItemIds !== null && !row.message.streaming ? splitBotTriageMessage(messageText) : null;
+  const shownSections = (triage?.sections ?? []).filter(
+    (section) => !waitingItemIds?.has(botTriageItemId(row.message.id, section.sectionIndex)),
+  );
+  const triageSection = (itemId: string, markdownText: string) => (
+    <BotTriageSection key={itemId} itemId={itemId}>
+      {renderMarkdown(markdownText, itemId)}
+    </BotTriageSection>
+  );
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
@@ -69,31 +109,23 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             request={ctx.citationRequest}
             listRef={ctx.listRef}
           >
-            <ChatMarkdown
-              text={messageText}
-              renderInsights
-              previewMarkdownFences
-              cwd={ctx.markdownCwd}
-              agentDirectories={() =>
-                ctx.threadRef && row.projectedItem && ctx.markdownCwd
-                  ? agentWorkingDirectories(
-                      readThreadTurnItems(ctx.threadRef),
-                      row.projectedItem,
-                      ctx.markdownCwd,
-                    )
-                  : []
-              }
-              threadRef={ctx.threadRef ?? undefined}
-              isStreaming={Boolean(row.message.streaming)}
-              streamingId={row.message.id}
-              lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
-              skills={ctx.skills}
-              headingLevelOffset={MESSAGE_HEADING_LEVEL}
-              onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-              onRunShellCommand={ctx.onRunShellCommand}
-              onImageExpand={ctx.onImageExpand}
-              mediaSizes={row.message.mediaSizes}
-            />
+            {triage === null ? (
+              renderMarkdown(messageText, row.message.id)
+            ) : triage.sections.length === 0 ? (
+              triageSection(botTriageItemId(row.message.id, 0), messageText)
+            ) : (
+              <>
+                {triage.lead && shownSections.length > 0
+                  ? renderMarkdown(triage.lead, row.message.id)
+                  : null}
+                {shownSections.map((section) =>
+                  triageSection(
+                    botTriageItemId(row.message.id, section.sectionIndex),
+                    section.text,
+                  ),
+                )}
+              </>
+            )}
           </AssistantCitationSource>
         </div>
         {!row.showAssistantMeta &&

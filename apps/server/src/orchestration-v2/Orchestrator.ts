@@ -105,6 +105,7 @@ import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
+import { ingestBotTriageItems, openBotTriageItem } from "./botTriageQueue.ts";
 import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
@@ -815,6 +816,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.bot.set":
     case "thread.bot.watchlist.update":
     case "thread.bot.pins.update":
+    case "thread.bot.triage.open":
+    case "thread.bot.triage.ingest":
     case "thread.visit":
     case "thread.mark-unread":
     case "thread.metadata.update":
@@ -4986,6 +4989,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.bot.set"
           | "thread.bot.watchlist.update"
           | "thread.bot.pins.update"
+          | "thread.bot.triage.open"
+          | "thread.bot.triage.ingest"
           | "thread.active.reorder"
           | "thread.mark-unread"
           | "thread.metadata.update"
@@ -5120,6 +5125,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: `Thread ${command.threadId} worktree changed before the metadata update could be applied.`,
       });
+    }
+    if (command.type === "thread.bot.triage.open") {
+      const items = effectiveThreadBot(thread)?.triageItems ?? [];
+      if (!items.some((item) => item.id === command.itemId)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Triage item ${command.itemId} is not on this bot thread.`,
+        });
+      }
     }
     if (command.type === "thread.bot.pins.update") {
       const currentBot = effectiveThreadBot(thread);
@@ -5930,6 +5945,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...(current.nextPinSequence === undefined
                 ? {}
                 : { nextPinSequence: current.nextPinSequence }),
+              ...((command.triageQueueEnabled ?? current.triageQueueEnabled)
+                ? { triageQueueEnabled: true }
+                : {}),
+              ...(current.triageItems === undefined ? {} : { triageItems: current.triageItems }),
+              ...(current.triageOpenedAt === undefined
+                ? {}
+                : { triageOpenedAt: current.triageOpenedAt }),
+              ...(current.triageLastRunId === undefined
+                ? {}
+                : { triageLastRunId: current.triageLastRunId }),
             },
           };
         }
@@ -6058,6 +6083,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...baseBot,
               ...(nextPins.length > 0 ? { pins: nextPins } : {}),
               ...(nextPinSequence === undefined ? {} : { nextPinSequence }),
+            },
+          };
+        }
+        case "thread.bot.triage.open":
+        case "thread.bot.triage.ingest": {
+          const current = effectiveThreadBot(thread);
+          if (current === undefined) return thread;
+          return {
+            ...thread,
+            bot: {
+              ...current,
+              ...(command.type === "thread.bot.triage.ingest"
+                ? ingestBotTriageItems(current, command.runId, command.items, now)
+                : openBotTriageItem(current, command.itemId, now)),
             },
           };
         }
@@ -6616,6 +6655,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         case "thread.bot.set":
         case "thread.bot.watchlist.update":
         case "thread.bot.pins.update":
+        case "thread.bot.triage.open":
+        case "thread.bot.triage.ingest":
           return "thread.bot-updated" as const;
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
@@ -18669,6 +18710,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.bot.set":
       case "thread.bot.watchlist.update":
       case "thread.bot.pins.update":
+      case "thread.bot.triage.open":
+      case "thread.bot.triage.ingest":
       case "thread.mark-unread":
       case "thread.pull-request.link":
       case "thread.pull-request.unlink":

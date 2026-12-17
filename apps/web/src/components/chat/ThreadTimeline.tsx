@@ -1,4 +1,5 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { RunId, ScopedThreadRef } from "@t3tools/contracts";
+import { withoutHiddenRuns } from "@t3tools/shared/botTriage";
 import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
@@ -24,8 +25,11 @@ export function ThreadTimeline({
   activeThreadKey,
   syncing,
   detailLoading,
+  hiddenRunIds,
   ...timelineProps
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
+  /** A bot triage queue's runs still waiting to be opened; see botTriageFeedFilter. */
+  hiddenRunIds: ReadonlySet<RunId> | null;
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   threadDetailRef: ScopedThreadRef | null;
   entriesInput: Omit<TimelineEntriesInput, "visibleTurnItems">;
@@ -35,7 +39,8 @@ export function ThreadTimeline({
   syncing: boolean;
   detailLoading: boolean;
 }) {
-  const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  const liveTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  const visibleTurnItems = withoutHiddenRuns(liveTurnItems, hiddenRunIds);
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
   const serverEntries = useIncrementalTimelineEntries(
     activeThreadKey,

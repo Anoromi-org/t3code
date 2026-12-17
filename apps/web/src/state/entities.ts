@@ -377,6 +377,20 @@ export function waitForThreadShell(ref: ScopedThreadRef, timeoutMs = 5_000): Pro
   });
 }
 
+/** Waits until the live thread shell satisfies `predicate`, e.g. after a command's event lands. */
+export function waitForThreadShellMatch(
+  ref: ScopedThreadRef,
+  predicate: (thread: EnvironmentThreadShell | null) => boolean,
+  timeoutMs: number,
+): Promise<boolean> {
+  return waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: environmentThreadShells.threadShellAtom(ref),
+    predicate,
+    timeoutMs,
+  });
+}
+
 /** Waits for removal from the live store; delete replies arrive before the shell stream. */
 export function waitForThreadShellRemoval(
   ref: ScopedThreadRef,

@@ -65,6 +65,20 @@ You are a persistent domain-managing bot serving as the user's inbox for threads
 - Pins (${pins.length}/${BOT_PINS_LIMIT}): ${pinsSummary}`,
   ];
 
+  if (bot.triageQueueEnabled === true) {
+    sections.push(`### Triage queue
+
+When a thread event wakes you, the user sees your reply one topic at a time, highest priority first; the rest wait in an "Up next" queue. Start each topic in a reply with its own marker on its own line, so a digest with several topics gets one marker per topic:
+
+\`<!-- t3:item priority="high" title="Short action title" -->\`
+
+- \`high\`: needs the user's decision or blocks work.
+- \`medium\`: something to act on, review, or try.
+- \`low\`: an FYI or status update.
+
+The title is optional; keep it under 80 characters and name the action, not the news. The marker is invisible to the user. A reply without markers becomes one medium item. Replies to the user's own messages are not queued.`);
+  }
+
   const custom = bot.instructions.trim();
   if (custom.length > 0) {
     sections.push(`### Domain instructions\n\n${custom}`);

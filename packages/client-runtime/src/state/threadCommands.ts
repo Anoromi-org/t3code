@@ -58,6 +58,7 @@ import {
   setThreadGroup,
   setThreadToolOverrides,
   setThreadBot,
+  openThreadBotTriageItem,
   updateThreadBotWatchlist,
   updateThreadBotPins,
   pinThread,
@@ -473,6 +474,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     updateBotPins: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:update-bot-pins",
       execute: updateThreadBotPins,
+      scheduler,
+      concurrency,
+    }),
+    openBotTriageItem: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:open-bot-triage-item",
+      execute: openThreadBotTriageItem,
       scheduler,
       concurrency,
     }),
