@@ -130,8 +130,13 @@ import {
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
+import { botTriageCardMessageId } from "@t3tools/shared/botTriage";
 import { clearBotPinJump, useBotPinJumpRequest } from "./botPinJumpStore";
-import { BotTriagePreviewSlot } from "./BotTriageQueue";
+import {
+  BotTriagePreviewSlot,
+  clearBotTriageReveal,
+  useBotTriageRevealRequest,
+} from "./BotTriageQueue";
 import { resolveBotPinJumpTarget } from "./ThreadDetailsBotPins.logic";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
@@ -2021,18 +2026,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     const list = listRef.current;
     cancelActiveScrollSpring(list?.getScrollableNode() ?? null);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const sectionId = botPinJumpRequest.sectionId;
     const triggerHighlight = () => {
       if (handledBotPinJumpIdRef.current !== requestId) return;
-      if (sectionId !== undefined) {
-        // An opened triage item is the feed's newest read, so bring its section into view without a flash.
-        timelineViewportElement
-          ?.querySelector<HTMLElement>(`[data-triage-item-id="${CSS.escape(sectionId)}"]`)
-          ?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
-        notifyVimTriageItemOpened(rowId, sectionId, view);
-        clearBotPinJump(requestId);
-        return;
-      }
       setBotPinHighlight({
         threadKey,
         rowId,
@@ -2099,6 +2094,93 @@ const ConversationTimeline = memo(function ConversationTimeline({
     listRef,
     restoringThreadPosition,
     routeThreadKey,
+    rows,
+    timelineViewportElement,
+  ]);
+
+  const botTriageRevealRequest = useBotTriageRevealRequest(routeThreadKey);
+  const handledBotTriageRevealIdRef = useRef<number | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings a newly appended bottom triage card into view without backward scroll and hands Vim focus to it
+  useEffect(() => {
+    if (botTriageRevealRequest === null || restoringThreadPosition || !findListReady) return;
+    const expectedMessageId = botTriageCardMessageId(botTriageRevealRequest.itemId);
+    const rowIndex = rows.findIndex(
+      (row) =>
+        row.kind === "message" &&
+        (row.message.id === expectedMessageId ||
+          (row.projectedItem?.item.type === "assistant_message" &&
+            row.projectedItem.item.triageItemId === botTriageRevealRequest.itemId)),
+    );
+    if (rowIndex === -1) return;
+    if (handledBotTriageRevealIdRef.current === botTriageRevealRequest.requestId) return;
+    handledBotTriageRevealIdRef.current = botTriageRevealRequest.requestId;
+
+    const row = rows[rowIndex]!;
+    const requestId = botTriageRevealRequest.requestId;
+    const itemId = botTriageRevealRequest.itemId;
+    const list = listRef.current;
+    const scrollNode = list?.getScrollableNode() ?? timelineViewportElement;
+    cancelActiveScrollSpring(scrollNode ?? null);
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const finishReveal = () => {
+      if (handledBotTriageRevealIdRef.current !== requestId) return;
+      notifyVimTriageItemOpened(row.id, itemId, view);
+      clearBotTriageReveal(requestId);
+    };
+    const scrollDownToCard = (cardElement: HTMLElement, viewport: HTMLElement) => {
+      const viewportRect = viewport.getBoundingClientRect();
+      let bottomLimit = viewportRect.bottom;
+      for (const edge of viewport.ownerDocument.querySelectorAll("[data-bot-triage-edge]")) {
+        const edgeRect = edge.getBoundingClientRect();
+        if (edgeRect.right > viewportRect.left && edgeRect.left < viewportRect.right) {
+          bottomLimit = Math.min(bottomLimit, edgeRect.top);
+        }
+      }
+      const rect = cardElement.getBoundingClientRect();
+      const neededDown = Math.min(
+        rect.bottom - (bottomLimit - 12),
+        rect.top - (viewportRect.top + 48),
+      );
+      if (neededDown > 1) {
+        viewport.scrollTo({
+          top: viewport.scrollTop + neededDown,
+          behavior: reducedMotion ? "auto" : "smooth",
+        });
+      }
+    };
+
+    const mountedCard = scrollNode?.querySelector<HTMLElement>(
+      `[data-triage-item-id="${CSS.escape(itemId)}"]`,
+    );
+    if (scrollNode && mountedCard) {
+      scrollDownToCard(mountedCard, scrollNode);
+      finishReveal();
+      return;
+    }
+    if (list) {
+      void list
+        .scrollToIndex({
+          index: rowIndex,
+          animated: !reducedMotion,
+          viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+        })
+        .then(() => {
+          if (handledBotTriageRevealIdRef.current !== requestId) return;
+          const node = listRef.current?.getScrollableNode() ?? timelineViewportElement;
+          const card = node?.querySelector<HTMLElement>(
+            `[data-triage-item-id="${CSS.escape(itemId)}"]`,
+          );
+          if (node && card) scrollDownToCard(card, node);
+          finishReveal();
+        });
+      return;
+    }
+    finishReveal();
+  }, [
+    botTriageRevealRequest,
+    findListReady,
+    listRef,
+    restoringThreadPosition,
     rows,
     timelineViewportElement,
     view,

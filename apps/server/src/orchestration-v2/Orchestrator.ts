@@ -119,6 +119,12 @@ import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import {
+  botTriageCardMessageId,
+  botTriageCardTurnItemId,
+  orderBotTriageQueue,
+  resolveBotTriageSectionMarkdown,
+} from "@t3tools/shared/botTriage";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import { ingestBotTriageItems, openBotTriageItem } from "./botTriageQueue.ts";
 import {
@@ -308,6 +314,10 @@ import {
   effectiveThreadBot,
   isBotEligibleThread,
   type OrchestrationV2BotPin,
+} from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2BotTriageItem,
+  OrchestrationV2ThreadBotConfig,
 } from "@t3tools/contracts/orchestrationV2";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -6337,6 +6347,259 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const now = yield* DateTime.now;
+    type RevealedTriageCard = {
+      readonly item: OrchestrationV2BotTriageItem;
+      readonly text: string;
+      readonly preserveRunOrdinal?: number;
+    };
+    type BotTriagePlan = {
+      readonly bot?: OrchestrationV2ThreadBotConfig;
+      readonly updatedRuns: ReadonlyArray<OrchestrationV2Run>;
+      readonly revealedCards: ReadonlyArray<RevealedTriageCard>;
+    };
+    const resolveTriageCardText = (
+      item: OrchestrationV2BotTriageItem,
+      sourceMessage: OrchestrationV2ConversationMessage | undefined,
+      includeLead: boolean,
+    ): string => {
+      const resolved =
+        sourceMessage === undefined
+          ? null
+          : resolveBotTriageSectionMarkdown(sourceMessage.text, item.sectionIndex, includeLead);
+      if (resolved !== null && resolved.length > 0) return resolved;
+      if (item.preview !== undefined && item.preview.length > 0) return item.preview;
+      return item.excerpt.length > 0 ? item.excerpt : item.title;
+    };
+    const suppressLegacyRunWithShownCards = (
+      sourceRun: OrchestrationV2Run | undefined,
+      allItems: ReadonlyArray<OrchestrationV2BotTriageItem>,
+      messages: ReadonlyMap<MessageId, OrchestrationV2ConversationMessage>,
+      updatedRunsById: Map<RunId, OrchestrationV2Run>,
+      consumedLeadMessageIds: Set<MessageId>,
+      revealedCards: Array<RevealedTriageCard>,
+    ): boolean => {
+      if (sourceRun === undefined || sourceRun.triageSuppressed === true) return false;
+      updatedRunsById.set(sourceRun.id, { ...sourceRun, triageSuppressed: true as const });
+      const legacyShown = allItems
+        .filter((candidate) => candidate.status === "shown" && candidate.runId === sourceRun.id)
+        .toSorted((left, right) => left.sectionIndex - right.sectionIndex);
+      for (const shown of legacyShown) {
+        const includeLead = !consumedLeadMessageIds.has(shown.messageId);
+        if (includeLead) consumedLeadMessageIds.add(shown.messageId);
+        revealedCards.push({
+          item: shown,
+          text: resolveTriageCardText(shown, messages.get(shown.messageId), includeLead),
+          preserveRunOrdinal: sourceRun.ordinal,
+        });
+      }
+      return legacyShown.length === 0;
+    };
+    let botTriagePlan: BotTriagePlan | null = null;
+    const currentBot = effectiveThreadBot(thread);
+    if (command.type === "thread.bot.triage.ingest") {
+      if (currentBot === undefined || currentBot.triageQueueEnabled !== true) {
+        return;
+      }
+      const sourceRun = yield* projectionStore
+        .getRun(command.threadId, command.runId)
+        .pipe(mapDispatchError(command));
+      if (sourceRun?.triageSuppressed === true) {
+        return;
+      }
+      const { state, autoReveal, evicted } = ingestBotTriageItems(
+        currentBot,
+        command.runId,
+        command.items,
+        now,
+      );
+      const updatedRunsById = new Map<RunId, OrchestrationV2Run>();
+      if (command.items.length > 0 && sourceRun !== undefined) {
+        updatedRunsById.set(sourceRun.id, { ...sourceRun, triageSuppressed: true as const });
+      }
+      const toReveal: ReadonlyArray<OrchestrationV2BotTriageItem> = [
+        ...evicted,
+        ...(autoReveal === undefined ? [] : [autoReveal]),
+      ];
+      const revealedCards: Array<RevealedTriageCard> = [];
+      if (toReveal.length > 0) {
+        const allCurrentItems = currentBot.triageItems ?? [];
+        const evictedRunIds = [
+          ...new Set(
+            evicted.flatMap((item) =>
+              item.runId !== undefined && item.runId !== command.runId ? [item.runId] : [],
+            ),
+          ),
+        ];
+        const evictedRunIdSet = new Set(evictedRunIds);
+        const legacyShownForEvicted = allCurrentItems.filter(
+          (candidate) =>
+            candidate.status === "shown" &&
+            candidate.runId !== undefined &&
+            evictedRunIdSet.has(candidate.runId),
+        );
+        const uniqueMessageIds = [
+          ...new Set([
+            ...toReveal.map((item) => item.messageId),
+            ...legacyShownForEvicted.map((item) => item.messageId),
+          ]),
+        ];
+        const messages = yield* projectionStore
+          .getMessagesById(command.threadId, uniqueMessageIds)
+          .pipe(mapDispatchError(command));
+        const runsById = new Map<RunId, OrchestrationV2Run>();
+        if (evictedRunIds.length > 0) {
+          const { runs } = yield* projectionStore
+            .getThreadRecords(command.threadId, ["runs"], { runIds: evictedRunIds })
+            .pipe(mapDispatchError(command));
+          for (const run of runs) runsById.set(run.id, run);
+        }
+        const consumedLeadMessageIds = new Set<MessageId>();
+        for (const item of toReveal) {
+          const itemRun =
+            item.runId === undefined
+              ? undefined
+              : (updatedRunsById.get(item.runId) ?? runsById.get(item.runId));
+          const needsLegacyLead = suppressLegacyRunWithShownCards(
+            itemRun,
+            allCurrentItems,
+            messages,
+            updatedRunsById,
+            consumedLeadMessageIds,
+            revealedCards,
+          );
+          const includeLead =
+            (item.leadPending === true || needsLegacyLead) &&
+            !consumedLeadMessageIds.has(item.messageId);
+          if (includeLead) consumedLeadMessageIds.add(item.messageId);
+          revealedCards.push({
+            item,
+            text: resolveTriageCardText(item, messages.get(item.messageId), includeLead),
+          });
+        }
+      }
+      botTriagePlan = {
+        bot: { ...currentBot, ...state },
+        updatedRuns: [...updatedRunsById.values()],
+        revealedCards,
+      };
+    } else if (command.type === "thread.bot.triage.open") {
+      if (currentBot === undefined) {
+        return;
+      }
+      const allCurrentItems = currentBot.triageItems ?? [];
+      const target = allCurrentItems.find((item) => item.id === command.itemId);
+      if (target === undefined || target.status !== "waiting") {
+        return;
+      }
+      const sourceRun =
+        target.runId === undefined
+          ? undefined
+          : yield* projectionStore
+              .getRun(command.threadId, target.runId)
+              .pipe(mapDispatchError(command));
+      const legacyShownMessageIds =
+        sourceRun !== undefined && sourceRun.triageSuppressed !== true
+          ? allCurrentItems
+              .filter(
+                (candidate) => candidate.status === "shown" && candidate.runId === sourceRun.id,
+              )
+              .map((candidate) => candidate.messageId)
+          : [];
+      const messages = yield* projectionStore
+        .getMessagesById(command.threadId, [
+          ...new Set([target.messageId, ...legacyShownMessageIds]),
+        ])
+        .pipe(mapDispatchError(command));
+      const updatedRunsById = new Map<RunId, OrchestrationV2Run>();
+      const consumedLeadMessageIds = new Set<MessageId>();
+      const revealedCards: Array<RevealedTriageCard> = [];
+      const needsLegacyLead = suppressLegacyRunWithShownCards(
+        sourceRun,
+        allCurrentItems,
+        messages,
+        updatedRunsById,
+        consumedLeadMessageIds,
+        revealedCards,
+      );
+      const includeLead =
+        (target.leadPending === true || needsLegacyLead) &&
+        !consumedLeadMessageIds.has(target.messageId);
+      revealedCards.push({
+        item: target,
+        text: resolveTriageCardText(target, messages.get(target.messageId), includeLead),
+      });
+      botTriagePlan = {
+        bot: { ...currentBot, ...openBotTriageItem(currentBot, command.itemId, now) },
+        updatedRuns: [...updatedRunsById.values()],
+        revealedCards,
+      };
+    } else if (
+      command.type === "thread.bot.set" &&
+      currentBot?.triageQueueEnabled === true &&
+      command.triageQueueEnabled === false
+    ) {
+      const allCurrentItems = currentBot.triageItems ?? [];
+      const waiting = orderBotTriageQueue(allCurrentItems);
+      if (waiting.length === 0) {
+        botTriagePlan = { updatedRuns: [], revealedCards: [] };
+      } else {
+        const uniqueRunIds = [
+          ...new Set(waiting.flatMap((item) => (item.runId === undefined ? [] : [item.runId]))),
+        ];
+        const waitingRunIdSet = new Set(uniqueRunIds);
+        const legacyShown = allCurrentItems.filter(
+          (candidate) =>
+            candidate.status === "shown" &&
+            candidate.runId !== undefined &&
+            waitingRunIdSet.has(candidate.runId),
+        );
+        const uniqueMessageIds = [
+          ...new Set([
+            ...waiting.map((item) => item.messageId),
+            ...legacyShown.map((item) => item.messageId),
+          ]),
+        ];
+        const messages = yield* projectionStore
+          .getMessagesById(command.threadId, uniqueMessageIds)
+          .pipe(mapDispatchError(command));
+        const runsById = new Map<RunId, OrchestrationV2Run>();
+        if (uniqueRunIds.length > 0) {
+          const { runs } = yield* projectionStore
+            .getThreadRecords(command.threadId, ["runs"], { runIds: uniqueRunIds })
+            .pipe(mapDispatchError(command));
+          for (const run of runs) runsById.set(run.id, run);
+        }
+        const updatedRunsById = new Map<RunId, OrchestrationV2Run>();
+        const consumedLeadMessageIds = new Set<MessageId>();
+        const revealedCards: Array<RevealedTriageCard> = [];
+        for (const item of waiting) {
+          const sourceRun =
+            item.runId === undefined
+              ? undefined
+              : (updatedRunsById.get(item.runId) ?? runsById.get(item.runId));
+          const needsLegacyLead = suppressLegacyRunWithShownCards(
+            sourceRun,
+            allCurrentItems,
+            messages,
+            updatedRunsById,
+            consumedLeadMessageIds,
+            revealedCards,
+          );
+          const includeLead =
+            (item.leadPending === true || needsLegacyLead) &&
+            !consumedLeadMessageIds.has(item.messageId);
+          if (includeLead) consumedLeadMessageIds.add(item.messageId);
+          revealedCards.push({
+            item,
+            text: resolveTriageCardText(item, messages.get(item.messageId), includeLead),
+          });
+        }
+        botTriagePlan = {
+          updatedRuns: [...updatedRunsById.values()],
+          revealedCards,
+        };
+      }
+    }
     if (toolOverridesChanged) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -6676,6 +6939,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             nextWatchedSet,
             thread.id,
           );
+          const nextTriageQueueEnabled = command.triageQueueEnabled ?? current.triageQueueEnabled;
+          const disabledTriage =
+            current.triageQueueEnabled === true && command.triageQueueEnabled === false;
+          const nextTriageOpenedAt =
+            disabledTriage && (botTriagePlan?.revealedCards.length ?? 0) > 0
+              ? now
+              : current.triageOpenedAt;
           return {
             ...thread,
             bot: {
@@ -6690,13 +6960,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...(current.nextPinSequence === undefined
                 ? {}
                 : { nextPinSequence: current.nextPinSequence }),
-              ...((command.triageQueueEnabled ?? current.triageQueueEnabled)
-                ? { triageQueueEnabled: true }
+              ...(nextTriageQueueEnabled ? { triageQueueEnabled: true } : {}),
+              ...(!disabledTriage && current.triageItems !== undefined
+                ? { triageItems: current.triageItems }
                 : {}),
-              ...(current.triageItems === undefined ? {} : { triageItems: current.triageItems }),
-              ...(current.triageOpenedAt === undefined
-                ? {}
-                : { triageOpenedAt: current.triageOpenedAt }),
+              ...(nextTriageOpenedAt === undefined ? {} : { triageOpenedAt: nextTriageOpenedAt }),
               ...(current.triageLastRunId === undefined
                 ? {}
                 : { triageLastRunId: current.triageLastRunId }),
@@ -6833,16 +7101,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.bot.triage.open":
         case "thread.bot.triage.ingest": {
-          const current = effectiveThreadBot(thread);
-          if (current === undefined) return thread;
+          if (botTriagePlan?.bot === undefined) return thread;
           return {
             ...thread,
-            bot: {
-              ...current,
-              ...(command.type === "thread.bot.triage.ingest"
-                ? ingestBotTriageItems(current, command.runId, command.items, now)
-                : openBotTriageItem(current, command.itemId, now)),
-            },
+            bot: botTriagePlan.bot,
           };
         }
         case "thread.tag.set": {
@@ -7420,6 +7682,49 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.provider-switched" as const;
       }
     })();
+    if (botTriagePlan !== null) {
+      const emitEvent = emit(events, command);
+      for (const updatedRun of botTriagePlan.updatedRuns) {
+        yield* emitEvent({
+          type: "run.updated",
+          threadId: command.threadId,
+          runId: updatedRun.id,
+          providerInstanceId: updatedRun.providerInstanceId,
+          occurredAt: now,
+          payload: updatedRun,
+        });
+      }
+      for (const card of botTriagePlan.revealedCards) {
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          providerInstanceId: updatedThread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            type: "assistant_message",
+            id: botTriageCardTurnItemId(card.item.id),
+            threadId: command.threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal:
+              card.preserveRunOrdinal === undefined ? 0 : card.preserveRunOrdinal * 1_000_000,
+            status: "completed",
+            title: null,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            messageId: botTriageCardMessageId(card.item.id),
+            text: card.text,
+            streaming: false,
+            triageItemId: card.item.id,
+          },
+        });
+      }
+    }
     yield* emit(
       events,
       command,

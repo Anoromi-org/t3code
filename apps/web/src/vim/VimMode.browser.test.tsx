@@ -495,15 +495,13 @@ describe("Vim Mode browser workflow", () => {
     function BotTriageVimHarness() {
       const viewportRef = useRef<HTMLDivElement>(null);
       const [items, setItems] = useState(initialItems);
+      const [revealed, setRevealed] = useState<ReadonlyArray<OrchestrationV2BotTriageItem>>([]);
 
       const handleOpenItem = (item: OrchestrationV2BotTriageItem) => {
         openedIds.push(item.id);
-        setItems((current) =>
-          current.map((candidate) =>
-            candidate.id === item.id ? { ...candidate, status: "shown" as const } : candidate,
-          ),
-        );
-        queueMicrotask(() => notifyVimTriageItemOpened("row-triage", item.id));
+        setItems((current) => current.filter((candidate) => candidate.id !== item.id));
+        setRevealed((current) => [...current, item]);
+        queueMicrotask(() => notifyVimTriageItemOpened(`triage-card:${item.id}`, item.id));
       };
 
       const bot: OrchestrationV2ThreadBotConfig = {
@@ -530,8 +528,6 @@ describe("Vim Mode browser workflow", () => {
         };
       }, []);
 
-      const shownItems = items.filter((item) => item.status === "shown");
-
       return (
         <div className="flex h-dvh w-full flex-col">
           <div data-workspace-area="conversation" className="relative flex min-h-0 flex-1 flex-col">
@@ -553,20 +549,19 @@ describe("Vim Mode browser workflow", () => {
                 >
                   <p>Existing timeline summary.</p>
                 </div>
-                {shownItems.length > 0 ? (
+                {revealed.map((item) => (
                   <div
-                    data-timeline-row-id="row-triage"
+                    key={item.id}
+                    data-timeline-row-id={`triage-card:${item.id}`}
                     data-timeline-row-kind="message"
-                    data-message-id="msg-triage"
+                    data-message-id={`triage-card:${item.id}`}
                     data-message-role="assistant"
                   >
-                    {shownItems.map((item) => (
-                      <section key={item.id} data-triage-item-id={item.id}>
-                        <p>{item.title}</p>
-                      </section>
-                    ))}
+                    <section data-triage-item-id={item.id}>
+                      <p>{item.title}</p>
+                    </section>
                   </div>
-                ) : null}
+                ))}
               </div>
             </div>
           </div>

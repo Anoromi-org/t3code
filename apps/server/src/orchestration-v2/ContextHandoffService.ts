@@ -147,7 +147,7 @@ export function visibleDeltaRunOrdinals(
   return from === Infinity ? { from: 1, to: 1 } : { from, to };
 }
 
-/** Drops rolled-back runs and cancelled queued messages, which are not part of the conversation. */
+/** Drops rolled-back runs, cancelled queued messages, and bottom-appended triage cards (LLM keeps raw wakes). */
 export function visibleConversationItems(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts">,
   items: ReadonlyArray<OrchestrationV2TurnItem>,
@@ -156,8 +156,12 @@ export function visibleConversationItems(
     runs: projection.runs,
     attempts: projection.attempts,
     items,
+    includeTriageSuppressed: true,
   });
-  return items.filter(visible);
+  return items.filter(
+    (item) =>
+      visible(item) && !(item.type === "assistant_message" && item.triageItemId !== undefined),
+  );
 }
 
 type ForkHistoryStore = Pick<
@@ -264,7 +268,7 @@ function summarizeDeltaItem(item: OrchestrationV2TurnItem): string | null {
     case "user_message":
       return `- User: ${compactText(item.text)}`;
     case "assistant_message":
-      return `- Assistant: ${compactText(item.text)}`;
+      return item.triageItemId !== undefined ? null : `- Assistant: ${compactText(item.text)}`;
     case "command_execution":
       return `- Command: ${compactText(item.input)}`;
     case "file_change":
@@ -402,7 +406,7 @@ function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>):
       case "user_message":
         return [{ label: "User", body: item.text }];
       case "assistant_message":
-        return [{ label: "Assistant", body: item.text }];
+        return item.triageItemId !== undefined ? [] : [{ label: "Assistant", body: item.text }];
       default:
         return [];
     }

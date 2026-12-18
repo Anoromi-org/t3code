@@ -25,7 +25,8 @@ export interface TurnItemPositionStoreV2Shape {
     readonly runOrdinal?: number;
     // `run_start` takes the run's unused first slot, ahead of its items, and appends once it is taken.
     // `newest_run` puts an item with no run after the items of the newest run that left the queue.
-    readonly placement?: "append" | "run_start" | "newest_run";
+    // `thread_end` appends at the end of the thread (after all existing runs and items).
+    readonly placement?: "append" | "run_start" | "newest_run" | "thread_end";
     // Keep an existing position even when it lies outside the run's range.
     readonly keepExisting?: boolean;
     readonly moveToEnd?: boolean;
@@ -56,6 +57,18 @@ export function preparePosition(
     moveToEnd,
   }: Parameters<TurnItemPositionStoreV2Shape["allocate"]>[0],
 ) {
+  const position = sql<{
+    readonly ordinal: number;
+  }>`SELECT ordinal FROM orchestration_v2_turn_item_positions
+    WHERE thread_id = ${threadId} AND turn_item_id = ${turnItemId}`;
+  if (placement === "thread_end") {
+    const next = sql`COALESCE((SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions WHERE thread_id = ${threadId}), 0) + 1`;
+    const writes = [
+      sql`INSERT INTO orchestration_v2_turn_item_positions(thread_id,turn_item_id,ordinal)
+        SELECT ${threadId},${turnItemId},(${next}) WHERE NOT EXISTS (${position})`,
+    ];
+    return { writes, position, ordinal: sql`(${position})` };
+  }
   const run =
     runOrdinal !== undefined
       ? sql`${runOrdinal}`
@@ -65,10 +78,6 @@ export function preparePosition(
         : sql`(SELECT ordinal FROM orchestration_v2_projection_runs
     WHERE thread_id = ${threadId} AND run_id = ${runId})`;
   const bounds = sql`WITH bounds AS (SELECT ${run} * 1000000 AS base)`;
-  const position = sql<{
-    readonly ordinal: number;
-  }>`SELECT ordinal FROM orchestration_v2_turn_item_positions
-    WHERE thread_id = ${threadId} AND turn_item_id = ${turnItemId}`;
   const lo = sql`(SELECT COALESCE(base,0) FROM bounds)`;
   const range = sql`thread_id = ${threadId} AND ordinal BETWEEN ${lo} AND ${lo}+999999`;
   const last = sql`(SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions WHERE ${range})`;
@@ -130,6 +139,14 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
       allocate,
       // Per-event normalization shares the enclosing orchestration span.
       normalize: Effect.fnUntraced(function* (item, runOrdinal, moveToEnd = false) {
+        const isTriageCard = item.type === "assistant_message" && item.triageItemId !== undefined;
+        // Legacy already-shown cards migrated from an unsuppressed wake carry `run.ordinal * 1e6`
+        // so they stay in their original run's bucket; newly opened cards append at thread_end.
+        const triageBucketOrdinal =
+          isTriageCard && runOrdinal === undefined && item.ordinal >= 1_000_000
+            ? Math.floor(item.ordinal / 1_000_000)
+            : undefined;
+        const effectiveRunOrdinal = runOrdinal ?? triageBucketOrdinal;
         return yield* allocate({
           threadId: item.threadId,
           turnItemId: item.id,
@@ -137,18 +154,20 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           // Queued steers keep their submission order until their run starts (see Orchestrator).
           keepExisting: item.status === "pending",
           moveToEnd,
-          ...(runOrdinal === undefined ? {} : { runOrdinal }),
-          // A request that belongs to no run, its reply, and a failed delivery of that reply are
-          // news. Clients would take a position ahead of the first run for history they have not
-          // loaded, and drop it.
-          ...(item.runId === null &&
-          item.nodeId !== null &&
-          (item.type === "approval_request" ||
-            item.type === "user_input_request" ||
-            item.type === "user_message" ||
-            item.type === "error")
-            ? { placement: "newest_run" as const }
-            : {}),
+          ...(effectiveRunOrdinal === undefined ? {} : { runOrdinal: effectiveRunOrdinal }),
+          ...(isTriageCard && effectiveRunOrdinal === undefined
+            ? { placement: "thread_end" as const }
+            : // A request that belongs to no run, its reply, and a failed delivery of that reply
+              // are news. Clients would take a position ahead of the first run for history they
+              // have not loaded, and drop it.
+              item.runId === null &&
+                item.nodeId !== null &&
+                (item.type === "approval_request" ||
+                  item.type === "user_input_request" ||
+                  item.type === "user_message" ||
+                  item.type === "error")
+              ? { placement: "newest_run" as const }
+              : {}),
         }).pipe(Effect.map((ordinal) => (item.ordinal === ordinal ? item : { ...item, ordinal })));
       }),
     });

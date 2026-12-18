@@ -655,14 +655,15 @@ export type OrchestrationV2BotPin = typeof OrchestrationV2BotPin.Type;
 export const BOT_TRIAGE_WAITING_ITEMS_LIMIT = 40;
 export const BOT_TRIAGE_TITLE_MAX_LENGTH = 120;
 export const BOT_TRIAGE_EXCERPT_MAX_LENGTH = 280;
+export const BOT_TRIAGE_PREVIEW_MAX_LENGTH = 1_200;
 
 export const OrchestrationV2BotTriagePriority = Schema.Literals(["high", "medium", "low"]);
 export type OrchestrationV2BotTriagePriority = typeof OrchestrationV2BotTriagePriority.Type;
 
 /**
  * One section of a bot wake's reply, parsed once by the server when the run completes. A `waiting`
- * item stays out of the chat feed until the user opens it. `shown` items are in the feed and are
- * kept only while their wake still has waiting items.
+ * item stays in the "Up next" queue until the user opens it, which appends a revealed card at the
+ * bottom of the thread. Legacy pre-append threads may still carry `shown` items until caught up.
  */
 export const OrchestrationV2BotTriageItem = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -672,6 +673,10 @@ export const OrchestrationV2BotTriageItem = Schema.Struct({
   priority: OrchestrationV2BotTriagePriority,
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_TRIAGE_TITLE_MAX_LENGTH)),
   excerpt: Schema.String.check(Schema.isMaxLength(BOT_TRIAGE_EXCERPT_MAX_LENGTH)),
+  /** Bounded markdown snapshot of the section for bottom hover preview when the raw wake is suppressed or outside the window. */
+  preview: Schema.optional(Schema.String.check(Schema.isMaxLength(BOT_TRIAGE_PREVIEW_MAX_LENGTH))),
+  /** Set when the source message has non-empty lead text before its first marker that has not yet been attached to a revealed card. */
+  leadPending: Schema.optional(Schema.Literal(true)),
   status: Schema.Literals(["waiting", "shown"]),
   createdAt: Schema.DateTimeUtc,
   updatedAt: Schema.DateTimeUtc,
@@ -685,6 +690,8 @@ export const OrchestrationV2BotTriageItemDraft = Schema.Struct({
   priority: OrchestrationV2BotTriageItem.fields.priority,
   title: OrchestrationV2BotTriageItem.fields.title,
   excerpt: OrchestrationV2BotTriageItem.fields.excerpt,
+  preview: OrchestrationV2BotTriageItem.fields.preview,
+  leadPending: OrchestrationV2BotTriageItem.fields.leadPending,
 });
 export type OrchestrationV2BotTriageItemDraft = typeof OrchestrationV2BotTriageItemDraft.Type;
 
@@ -1124,6 +1131,11 @@ export const OrchestrationV2Run = Schema.Struct({
    * the turn started, and their updates must not put an unanswered run back.
    */
   output: Schema.optional(OrchestrationV2RunOutput),
+  /**
+   * Durably suppresses a raw bot wake run from the human feed once ingested into the triage queue;
+   * its sections appear as bottom-appended cards instead, while LLM context keeps seeing the run.
+   */
+  triageSuppressed: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2Run = typeof OrchestrationV2Run.Type;
 
@@ -2417,6 +2429,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       attachments: Schema.optional(Schema.Array(ChatAttachment)),
       mediaSizes: OrchestrationV2ConversationMessage.fields.mediaSizes,
       streaming: Schema.Boolean,
+      /** Present on bottom-appended bot triage cards so UI, Vim, and LLM context recognize them. */
+      triageItemId: Schema.optional(TrimmedNonEmptyString),
     }),
     Schema.Struct({
       ...base,

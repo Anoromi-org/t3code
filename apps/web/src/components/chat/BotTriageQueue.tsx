@@ -27,11 +27,7 @@ import { getVimTriagePeekOpenStore, setVimModeAndPane, type VimCommand } from "~
 import { useVimCommands } from "~/vim/useVimCommands";
 import { useClientSettings } from "../../hooks/useSettings";
 import { formatShortTimestamp } from "../../timestampFormat";
-import {
-  readThreadTurnItems,
-  useAssistantMessageText,
-  waitForThreadShellMatch,
-} from "../../state/entities";
+import { readThreadTurnItems, useAssistantMessageText } from "../../state/entities";
 import ChatMarkdown from "../ChatMarkdown";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -39,11 +35,8 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { BackgroundThreadContext } from "./backgroundThread";
-import { requestBotTriageJump } from "./botPinJumpStore";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL } from "./TimelineRowParts";
-
-const SHOWN_WAIT_MS = 5_000;
 
 const PRIORITY_DOT: Record<OrchestrationV2BotTriagePriority, string> = {
   high: "bg-destructive",
@@ -146,6 +139,48 @@ function finishBotTriagePreview(threadKey: string): void {
   useBotTriagePreviewStore.setState({ item: null, fromList: false, leaving: false });
 }
 
+export interface BotTriageRevealRequest {
+  readonly requestId: number;
+  readonly threadKey: string;
+  readonly itemId: string;
+}
+
+interface BotTriageRevealStoreState {
+  readonly request: BotTriageRevealRequest | null;
+  readonly nextRequestId: number;
+}
+
+const useBotTriageRevealStore = create<BotTriageRevealStoreState>(() => ({
+  request: null,
+  nextRequestId: 1,
+}));
+
+function requestBotTriageReveal(threadRef: ScopedThreadRef, itemId: string): void {
+  const threadKey = scopedThreadKey(threadRef);
+  useBotTriageRevealStore.setState((state) => ({
+    nextRequestId: state.nextRequestId + 1,
+    request: {
+      requestId: state.nextRequestId,
+      threadKey,
+      itemId,
+    },
+  }));
+}
+
+export function clearBotTriageReveal(requestId?: number): void {
+  useBotTriageRevealStore.setState((state) => {
+    if (state.request === null) return state;
+    if (requestId !== undefined && state.request.requestId !== requestId) return state;
+    return { request: null };
+  });
+}
+
+export function useBotTriageRevealRequest(threadKey: string): BotTriageRevealRequest | null {
+  return useBotTriageRevealStore((state) =>
+    state.request !== null && state.request.threadKey === threadKey ? state.request : null,
+  );
+}
+
 const HOVER_INTENT_MS = 150;
 const PREVIEW_TOP_GAP_PX = 48;
 const PREVIEW_BOTTOM_GAP_PX = 12;
@@ -213,6 +248,7 @@ export function BotTriagePreviewSlot(props: {
     if (itemId === null) {
       session.current?.stop();
       session.current = null;
+      clearBotTriagePreview(threadKey, false);
       return;
     }
     if (session.current === null) {
@@ -275,8 +311,9 @@ export function BotTriagePreviewSlot(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the glide and its listeners when the timeline unmounts mid-preview
   useEffect(() => () => session.current?.stop(), []);
 
+  const needsLegacyMessageLookup = item !== null && item.preview === undefined;
   const turnItemId =
-    item === null || ctx.threadRef === null
+    !needsLegacyMessageLookup || ctx.threadRef === null
       ? undefined
       : readThreadTurnItems(ctx.threadRef).find(
           ({ item: turnItem }) =>
@@ -286,9 +323,11 @@ export function BotTriagePreviewSlot(props: {
 
   if (item === null) return null;
   const sectionText =
+    item.preview ??
     parseBotTriageSections(messageText).find(
       (section) => section.sectionIndex === item.sectionIndex,
-    )?.text ?? (item.excerpt.length > 0 ? item.excerpt : item.title);
+    )?.text ??
+    (item.excerpt.length > 0 ? item.excerpt : item.title);
   return (
     <div ref={blockRef} data-testid="bot-triage-thread-preview">
       <div ref={previewRef} className="messages-timeline-row-frame">
@@ -413,8 +452,14 @@ export function BotTriageUpNext(props: {
     const ownerDocument = edgeRef.current?.ownerDocument ?? document;
     setListOpen(false);
     if (isForeground) getVimTriagePeekOpenStore(view).set(false);
-    // The opened item scrolls into view itself; going back to the old position would fight it.
-    endPreview(false);
+    clearTimeout(hoverTimer.current);
+    const previewState = useBotTriagePreviewStore.getState();
+    // Hold a matching bottom preview in place until the appended card swaps into the same spot.
+    if (previewState.threadKey === threadKey && previewState.item?.id === item.id) {
+      useBotTriagePreviewStore.setState({ fromList: false, leaving: false });
+    } else {
+      clearBotTriagePreview(threadKey, false);
+    }
     if (vimEnabled) {
       focusTimelineAfterTriage(ownerDocument);
     }
@@ -430,18 +475,10 @@ export function BotTriageUpNext(props: {
     });
     setOpening(false);
     if (result._tag === "Success") {
-      // Scroll once the item is in the feed, so the timeline can find its row.
-      const shown = await waitForThreadShellMatch(
-        threadRef,
-        (thread) =>
-          thread?.bot?.triageItems?.some(
-            (candidate) => candidate.id === item.id && candidate.status === "waiting",
-          ) !== true,
-        SHOWN_WAIT_MS,
-      );
-      if (shown) requestBotTriageJump(threadRef, item);
+      requestBotTriageReveal(threadRef, item.id);
       return;
     }
+    clearBotTriagePreview(threadKey, false);
     if (isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
     toastManager.add(

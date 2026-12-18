@@ -184,6 +184,32 @@ describe.each([
       ).toBe(row.visible);
     }
   });
+
+  it("hides triage-suppressed runs in human timelines while keeping them for LLM context", () => {
+    const suppressedRun = {
+      id: runId,
+      status: "completed" as const,
+      triageSuppressed: true as const,
+    };
+    const item = { type: "assistant_message" as const, runId, nodeId };
+    expect(
+      isVisible({
+        item,
+        runs: [suppressedRun],
+        attempts: [],
+        items: [item],
+      }),
+    ).toBe(false);
+    expect(
+      isVisible({
+        item,
+        runs: [suppressedRun],
+        attempts: [],
+        items: [item],
+        includeTriageSuppressed: true,
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("looksLikeInterimNarration", () => {

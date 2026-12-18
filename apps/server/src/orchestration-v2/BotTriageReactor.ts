@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { formatBotTriagePreview, splitBotTriageMessage } from "@t3tools/shared/botTriage";
 
 export class BotTriageReactor extends Context.Service<
   BotTriageReactor,
@@ -34,15 +35,25 @@ function botTriageDrafts(
   const replies = messages.filter(
     (message) => message.role === "assistant" && !message.streaming && message.text.trim() !== "",
   );
-  const toDrafts = (message: OrchestrationV2ConversationMessage) =>
-    parseBotTriageSections(message.text).map((section): OrchestrationV2BotTriageItemDraft => ({
-      messageId: message.id,
-      ...(message.runId === null ? {} : { runId: message.runId }),
-      sectionIndex: section.sectionIndex,
-      priority: section.priority,
-      title: section.title,
-      excerpt: section.excerpt,
-    }));
+  const toDrafts = (message: OrchestrationV2ConversationMessage) => {
+    const split = splitBotTriageMessage(message.text);
+    const hasLead = split.sections.length > 0 && split.lead.length > 0;
+    return parseBotTriageSections(message.text).map(
+      (section): OrchestrationV2BotTriageItemDraft => {
+        const preview = formatBotTriagePreview(section.text);
+        return {
+          messageId: message.id,
+          ...(message.runId === null ? {} : { runId: message.runId }),
+          sectionIndex: section.sectionIndex,
+          priority: section.priority,
+          title: section.title,
+          excerpt: section.excerpt,
+          ...(preview.length > 0 ? { preview } : {}),
+          ...(hasLead ? { leadPending: true as const } : {}),
+        };
+      },
+    );
+  };
   const marked = replies.filter((message) => message.text.includes("<!-- t3:item"));
   if (marked.length > 0) return marked.flatMap(toDrafts);
   const last = replies.at(-1);
