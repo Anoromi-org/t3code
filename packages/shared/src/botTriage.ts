@@ -1,7 +1,9 @@
 import {
   BOT_TRIAGE_EXCERPT_MAX_LENGTH,
+  BOT_TRIAGE_PREVIEW_MAX_LENGTH,
   BOT_TRIAGE_TITLE_MAX_LENGTH,
-  type MessageId,
+  MessageId,
+  TurnItemId,
   type OrchestrationV2Actor,
   type OrchestrationV2BotTriageItem,
   type OrchestrationV2BotTriagePriority,
@@ -102,6 +104,42 @@ export function parseBotTriageSections(text: string): ReadonlyArray<BotTriageSec
   return sections;
 }
 
+export function botTriageCardTurnItemId(itemId: string): TurnItemId {
+  return TurnItemId.make(`triage-card:${itemId}`);
+}
+
+export function botTriageCardMessageId(itemId: string): MessageId {
+  return MessageId.make(`triage-card:${itemId}`);
+}
+
+/** Bounded markdown preview for bottom hover preview when the raw wake is suppressed or outside the window. */
+export function formatBotTriagePreview(markdown: string): string {
+  const trimmed = markdown.trim();
+  if (trimmed.length <= BOT_TRIAGE_PREVIEW_MAX_LENGTH) return trimmed;
+  let end = BOT_TRIAGE_PREVIEW_MAX_LENGTH - 1;
+  // Avoid cutting inside a UTF-16 surrogate pair.
+  const lastCode = trimmed.charCodeAt(end - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) end -= 1;
+  return `${trimmed.slice(0, end).trimEnd()}…`;
+}
+
+/** Resolves a section's full markdown from its source message, attaching lead text when requested. */
+export function resolveBotTriageSectionMarkdown(
+  sourceText: string,
+  sectionIndex: number,
+  includeLead: boolean,
+): string | null {
+  const split = splitBotTriageMessage(sourceText);
+  if (split.sections.length === 0) {
+    if (sectionIndex !== 0) return null;
+    const only = parseBotTriageSections(sourceText)[0];
+    return only ? only.text : null;
+  }
+  const target = split.sections.find((candidate) => candidate.sectionIndex === sectionIndex);
+  if (target === undefined) return null;
+  return includeLead && split.lead.length > 0 ? `${split.lead}\n\n${target.text}` : target.text;
+}
+
 /** The message split for rendering: a lead-in without a marker, then one part per section. */
 export function splitBotTriageMessage(text: string): {
   readonly lead: string;
@@ -159,7 +197,8 @@ export function botTriageFeedFilter(
   bot: OrchestrationV2ThreadBotConfig | undefined,
   projection: {
     readonly runs: ReadonlyArray<
-      Pick<OrchestrationV2Run, "id" | "ordinal" | "status" | "userMessageId">
+      Pick<OrchestrationV2Run, "id" | "ordinal" | "status" | "userMessageId"> &
+        Partial<Pick<OrchestrationV2Run, "triageSuppressed">>
     >;
     readonly visibleTurnItems: ReadonlyArray<{
       readonly item: {
@@ -190,6 +229,10 @@ export function botTriageFeedFilter(
   const runs = projection?.runs ?? [];
   const lastIngestedOrdinal = runs.find((run) => run.id === bot.triageLastRunId)?.ordinal;
   for (const run of runs) {
+    if (run.triageSuppressed === true) {
+      hiddenRunIds.add(run.id);
+      continue;
+    }
     if (queuedRunIds.has(run.id) || !wakePrompts.has(run.userMessageId)) continue;
     if (
       OPEN_RUN_STATUSES.has(run.status) ||

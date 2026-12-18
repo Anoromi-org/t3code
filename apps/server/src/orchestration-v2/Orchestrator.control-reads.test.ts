@@ -45,6 +45,10 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
+import { historicalMessage } from "@t3tools/provider-core/server/handoffBudget";
+import { botTriageCardMessageId, botTriageCardTurnItemId } from "@t3tools/shared/botTriage";
+import * as ContextHandoffService from "./ContextHandoffService.ts";
+import * as BotTriageReactor from "./BotTriageReactor.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -3796,120 +3800,992 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("shows a caught-up wake's top item, holds the rest, and drops a wake once opened", () =>
-  Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const botId = ThreadId.make("thread:bot-triage");
-    const messageId = MessageId.make("msg:bot-digest");
-    const bot = () =>
-      projections.getThreadProjection(botId).pipe(Effect.map(({ thread }) => thread.bot));
+it.effect(
+  "appends opened triage cards monotonically at the bottom, deduplicates search/find/read/LLM context, and flushes on disable",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const reactor = yield* BotTriageReactor.BotTriageReactor;
+      const botId = ThreadId.make("thread:bot-triage");
+      const projectId = ProjectId.make("project:bot-triage");
+      const now = DateTime.makeUnsafe("2026-12-18T09:00:00.000Z");
 
-    yield* orchestrator.dispatch({
-      type: "thread.create",
-      commandId: CommandId.make("create-bot-triage"),
-      threadId: botId,
-      projectId: ProjectId.make("project:bot-triage"),
-      title: "Release Bot",
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-      bot: {
-        instructions: "Manage releases.",
-        subscription: { kind: "none" },
-        watchedThreadIds: [],
-        ignoredThreadIds: [],
-      },
-      createdBy: "user",
-      creationSource: "web",
-    });
-    yield* orchestrator.dispatch({
-      type: "thread.bot.set",
-      commandId: CommandId.make("enable-triage"),
-      threadId: botId,
-      triageQueueEnabled: true,
-    });
-    const draft = (wake: number, sectionIndex: number, priority: "high" | "medium" | "low") => ({
-      messageId,
-      runId: RunId.make(`run:wake-${wake}`),
-      sectionIndex,
-      priority,
-      title: `Item ${sectionIndex}`,
-      excerpt: "Details.",
-    });
-    const statuses = () =>
-      bot().pipe(
-        Effect.map((config) =>
-          (config?.triageItems ?? []).map((item) => [item.id, item.status] as const),
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO projection_projects (
+          project_id,
+          title,
+          workspace_root,
+          default_model_selection_json,
+          scripts_json,
+          created_at,
+          updated_at,
+          deleted_at
+        ) VALUES (
+          ${projectId},
+          'Triage Project',
+          '/tmp/bot-triage-project',
+          NULL,
+          '[]',
+          ${DateTime.formatIso(now)},
+          ${DateTime.formatIso(now)},
+          NULL
+        )
+      `;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-bot-triage"),
+        threadId: botId,
+        projectId,
+        title: "Release Bot",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        bot: {
+          instructions: "Manage releases.",
+          subscription: { kind: "none" },
+          watchedThreadIds: [],
+          ignoredThreadIds: [],
+        },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.bot.set",
+        commandId: CommandId.make("enable-triage"),
+        threadId: botId,
+        triageQueueEnabled: true,
+      });
+
+      let nextEventSeq = 1;
+      let nextRunOrdinal = 1;
+      const commitRunExchange = (input: {
+        readonly runId: RunId;
+        readonly promptId: MessageId;
+        readonly replyId: MessageId;
+        readonly createdBy: "user" | "agent";
+        readonly promptText: string;
+        readonly replyText: string;
+        readonly minuteOffset: number;
+      }) =>
+        Effect.gen(function* () {
+          const at = DateTime.makeUnsafe(DateTime.toEpochMillis(now) + input.minuteOffset * 60_000);
+          const ordinalBase = yield* projections.getNextTurnItemOrdinal(botId);
+          const run: OrchestrationV2Run = {
+            id: input.runId,
+            threadId: botId,
+            ordinal: nextRunOrdinal++,
+            providerInstanceId: modelSelection.instanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: input.promptId,
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: at,
+            startedAt: at,
+            completedAt: at,
+            checkpointId: null,
+            contextHandoffId: null,
+          };
+          const events: ReadonlyArray<OrchestrationV2DomainEvent> = [
+            {
+              id: EventId.make(`evt:triage:${nextEventSeq++}`),
+              type: "run.updated",
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: run,
+            },
+            {
+              id: EventId.make(`evt:triage:${nextEventSeq++}`),
+              type: "message.updated",
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                id: input.promptId,
+                threadId: botId,
+                runId: input.runId,
+                nodeId: null,
+                role: "user",
+                createdBy: input.createdBy,
+                creationSource: "server",
+                text: input.promptText,
+                attachments: [],
+                streaming: false,
+                createdAt: at,
+                updatedAt: at,
+              },
+            },
+            {
+              id: EventId.make(`evt:triage:${nextEventSeq++}`),
+              type: "turn-item.updated",
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                type: "user_message",
+                id: TurnItemId.make(`item:prompt:${input.runId}`),
+                threadId: botId,
+                runId: input.runId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: ordinalBase,
+                status: "completed",
+                title: null,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+                createdBy: input.createdBy,
+                creationSource: "server",
+                messageId: input.promptId,
+                inputIntent: "turn_start",
+                text: input.promptText,
+                attachments: [],
+              },
+            },
+            {
+              id: EventId.make(`evt:triage:${nextEventSeq++}`),
+              type: "message.updated",
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                id: input.replyId,
+                threadId: botId,
+                runId: input.runId,
+                nodeId: null,
+                role: "assistant",
+                createdBy: "agent",
+                creationSource: "server",
+                text: input.replyText,
+                attachments: [],
+                streaming: false,
+                createdAt: at,
+                updatedAt: at,
+              },
+            },
+            {
+              id: EventId.make(`evt:triage:${nextEventSeq++}`),
+              type: "turn-item.updated",
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                type: "assistant_message",
+                id: TurnItemId.make(`item:reply:${input.runId}`),
+                threadId: botId,
+                runId: input.runId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: ordinalBase + 1,
+                status: "completed",
+                title: null,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+                messageId: input.replyId,
+                text: input.replyText,
+                streaming: false,
+              },
+            },
+          ];
+          yield* sink.write({ events });
+          yield* reactor.handle(events[0]!);
+        });
+
+      const wake1Run = RunId.make("run:wake-1");
+      const wake1Msg = MessageId.make("msg:wake-1");
+      const userRun = RunId.make("run:user-1");
+      const userPromptMsg = MessageId.make("msg:user-prompt-1");
+      const userReplyMsg = MessageId.make("msg:user-reply-1");
+      const wake2Run = RunId.make("run:wake-2");
+      const wake2Msg = MessageId.make("msg:wake-2");
+
+      // 1. Wake 1 (caught up, 3 cards with lead text): high-priority card auto-appends with lead.
+      yield* commitRunExchange({
+        runId: wake1Run,
+        promptId: MessageId.make("prompt:wake-1"),
+        replyId: wake1Msg,
+        createdBy: "agent",
+        promptText: "Wake 1 event",
+        replyText: [
+          "Wake 1 lead intro.",
+          '<!-- t3:item priority="low" title="Wake 1 Low" -->',
+          "Wake1LowUniqueToken body.",
+          '<!-- t3:item priority="high" title="Wake 1 High" -->',
+          "Wake1HighUniqueToken body.",
+          '<!-- t3:item priority="medium" title="Wake 1 Medium" -->',
+          "Wake1MediumUniqueToken body.",
+        ].join("\n"),
+        minuteOffset: 1,
+      });
+
+      const { projection: afterWake1 } = yield* projections.getThreadSnapshotWindow(botId, {
+        rowLimit: 50,
+      });
+      assert.equal(afterWake1.runs.find((run) => run.id === wake1Run)?.triageSuppressed, true);
+      assert.deepEqual(
+        afterWake1.visibleTurnItems.map((row) => row.item.id),
+        [botTriageCardTurnItemId(`${wake1Msg}#1`)],
+      );
+      assert.equal(
+        afterWake1.visibleTurnItems[0]?.item.type === "assistant_message"
+          ? afterWake1.visibleTurnItems[0].item.text
+          : "",
+        "Wake 1 lead intro.\n\nWake1HighUniqueToken body.",
+      );
+      assert.deepEqual(
+        (afterWake1.thread.bot?.triageItems ?? []).map((item) => [
+          item.id,
+          item.status,
+          item.leadPending ?? false,
+        ]),
+        [
+          [`${wake1Msg}#0`, "waiting", false],
+          [`${wake1Msg}#2`, "waiting", false],
+        ],
+      );
+
+      // 2. User/bot exchange appears below Wake 1's #1 card.
+      yield* commitRunExchange({
+        runId: userRun,
+        promptId: userPromptMsg,
+        replyId: userReplyMsg,
+        createdBy: "user",
+        promptText: "User question in between",
+        replyText: "Direct bot answer in between",
+        minuteOffset: 2,
+      });
+
+      // 3. Wake 2 arrives while Wake 1 cards are still waiting: whole wake waits with leadPending.
+      yield* commitRunExchange({
+        runId: wake2Run,
+        promptId: MessageId.make("prompt:wake-2"),
+        replyId: wake2Msg,
+        createdBy: "agent",
+        promptText: "Wake 2 event",
+        replyText: [
+          "Wake 2 lead intro.",
+          '<!-- t3:item priority="low" title="Wake 2 Low" -->',
+          "Wake2LowUniqueToken body.",
+          '<!-- t3:item priority="high" title="Wake 2 High" -->',
+          "Wake2HighUniqueToken body.",
+        ].join("\n"),
+        minuteOffset: 3,
+      });
+
+      // Reloading while Wake 2 is waiting keeps Wake 2 suppressed (never leaked via latest-row union).
+      const whileWake2Waiting = yield* projections.getThreadSnapshotWindow(botId, {
+        rowLimit: 50,
+      });
+      assert.deepEqual(
+        whileWake2Waiting.projection.visibleTurnItems.map((row) => row.item.id),
+        [
+          botTriageCardTurnItemId(`${wake1Msg}#1`),
+          TurnItemId.make(`item:prompt:${userRun}`),
+          TurnItemId.make(`item:reply:${userRun}`),
+        ],
+      );
+
+      // 4. Open Wake 2 High, then Wake 1 Medium, then Wake 1 Low, then Wake 2 Low.
+      for (const [step, itemId] of [
+        ["open-w2-high", `${wake2Msg}#1`],
+        ["open-w1-med", `${wake1Msg}#2`],
+        ["open-w1-low", `${wake1Msg}#0`],
+        ["open-w2-low", `${wake2Msg}#0`],
+      ] as const) {
+        yield* orchestrator.dispatch({
+          type: "thread.bot.triage.open",
+          commandId: CommandId.make(step),
+          threadId: botId,
+          itemId,
+        });
+      }
+
+      // Queue is now empty, yet raw wakes stay suppressed and revealed cards sit at monotonic bottom ordinals.
+      const { projection: reloaded } = yield* projections.getThreadSnapshotWindow(botId, {
+        rowLimit: 50,
+      });
+      assert.deepEqual(reloaded.thread.bot?.triageItems ?? [], []);
+      const visibleIds = reloaded.visibleTurnItems.map((row) => row.item.id);
+      assert.deepEqual(visibleIds, [
+        botTriageCardTurnItemId(`${wake1Msg}#1`),
+        TurnItemId.make(`item:prompt:${userRun}`),
+        TurnItemId.make(`item:reply:${userRun}`),
+        botTriageCardTurnItemId(`${wake2Msg}#1`),
+        botTriageCardTurnItemId(`${wake1Msg}#2`),
+        botTriageCardTurnItemId(`${wake1Msg}#0`),
+        botTriageCardTurnItemId(`${wake2Msg}#0`),
+      ]);
+      const ordinals = reloaded.visibleTurnItems.map((row) => row.item.ordinal);
+      for (let i = 1; i < ordinals.length; i += 1) {
+        assert.isAbove(ordinals[i]!, ordinals[i - 1]!);
+      }
+      const textById = new Map(
+        reloaded.visibleTurnItems.flatMap((row) =>
+          row.item.type === "assistant_message" ? [[row.item.id, row.item.text] as const] : [],
         ),
       );
-    const id = (sectionIndex: number) => `${messageId}#${sectionIndex}`;
-    // Caught up: the wake's highest-priority item goes to the feed, the rest wait.
-    yield* orchestrator.dispatch({
-      type: "thread.bot.triage.ingest",
-      commandId: CommandId.make("ingest-1"),
-      threadId: botId,
-      runId: RunId.make("run:wake-1"),
-      items: [draft(1, 0, "low"), draft(1, 1, "high")],
-    });
-    assert.deepEqual(yield* statuses(), [
-      [id(0), "waiting"],
-      [id(1), "shown"],
-    ]);
-    // With items waiting, a later wake waits as a whole; ids already held are kept as they are.
-    yield* orchestrator.dispatch({
-      type: "thread.bot.triage.ingest",
-      commandId: CommandId.make("ingest-2"),
-      threadId: botId,
-      runId: RunId.make("run:wake-2"),
-      items: [draft(2, 1, "low"), draft(2, 2, "high")],
-    });
-    assert.deepEqual(yield* statuses(), [
-      [id(0), "waiting"],
-      [id(1), "shown"],
-      [id(2), "waiting"],
-    ]);
+      // Wake 2's lead text appears once (on the first revealed card from Wake 2), never duplicated.
+      assert.equal(
+        textById.get(botTriageCardTurnItemId(`${wake2Msg}#1`)),
+        "Wake 2 lead intro.\n\nWake2HighUniqueToken body.",
+      );
+      assert.equal(
+        textById.get(botTriageCardTurnItemId(`${wake2Msg}#0`)),
+        "Wake2LowUniqueToken body.",
+      );
+      assert.equal(
+        textById.get(botTriageCardTurnItemId(`${wake1Msg}#2`)),
+        "Wake1MediumUniqueToken body.",
+      );
 
-    const open = (sectionIndex: number) =>
-      orchestrator.dispatch({
-        type: "thread.bot.triage.open",
-        commandId: CommandId.make(`open-${sectionIndex}`),
+      // 5. Dedup across ThreadFind, ThreadSearch, t3_thread_read (getTimelinePage), and LLM context.
+      const findResult = yield* projections.searchThread({
         threadId: botId,
-        itemId: id(sectionIndex),
+        query: "Wake2HighUniqueToken",
       });
-    // Opening wake 2's last waiting item drops that wake; wake 1 still has an item waiting.
-    yield* open(2);
-    assert.deepEqual(yield* statuses(), [
-      [id(0), "waiting"],
-      [id(1), "shown"],
-    ]);
-    assert.ok((yield* bot())?.triageOpenedAt !== undefined);
+      assert.equal(findResult.totalMatches, 1);
+      assert.equal(findResult.match?.entryId, botTriageCardMessageId(`${wake2Msg}#1`));
 
-    // Editing the bot's instructions keeps the queue and its switch.
-    yield* orchestrator.dispatch({
-      type: "thread.bot.set",
-      commandId: CommandId.make("edit-instructions"),
-      threadId: botId,
-      instructions: "Manage releases and previews.",
-    });
-    const edited = yield* bot();
-    assert.equal(edited?.triageQueueEnabled, true);
-    assert.equal(edited?.triageItems?.length, 2);
+      const searchResult = yield* search.search({
+        query: "Wake2HighUniqueToken",
+        projectIds: [projectId],
+      });
+      assert.equal(searchResult.matches.length, 1);
+      assert.equal(searchResult.matches[0]?.hits, 1);
 
-    // Caught up: the queue empties.
-    yield* open(0);
-    assert.deepEqual(yield* statuses(), []);
+      const timelinePage = yield* projections.getTimelinePage(botId, {
+        view: "messages",
+        limit: 20,
+      });
+      assert.deepEqual(
+        timelinePage.items.map((row) => row.item.id),
+        visibleIds,
+      );
 
-    const unknownItem = yield* orchestrator
-      .dispatch({
-        type: "thread.bot.triage.open",
-        commandId: CommandId.make("unknown-item"),
+      const fullRecords = yield* projections.getThreadRecords(botId, [
+        "runs",
+        "attempts",
+        "turnItems",
+      ]);
+      const llmItems = ContextHandoffService.visibleConversationItems(
+        fullRecords,
+        fullRecords.turnItems,
+      );
+      const llmAssistantTexts = llmItems.flatMap((item) => {
+        const msg = historicalMessage(item);
+        return msg?.role === "assistant" ? [msg.text] : [];
+      });
+      // LLM sees the real wakes and user exchange, never duplicated by bottom-appended cards.
+      assert.equal(llmAssistantTexts.length, 3);
+      assert.isTrue(llmAssistantTexts.some((text) => text.includes("Wake1HighUniqueToken")));
+      assert.isTrue(llmAssistantTexts.some((text) => text.includes("Direct bot answer")));
+      assert.isTrue(llmAssistantTexts.some((text) => text.includes("Wake2HighUniqueToken")));
+
+      // 6. Toggling triageQueueEnabled off flushes waiting cards at the bottom without duplicating prior ones.
+      const wake3Run = RunId.make("run:wake-3");
+      const wake3Msg = MessageId.make("msg:wake-3");
+      yield* commitRunExchange({
+        runId: wake3Run,
+        promptId: MessageId.make("prompt:wake-3"),
+        replyId: wake3Msg,
+        createdBy: "agent",
+        promptText: "Wake 3 event",
+        replyText: [
+          "Wake 3 lead.",
+          '<!-- t3:item priority="low" title="Wake 3 Low" -->',
+          "Wake3LowToken",
+          '<!-- t3:item priority="high" title="Wake 3 High" -->',
+          "Wake3HighToken",
+          '<!-- t3:item priority="medium" title="Wake 3 Med" -->',
+          "Wake3MedToken",
+        ].join("\n"),
+        minuteOffset: 4,
+      });
+      // Caught up: Wake 3 High auto-revealed; Med and Low are waiting.
+      yield* orchestrator.dispatch({
+        type: "thread.bot.set",
+        commandId: CommandId.make("disable-triage"),
         threadId: botId,
-        itemId: "msg:missing#0",
-      })
-      .pipe(Effect.result);
-    assert.ok(Result.isFailure(unknownItem));
-  }).pipe(Effect.provide(layerTest)),
+        triageQueueEnabled: false,
+      });
+      const { projection: afterDisable } = yield* projections.getThreadSnapshotWindow(botId, {
+        rowLimit: 50,
+      });
+      assert.equal(afterDisable.thread.bot?.triageQueueEnabled, undefined);
+      assert.equal(afterDisable.thread.bot?.triageItems, undefined);
+      assert.deepEqual(
+        afterDisable.visibleTurnItems.slice(-3).map((row) => row.item.id),
+        [
+          botTriageCardTurnItemId(`${wake3Msg}#1`),
+          botTriageCardTurnItemId(`${wake3Msg}#2`),
+          botTriageCardTurnItemId(`${wake3Msg}#0`),
+        ],
+      );
+      // Previously suppressed raw wakes stay suppressed even after triageQueueEnabled is turned off.
+      assert.isFalse(
+        afterDisable.visibleTurnItems.some(
+          (row) =>
+            row.item.runId === wake1Run ||
+            row.item.runId === wake2Run ||
+            row.item.runId === wake3Run,
+        ),
+      );
+
+      // 7. Backward compatibility: a legacy partially-opened wake (without triageSuppressed)
+      // migrates its already-shown section in place inside its original run bucket, suppresses the
+      // raw wake run, and appends the newly opened waiting item at the bottom with zero duplicates
+      // across feed, ThreadFind, and getTimelinePage.
+      const legacyBotId = ThreadId.make("thread:bot-triage-legacy");
+      const legacyRunId = RunId.make("run:legacy-wake");
+      const legacyFollowupRunId = RunId.make("run:legacy-user");
+      const legacyPromptId = MessageId.make("prompt:legacy-wake");
+      const legacyMsgId = MessageId.make("msg:legacy-wake");
+      const legacyFollowupPromptId = MessageId.make("prompt:legacy-user");
+      const legacyText = [
+        "LegacyWakeLead",
+        '<!-- t3:item priority="high" title="Legacy Shown" -->',
+        "LegacyShownBody",
+        '<!-- t3:item priority="low" title="Legacy Waiting" -->',
+        "LegacyWaitingBody",
+      ].join("\n");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-bot-triage-legacy"),
+        threadId: legacyBotId,
+        projectId,
+        title: "Legacy Bot",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        bot: {
+          instructions: "Legacy bot.",
+          subscription: { kind: "none" },
+          watchedThreadIds: [],
+          ignoredThreadIds: [],
+          triageQueueEnabled: true,
+          triageLastRunId: legacyRunId,
+          triageItems: [
+            {
+              id: `${legacyMsgId}#0`,
+              messageId: legacyMsgId,
+              runId: legacyRunId,
+              sectionIndex: 0,
+              priority: "high",
+              title: "Legacy Shown",
+              excerpt: "LegacyShownBody",
+              status: "shown",
+              createdAt: now,
+              updatedAt: now,
+            },
+            {
+              id: `${legacyMsgId}#1`,
+              messageId: legacyMsgId,
+              runId: legacyRunId,
+              sectionIndex: 1,
+              priority: "low",
+              title: "Legacy Waiting",
+              excerpt: "LegacyWaitingBody",
+              status: "waiting",
+              createdAt: now,
+              updatedAt: now,
+            },
+          ],
+        },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make(`evt:triage:${nextEventSeq++}`),
+            type: "run.updated",
+            threadId: legacyBotId,
+            runId: legacyRunId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              id: legacyRunId,
+              threadId: legacyBotId,
+              ordinal: 1,
+              providerInstanceId: modelSelection.instanceId,
+              modelSelection,
+              providerThreadId: null,
+              userMessageId: legacyPromptId,
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "completed",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          },
+          {
+            id: EventId.make(`evt:triage:${nextEventSeq++}`),
+            type: "message.updated",
+            threadId: legacyBotId,
+            runId: legacyRunId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              id: legacyMsgId,
+              threadId: legacyBotId,
+              runId: legacyRunId,
+              nodeId: null,
+              role: "assistant",
+              createdBy: "agent",
+              creationSource: "server",
+              text: legacyText,
+              attachments: [],
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make(`evt:triage:${nextEventSeq++}`),
+            type: "turn-item.updated",
+            threadId: legacyBotId,
+            runId: legacyRunId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              type: "assistant_message",
+              id: TurnItemId.make(`item:reply:${legacyRunId}`),
+              threadId: legacyBotId,
+              runId: legacyRunId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              messageId: legacyMsgId,
+              text: legacyText,
+              streaming: false,
+            },
+          },
+          {
+            id: EventId.make(`evt:triage:${nextEventSeq++}`),
+            type: "run.updated",
+            threadId: legacyBotId,
+            runId: legacyFollowupRunId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              id: legacyFollowupRunId,
+              threadId: legacyBotId,
+              ordinal: 2,
+              providerInstanceId: modelSelection.instanceId,
+              modelSelection,
+              providerThreadId: null,
+              userMessageId: legacyFollowupPromptId,
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "completed",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          },
+          {
+            id: EventId.make(`evt:triage:${nextEventSeq++}`),
+            type: "turn-item.updated",
+            threadId: legacyBotId,
+            runId: legacyFollowupRunId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              type: "user_message",
+              id: TurnItemId.make(`item:prompt:${legacyFollowupRunId}`),
+              threadId: legacyBotId,
+              runId: legacyFollowupRunId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 2,
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              createdBy: "user",
+              creationSource: "web",
+              messageId: legacyFollowupPromptId,
+              inputIntent: "turn_start",
+              text: "Follow-up after legacy wake",
+              attachments: [],
+            },
+          },
+        ],
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.bot.triage.open",
+        commandId: CommandId.make("open-legacy-waiting"),
+        threadId: legacyBotId,
+        itemId: `${legacyMsgId}#1`,
+      });
+      const afterLegacyOpen = yield* projections.getThreadSnapshotWindow(legacyBotId, {
+        rowLimit: 50,
+      });
+      const legacyRunAfter = yield* projections.getRun(legacyBotId, legacyRunId);
+      assert.equal(legacyRunAfter?.triageSuppressed, true);
+      assert.deepEqual(afterLegacyOpen.projection.thread.bot?.triageItems ?? [], []);
+      assert.deepEqual(
+        afterLegacyOpen.projection.visibleTurnItems.map((row) => row.item.id),
+        [
+          botTriageCardTurnItemId(`${legacyMsgId}#0`),
+          TurnItemId.make(`item:prompt:${legacyFollowupRunId}`),
+          botTriageCardTurnItemId(`${legacyMsgId}#1`),
+        ],
+      );
+      const legacyTimeline = yield* projections.getTimelinePage(legacyBotId, { limit: 50 });
+      assert.deepEqual(
+        legacyTimeline.items.map((row) => row.item.id),
+        [
+          botTriageCardTurnItemId(`${legacyMsgId}#0`),
+          TurnItemId.make(`item:prompt:${legacyFollowupRunId}`),
+          botTriageCardTurnItemId(`${legacyMsgId}#1`),
+        ],
+      );
+      const legacyCard0 = afterLegacyOpen.projection.visibleTurnItems[0]?.item;
+      const legacyCard1 = afterLegacyOpen.projection.visibleTurnItems[2]?.item;
+      assert.equal(legacyCard0?.type, "assistant_message");
+      assert.equal(legacyCard1?.type, "assistant_message");
+      if (legacyCard0?.type === "assistant_message" && legacyCard1?.type === "assistant_message") {
+        assert.include(legacyCard0.text, "LegacyWakeLead");
+        assert.include(legacyCard0.text, "LegacyShownBody");
+        assert.notInclude(legacyCard0.text, "LegacyWaitingBody");
+        assert.include(legacyCard1.text, "LegacyWaitingBody");
+        assert.notInclude(legacyCard1.text, "LegacyWakeLead");
+      }
+
+      // 8. Fork inheritance: forked threads inherit revealed triage cards opened at or before the
+      // fork cutoff run, while excluding raw suppressed wakes and cards revealed in later runs.
+      const forkAtUserId = ThreadId.make("thread:bot-triage-fork-user");
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("fork-bot-at-user"),
+        sourceThreadId: botId,
+        targetThreadId: forkAtUserId,
+        sourcePoint: { type: "run", runId: userRun },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const forkAtUserWindow = yield* projections.getThreadSnapshotWindow(forkAtUserId, {
+        rowLimit: 50,
+      });
+      const forkAtUserIds = forkAtUserWindow.projection.visibleTurnItems
+        .filter((row) => row.item.type !== "fork")
+        .map((row) => row.item.id);
+      assert.deepEqual(forkAtUserIds, [
+        botTriageCardTurnItemId(`${wake1Msg}#1`),
+        TurnItemId.make(`item:prompt:${userRun}`),
+        TurnItemId.make(`item:reply:${userRun}`),
+      ]);
+      const forkAtUserTimeline = yield* projections.getTimelinePage(forkAtUserId, {
+        limit: 50,
+      });
+      assert.deepEqual(
+        forkAtUserTimeline.items
+          .filter((row) => row.item.type !== "fork")
+          .map((row) => row.item.id),
+        forkAtUserIds,
+      );
+
+      const forkAtWake2Id = ThreadId.make("thread:bot-triage-fork-wake2");
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("fork-bot-at-wake2"),
+        sourceThreadId: botId,
+        targetThreadId: forkAtWake2Id,
+        sourcePoint: { type: "run", runId: wake2Run },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const forkAtWake2Window = yield* projections.getThreadSnapshotWindow(forkAtWake2Id, {
+        rowLimit: 50,
+      });
+      assert.deepEqual(
+        forkAtWake2Window.projection.visibleTurnItems
+          .filter((row) => row.item.type !== "fork")
+          .map((row) => row.item.id),
+        [
+          botTriageCardTurnItemId(`${wake1Msg}#1`),
+          TurnItemId.make(`item:prompt:${userRun}`),
+          TurnItemId.make(`item:reply:${userRun}`),
+          botTriageCardTurnItemId(`${wake2Msg}#1`),
+          botTriageCardTurnItemId(`${wake1Msg}#2`),
+          botTriageCardTurnItemId(`${wake1Msg}#0`),
+          botTriageCardTurnItemId(`${wake2Msg}#0`),
+        ],
+      );
+
+      // 9. Queue overflow eviction: when waiting items exceed BOT_TRIAGE_WAITING_ITEMS_LIMIT (40),
+      // evicted waiting items are materialized as revealed cards instead of vanishing behind their
+      // suppressed source runs.
+      const overflowBotId = ThreadId.make("thread:bot-triage-overflow");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-bot-triage-overflow"),
+        threadId: overflowBotId,
+        projectId,
+        title: "Overflow Bot",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        bot: {
+          instructions: "High volume bot.",
+          subscription: { kind: "none" },
+          watchedThreadIds: [],
+          ignoredThreadIds: [],
+          triageQueueEnabled: true,
+        },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const overflowRun1 = RunId.make("run:overflow-1");
+      const overflowMsg1 = MessageId.make("msg:overflow-1");
+      const overflowText1 = [
+        "OverflowWake1Lead",
+        ...Array.from(
+          { length: 22 },
+          (_, index) =>
+            `<!-- t3:item priority="${index === 0 ? "high" : "low"}" title="Wake1 Item ${index}" -->\nWake1Body${index}`,
+        ),
+      ].join("\n");
+      const overflowRun2 = RunId.make("run:overflow-2");
+      const overflowMsg2 = MessageId.make("msg:overflow-2");
+      const overflowText2 = Array.from(
+        { length: 21 },
+        (_, index) =>
+          `<!-- t3:item priority="medium" title="Wake2 Item ${index}" -->\nWake2Body${index}`,
+      ).join("\n");
+      for (const wake of [
+        {
+          runId: overflowRun1,
+          ordinal: 1,
+          msgId: overflowMsg1,
+          text: overflowText1,
+          minute: 30,
+        },
+        {
+          runId: overflowRun2,
+          ordinal: 2,
+          msgId: overflowMsg2,
+          text: overflowText2,
+          minute: 35,
+        },
+      ]) {
+        const at = DateTime.makeUnsafe(DateTime.toEpochMillis(now) + wake.minute * 60_000);
+        const promptId = MessageId.make(`prompt:${wake.runId}`);
+        const runUpdatedEvent: OrchestrationV2DomainEvent = {
+          id: EventId.make(`evt:triage:${nextEventSeq++}`),
+          type: "run.updated",
+          threadId: overflowBotId,
+          runId: wake.runId,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: at,
+          payload: {
+            id: wake.runId,
+            threadId: overflowBotId,
+            ordinal: wake.ordinal,
+            providerInstanceId: modelSelection.instanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: promptId,
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: at,
+            startedAt: at,
+            completedAt: at,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        };
+        yield* sink.write({
+          events: [
+            runUpdatedEvent,
+            {
+              id: EventId.make(`evt:triage:${nextEventSeq++}`),
+              type: "message.updated",
+              threadId: overflowBotId,
+              runId: wake.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                id: promptId,
+                threadId: overflowBotId,
+                runId: wake.runId,
+                nodeId: null,
+                role: "user",
+                createdBy: "agent",
+                creationSource: "server",
+                text: `Overflow wake ${wake.ordinal}`,
+                attachments: [],
+                streaming: false,
+                createdAt: at,
+                updatedAt: at,
+              },
+            },
+            {
+              id: EventId.make(`evt:triage:${nextEventSeq++}`),
+              type: "turn-item.updated",
+              threadId: overflowBotId,
+              runId: wake.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                type: "user_message",
+                id: TurnItemId.make(`item:prompt:${wake.runId}`),
+                threadId: overflowBotId,
+                runId: wake.runId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: wake.ordinal * 10,
+                status: "completed",
+                title: null,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+                createdBy: "agent",
+                creationSource: "server",
+                messageId: promptId,
+                inputIntent: "turn_start",
+                text: `Overflow wake ${wake.ordinal}`,
+                attachments: [],
+              },
+            },
+            {
+              id: EventId.make(`evt:triage:${nextEventSeq++}`),
+              type: "message.updated",
+              threadId: overflowBotId,
+              runId: wake.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                id: wake.msgId,
+                threadId: overflowBotId,
+                runId: wake.runId,
+                nodeId: null,
+                role: "assistant",
+                createdBy: "agent",
+                creationSource: "server",
+                text: wake.text,
+                attachments: [],
+                streaming: false,
+                createdAt: at,
+                updatedAt: at,
+              },
+            },
+            {
+              id: EventId.make(`evt:triage:${nextEventSeq++}`),
+              type: "turn-item.updated",
+              threadId: overflowBotId,
+              runId: wake.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                type: "assistant_message",
+                id: TurnItemId.make(`item:reply:${wake.runId}`),
+                threadId: overflowBotId,
+                runId: wake.runId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: wake.ordinal,
+                status: "completed",
+                title: null,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+                messageId: wake.msgId,
+                text: wake.text,
+                streaming: false,
+              },
+            },
+          ],
+        });
+        yield* TestClock.adjust("1 minute");
+        yield* reactor.handle(runUpdatedEvent);
+      }
+      const afterOverflow = yield* projections.getThreadSnapshotWindow(overflowBotId, {
+        rowLimit: 50,
+      });
+      // Wake 1 had 22 items (1 auto-revealed + 21 waiting); Wake 2 added 21 waiting (total 42).
+      // The 40-item cap keeps 40 waiting and materializes the 2 evicted waiting items as cards.
+      assert.equal(afterOverflow.projection.thread.bot?.triageItems?.length, 40);
+      assert.equal(afterOverflow.projection.visibleTurnItems.length, 3);
+      assert.equal(
+        afterOverflow.projection.visibleTurnItems[0]?.item.id,
+        botTriageCardTurnItemId(`${overflowMsg1}#0`),
+      );
+      const evictedIds = afterOverflow.projection.visibleTurnItems
+        .slice(1)
+        .map((row) => row.item.id);
+      assert.equal(evictedIds.length, 2);
+      // Every evicted item came from wake 1 and was materialized without duplicating Wake 1's lead.
+      for (const row of afterOverflow.projection.visibleTurnItems.slice(1)) {
+        assert.equal(row.item.type, "assistant_message");
+        if (row.item.type === "assistant_message") {
+          assert.ok(row.item.triageItemId?.startsWith(`${overflowMsg1}#`));
+          assert.ok(!row.item.text.includes("OverflowWake1Lead"));
+        }
+      }
+
+      // Unknown item still fails cleanly.
+      const unknownItem = yield* orchestrator
+        .dispatch({
+          type: "thread.bot.triage.open",
+          commandId: CommandId.make("unknown-item"),
+          threadId: botId,
+          itemId: "msg:missing#0",
+        })
+        .pipe(Effect.result);
+      assert.ok(Result.isFailure(unknownItem));
+    }).pipe(
+      Effect.provide(
+        Layer.merge(BotTriageReactor.layer, ThreadSearch.layer).pipe(Layer.provideMerge(layerTest)),
+      ),
+    ),
 );

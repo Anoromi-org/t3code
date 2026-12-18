@@ -10,9 +10,13 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  botTriageCardMessageId,
+  botTriageCardTurnItemId,
   botTriageFeedFilter,
+  formatBotTriagePreview,
   orderBotTriageQueue,
   parseBotTriageSections,
+  resolveBotTriageSectionMarkdown,
   splitBotTriageMessage,
   withoutHiddenRuns,
 } from "./botTriage.ts";
@@ -67,6 +71,26 @@ describe("parseBotTriageSections", () => {
       { sectionIndex: 0, priority: "medium", title: "Nothing new." },
     ]);
     expect(parseBotTriageSections("  ")).toEqual([]);
+  });
+
+  it("resolves section markdown with optional lead text and formats bounded previews", () => {
+    const text = [
+      "Morning summary.",
+      '<!-- t3:item priority="low" title="Status" -->',
+      "### Status\nAll green.",
+      '<!-- t3:item priority="high" title="Action" -->',
+      "### Action\nApprove deploy.",
+    ].join("\n");
+    expect(resolveBotTriageSectionMarkdown(text, 1, true)).toBe(
+      "Morning summary.\n\n### Action\nApprove deploy.",
+    );
+    expect(resolveBotTriageSectionMarkdown(text, 0, false)).toBe("### Status\nAll green.");
+    expect(resolveBotTriageSectionMarkdown(text, 9, false)).toBeNull();
+    expect(resolveBotTriageSectionMarkdown("Plain update.", 0, true)).toBe("Plain update.");
+    expect(formatBotTriagePreview("  # Heading\nBody  ")).toBe("# Heading\nBody");
+    expect(formatBotTriagePreview("a".repeat(2000)).length).toBeLessThanOrEqual(1_200);
+    expect(botTriageCardTurnItemId("msg:1#0")).toBe("triage-card:msg:1#0");
+    expect(botTriageCardMessageId("msg:1#0")).toBe("triage-card:msg:1#0");
   });
 });
 
@@ -208,6 +232,16 @@ describe("botTriageFeedFilter", () => {
       },
     );
     expect([...(ingested?.hiddenRunIds ?? [])]).toEqual(["waiting"]);
+
+    // Suppressed runs stay hidden even when triageItems is empty, with stable WeakMap caching.
+    const emptyConfig = bot([]);
+    const suppressedProjection = {
+      runs: [{ ...run("suppressed-wake", 1, "completed"), triageSuppressed: true as const }],
+      visibleTurnItems: [],
+    };
+    const suppressedFirst = botTriageFeedFilter(emptyConfig, suppressedProjection);
+    expect([...(suppressedFirst?.hiddenRunIds ?? [])]).toEqual(["suppressed-wake"]);
+    expect(botTriageFeedFilter(emptyConfig, { ...suppressedProjection })).toBe(suppressedFirst);
   });
 });
 

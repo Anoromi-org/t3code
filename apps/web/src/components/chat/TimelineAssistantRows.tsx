@@ -76,9 +76,17 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       mediaSizes={row.message.mediaSizes}
     />
   );
+  const cardTriageItemId =
+    row.projectedItem?.item.type === "assistant_message"
+      ? row.projectedItem.item.triageItemId
+      : undefined;
   const waitingItemIds = ctx.botTriageWaitingItemIds ?? null;
-  const triage =
-    waitingItemIds !== null && !row.message.streaming ? splitBotTriageMessage(messageText) : null;
+  const hasLegacyHiddenSections =
+    cardTriageItemId === undefined &&
+    !row.message.streaming &&
+    waitingItemIds !== null &&
+    waitingItemIds.size > 0;
+  const triage = hasLegacyHiddenSections ? splitBotTriageMessage(messageText) : null;
   const shownSections = (triage?.sections ?? []).filter(
     (section) => !waitingItemIds?.has(botTriageItemId(row.message.id, section.sectionIndex)),
   );
@@ -109,10 +117,10 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             request={ctx.citationRequest}
             listRef={ctx.listRef}
           >
-            {triage === null ? (
+            {cardTriageItemId !== undefined ? (
+              triageSection(cardTriageItemId, messageText)
+            ) : triage === null || triage.sections.length === 0 ? (
               renderMarkdown(messageText, row.message.id)
-            ) : triage.sections.length === 0 ? (
-              triageSection(botTriageItemId(row.message.id, 0), messageText)
             ) : (
               <>
                 {triage.lead && shownSections.length > 0

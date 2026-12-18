@@ -23,7 +23,7 @@ export function withPreviousProviderTurnUsage(
 }
 
 type TimelineRun = Pick<OrchestrationV2Run, "id" | "status"> &
-  Partial<Pick<OrchestrationV2Run, "startedAt">>;
+  Partial<Pick<OrchestrationV2Run, "startedAt" | "triageSuppressed">>;
 type TimelineRunAttempt = Pick<OrchestrationV2RunAttempt, "runId" | "rootNodeId" | "status">;
 type TimelineTurnItem = Pick<OrchestrationV2TurnItem, "type" | "runId" | "nodeId"> & {
   readonly status?: OrchestrationV2TurnItem["status"];
@@ -70,11 +70,14 @@ export function isOrchestrationV2TurnItemVisible(input: {
   readonly runs: ReadonlyArray<TimelineRun>;
   readonly attempts: ReadonlyArray<TimelineRunAttempt>;
   readonly items: ReadonlyArray<TimelineTurnItem>;
+  /** LLM context readers include triage-suppressed raw wakes; human timelines hide them. */
+  readonly includeTriageSuppressed?: boolean;
 }): boolean {
   const { item } = input;
   // Runs are in ordinal order, so a streaming item's run is usually the last one.
   const run = item.runId === null ? undefined : input.runs.findLast(({ id }) => id === item.runId);
   if (run?.status === "rolled_back") return false;
+  if (input.includeTriageSuppressed !== true && run?.triageSuppressed === true) return false;
 
   // A steer can return to the queue before delivery. Keep its retained item out
   // of conversation history until its run starts; cancelled undelivered inputs stay hidden.
@@ -98,11 +101,19 @@ export function createOrchestrationV2TurnItemVisibility(input: {
   readonly runs: ReadonlyArray<TimelineRun>;
   readonly attempts: ReadonlyArray<TimelineRunAttempt>;
   readonly items: ReadonlyArray<TimelineTurnItem>;
+  /** LLM context readers include triage-suppressed raw wakes; human timelines hide them. */
+  readonly includeTriageSuppressed?: boolean;
 }): (item: TimelineTurnItem) => boolean {
+  const hideTriageSuppressed = input.includeTriageSuppressed !== true;
   const statuses = new Map<TimelineRun["id"], TimelineRun["status"]>();
   for (const run of input.runs) {
-    if (run.status === "rolled_back" || isHeldRun(run)) statuses.set(run.id, run.status);
-    else statuses.delete(run.id);
+    if (run.status === "rolled_back" || (hideTriageSuppressed && run.triageSuppressed === true)) {
+      statuses.set(run.id, "rolled_back");
+    } else if (isHeldRun(run)) {
+      statuses.set(run.id, run.status);
+    } else {
+      statuses.delete(run.id);
+    }
   }
   const supersededRoots = new Map<
     TimelineRunAttempt["runId"],

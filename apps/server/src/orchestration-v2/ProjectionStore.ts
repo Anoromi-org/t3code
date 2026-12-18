@@ -1992,14 +1992,17 @@ function makeForkMarkerTurnItem(input: {
 
 function isTurnItemAtOrBeforeRun(input: {
   readonly historyOrigin: OrchestrationV2ThreadProjection["thread"]["historyOrigin"];
-  readonly itemRunId: OrchestrationV2TurnItem["runId"];
+  readonly item: Pick<OrchestrationV2TurnItem, "id" | "runId" | "type" | "ordinal">;
   readonly runOrdinalById: ReadonlyMap<NonNullable<OrchestrationV2TurnItem["runId"]>, number>;
   readonly sourceRunOrdinal: number;
 }): boolean {
-  if (input.itemRunId === null) {
+  if (input.item.runId === null) {
+    if (input.item.type === "assistant_message" && input.item.id.startsWith("triage-card:")) {
+      return input.item.ordinal < (input.sourceRunOrdinal + 1) * 1_000_000;
+    }
     return input.historyOrigin === "v1_import";
   }
-  const ordinal = input.runOrdinalById.get(input.itemRunId);
+  const ordinal = input.runOrdinalById.get(input.item.runId);
   return ordinal !== undefined && ordinal <= input.sourceRunOrdinal;
 }
 
@@ -2088,7 +2091,7 @@ function visibleTurnItemsThroughRun(input: {
         isVisible(item) &&
         isTurnItemAtOrBeforeRun({
           historyOrigin: input.sourceProjection.thread.historyOrigin,
-          itemRunId: item.runId,
+          item,
           runOrdinalById,
           sourceRunOrdinal: sourceRun.ordinal,
         }),
@@ -4059,14 +4062,36 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       },
     );
 
+    const readTriageSuppressedRunIds = Effect.fnUntraced(function* (
+      threadId: ThreadId,
+      isBotThread: boolean,
+    ) {
+      if (!isBotThread) return [] as ReadonlyArray<RunId>;
+      const rows = yield* sql<{ readonly run_id: string }>`
+        SELECT run_id FROM orchestration_v2_projection_runs
+        WHERE thread_id = ${threadId}
+          AND json_valid(payload_json)
+          AND json_extract(payload_json, '$.triageSuppressed') = 1
+      `;
+      return rows.map((row) => RunId.make(row.run_id));
+    });
+
     // Share selection so counting discarded ancestry preserves payload-read positions.
     const retainedWindowRows = Effect.fn("ProjectionStore.retainedWindowRows")(function* (
       threadId: ThreadId,
       window: ProjectionWindow,
+      triageSuppressedRunIds: ReadonlyArray<RunId> = [],
     ) {
       const deferWorkMode = normalizeDeferredWorkMode(window.deferWork);
       const deferWorkEnabled = deferWorkMode !== undefined;
       const deferTurnEnabled = deferWorkMode === "turn";
+      const triageSuppressedPredicate =
+        triageSuppressedRunIds.length === 0
+          ? sql``
+          : sql`AND (
+              item.run_id IS NULL
+              OR item.run_id NOT IN (SELECT value FROM json_each(${encodeIdList(triageSuppressedRunIds)}))
+            )`;
       const runCanFold = (runId: Statement.Fragment) => sql`(
         EXISTS (
           SELECT 1 FROM orchestration_v2_projection_runs
@@ -4115,6 +4140,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       OR run.status IS NULL
                       OR run.status <> 'rolled_back'
                     )
+                    ${triageSuppressedPredicate}
                     AND NOT (
                       item.type = 'user_message'
                       AND (
@@ -4142,11 +4168,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       ${window.requiredRunId ?? null} IS NULL
                       OR (
                         item.run_id IS NULL
-                        AND EXISTS (
-                          SELECT 1
-                          FROM orchestration_v2_projection_threads AS source_thread
-                          WHERE source_thread.thread_id = item.thread_id
-                            AND json_extract(source_thread.payload_json, '$.historyOrigin') = 'v1_import'
+                        AND (
+                          EXISTS (
+                            SELECT 1
+                            FROM orchestration_v2_projection_threads AS source_thread
+                            WHERE source_thread.thread_id = item.thread_id
+                              AND json_extract(source_thread.payload_json, '$.historyOrigin') = 'v1_import'
+                          )
+                          OR (
+                            item.type = 'assistant_message'
+                            AND item.turn_item_id LIKE 'triage-card:%'
+                            AND item.ordinal < (
+                              SELECT (required_run.ordinal + 1) * 1000000
+                              FROM orchestration_v2_projection_runs AS required_run
+                              WHERE required_run.thread_id = item.thread_id
+                                AND required_run.run_id = ${window.requiredRunId ?? null}
+                              LIMIT 1
+                            )
+                          )
                         )
                       )
                       OR (
@@ -5065,6 +5104,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         if (!threadRow) {
           return yield* new ProjectionStoreThreadNotFoundError({ threadId });
         }
+        const thread = yield* decodeThreadPayload(threadRow.payload_json);
         const recentRuns =
           window === undefined && filter?.recentCommandRuns !== undefined
             ? yield* recentCommandRunIds(threadId, filter.recentCommandRuns)
@@ -5097,12 +5137,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly work_last_ordinal?: number | null;
           readonly work_item_count?: number | null;
         };
+        const triageSuppressedRunIds =
+          window === undefined ||
+          (fields !== undefined && !fields.includes("turnItems")) ||
+          promptRuns !== null
+            ? []
+            : yield* readTriageSuppressedRunIds(threadId, effectiveThreadBot(thread) !== undefined);
         const windowPlan =
           window === undefined ||
           (fields !== undefined && !fields.includes("turnItems")) ||
           promptRuns !== null
             ? undefined
-            : yield* retainedWindowRows(threadId, window);
+            : yield* retainedWindowRows(threadId, window, triageSuppressedRunIds);
         const boundedTurnItemRows: ReadonlyArray<WindowPayloadRow> =
           (fields !== undefined && !fields.includes("turnItems")) ||
           // A command read loads its items once its runs are known.
@@ -5334,7 +5380,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 FROM latest_owner AS owner
               `;
 
-        const thread = yield* decodeThreadPayload(threadRow.payload_json);
         const pruneWindowMessages =
           window?.pruneOffWindowMessages === true &&
           (fields === undefined || fields.includes("messages"));
@@ -6396,9 +6441,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       )
                     ORDER BY run.ordinal DESC
                     LIMIT 1
+                  ), triage_boundary AS (
+                    SELECT item.ordinal
+                    FROM orchestration_v2_projection_turn_items AS item
+                    WHERE item.thread_id = ${forkedFrom.threadId}
+                      AND item.run_id IS NULL
+                      AND item.type = 'assistant_message'
+                      AND item.turn_item_id LIKE 'triage-card:%'
+                      AND item.ordinal < ((SELECT ordinal FROM fork_run) + 1) * 1000000
+                    ORDER BY item.ordinal DESC
+                    LIMIT 1
                   ), effective_boundary AS (
                     SELECT COALESCE(
-                      (SELECT ordinal FROM fork_boundary),
+                      CASE
+                        WHEN (SELECT ordinal FROM fork_boundary) IS NOT NULL
+                          AND (SELECT ordinal FROM triage_boundary) IS NOT NULL
+                        THEN MAX((SELECT ordinal FROM fork_boundary), (SELECT ordinal FROM triage_boundary))
+                        ELSE COALESCE(
+                          (SELECT ordinal FROM fork_boundary),
+                          (SELECT ordinal FROM triage_boundary)
+                        )
+                      END,
                       (
                         SELECT ordinal
                         FROM orchestration_v2_projection_turn_items
@@ -6462,10 +6525,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           sourceWindow !== undefined &&
           localUserTurns >= Math.max(window.userTurnLimit, THREAD_HISTORY_PAGE_POLICY.maxUserTurns)
         ) {
-          const inheritedWindowPlan = yield* retainedWindowRows(forkedFrom.threadId, {
-            ...sourceWindow,
-            rowLimit: sourceWindow.suppressLocal ? 0 : sourceWindow.rowLimit,
-          });
+          const sourceIsBot =
+            (yield* sql<{ readonly is_bot: number }>`
+              SELECT CASE WHEN json_valid(payload_json) AND json_extract(payload_json, '$.bot') IS NOT NULL
+                THEN 1 ELSE 0 END AS is_bot
+              FROM orchestration_v2_projection_threads
+              WHERE thread_id = ${forkedFrom.threadId}
+              LIMIT 1
+            `)[0]?.is_bot === 1;
+          const inheritedSuppressedRunIds = yield* readTriageSuppressedRunIds(
+            forkedFrom.threadId,
+            sourceIsBot,
+          );
+          const inheritedWindowPlan = yield* retainedWindowRows(
+            forkedFrom.threadId,
+            {
+              ...sourceWindow,
+              rowLimit: sourceWindow.suppressLocal ? 0 : sourceWindow.rowLimit,
+            },
+            inheritedSuppressedRunIds,
+          );
           const counted = yield* sql<{ readonly inherited_rows: number | null }>`
             ${inheritedWindowPlan.query}
             SELECT CASE
@@ -9213,7 +9292,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 isInheritedVisible(row.item) &&
                 isTurnItemAtOrBeforeRun({
                   historyOrigin: source.records.thread.historyOrigin,
-                  itemRunId: row.item.runId,
+                  item: row.item,
                   runOrdinalById: ordinals,
                   sourceRunOrdinal: sourceRun.ordinal,
                 }),
@@ -9481,12 +9560,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const inheritsHistory = inheritedRunFork(records.thread) !== null;
       if (inheritsHistory && !allowInherited) return null;
       // Only these runs and attempts can hide rows, and their columns are all visibility reads.
-      const [hidingRuns, superseded] = yield* Effect.all([
+      const [hidingRuns, triageSuppressedRunIds, superseded] = yield* Effect.all([
         sql<{ id: RunId; status: OrchestrationV2Run["status"] }>`
           SELECT run_id AS id, status FROM orchestration_v2_projection_runs
             INDEXED BY orchestration_v2_projection_runs_hidden_items_idx
           WHERE thread_id = ${threadId} AND status IN ('rolled_back', 'queued', 'cancelled')
             AND (status <> 'cancelled' OR json_extract(payload_json, '$.startedAt') IS NULL)`,
+        readTriageSuppressedRunIds(threadId, effectiveThreadBot(records.thread) !== undefined),
         sql<{ runId: RunId; rootNodeId: NodeId; status: "superseded" }>`
           SELECT run_id AS runId, root_node_id AS rootNodeId, status
           FROM orchestration_v2_projection_run_attempts
@@ -9498,8 +9578,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           : yield* sql<{ run_id: string | null }>`
               SELECT DISTINCT run_id FROM orchestration_v2_projection_turn_items
               WHERE thread_id = ${threadId} AND type = 'run_interrupt_request' AND status <> 'cancelled'`;
+      const visibilityRuns = [
+        ...hidingRuns,
+        ...triageSuppressedRunIds.map((id) => ({
+          id,
+          status: "completed" as const,
+          triageSuppressed: true as const,
+        })),
+      ];
       const isVisible = createOrchestrationV2TurnItemVisibility({
-        runs: hidingRuns,
+        runs: visibilityRuns,
         attempts: superseded,
         items: stopRequests.map((row) => ({
           type: "run_interrupt_request" as const,
@@ -9507,13 +9595,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           nodeId: null,
         })),
       });
-      // Only these runs can hide rows: every row of a rolled-back run, the queued turn of a
-      // queued run or a cancelled one that never started, and the stop result of a replaced attempt.
-      // So the hidden rows are found without reading the thread.
+      // Only these runs can hide rows: every row of a rolled-back or triage-suppressed run, the
+      // queued turn of a queued run or a cancelled one that never started, and the stop result of
+      // a replaced attempt. So the hidden rows are found without reading the thread.
       const stoppedRuns = new Set(stopRequests.map((row) => row.run_id));
       const runsWithStatus = (...statuses: ReadonlyArray<OrchestrationV2Run["status"]>) =>
         hidingRuns.flatMap((run) => (statuses.includes(run.status) ? [String(run.id)] : []));
-      const rolledBack = runsWithStatus("rolled_back");
+      const rolledBack = [
+        ...new Set([...runsWithStatus("rolled_back"), ...triageSuppressedRunIds.map(String)]),
+      ];
       const heldInput = runsWithStatus("queued", "cancelled");
       const steered = [...new Set(superseded.map((attempt) => String(attempt.runId)))].filter(
         (runId) => !stoppedRuns.has(runId) && !rolledBack.includes(runId),

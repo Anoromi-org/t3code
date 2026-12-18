@@ -159,6 +159,7 @@ export function historicalMessage(
       text = withMessageSenderNote(item, item.text);
       break;
     case "assistant_message":
+      if (item.triageItemId !== undefined) return null;
       text = item.text;
       break;
     case "command_execution":
