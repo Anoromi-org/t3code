@@ -333,8 +333,8 @@ function BotConfigForm({
       </DialogHeader>
 
       <DialogPanel>
-        <form id={formId} onSubmit={handleSubmit}>
-          <fieldset className="space-y-4" disabled={isSaving || !canOperate}>
+        <form id={formId} onSubmit={handleSubmit} className="min-w-0 w-full">
+          <fieldset className="min-w-0 w-full space-y-4" disabled={isSaving || !canOperate}>
             {!isEditing && availableEnvironments.length > 1 ? (
               <div className="space-y-1.5">
                 <Label>{gt`Environment`}</Label>
@@ -382,7 +382,7 @@ function BotConfigForm({
               />
             </div>
 
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label>{gt`Scope`}</Label>
               <ToggleGroup
                 variant="segmented"
@@ -406,13 +406,13 @@ function BotConfigForm({
               </ToggleGroup>
 
               {subscriptionKind === "projects" && envProjects.length > 0 ? (
-                <div className="divide-y divide-border/60 rounded-lg border border-border">
+                <div className="min-w-0 divide-y divide-border/60 rounded-lg border border-border">
                   {envProjects.map((project) => {
                     const checked = selectedProjectIds.includes(project.id);
                     return (
                       <label
                         key={project.id}
-                        className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted/40"
+                        className="flex min-w-0 cursor-pointer items-center gap-2.5 px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted/40"
                       >
                         <Checkbox
                           checked={checked}
@@ -428,8 +428,8 @@ function BotConfigForm({
               ) : null}
             </div>
 
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-0.5">
+            <div className="flex min-w-0 items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-0.5">
                 <Label htmlFor="bot-config-triage-queue">{gt`Triage queue`}</Label>
                 <p className="text-xs text-muted-foreground">
                   {gt`Show one topic of each wake at a time; the rest wait in Up next, highest priority first.`}
@@ -438,6 +438,7 @@ function BotConfigForm({
               <Switch
                 id="bot-config-triage-queue"
                 data-testid="bot-config-triage-queue"
+                className="shrink-0"
                 checked={triageQueueEnabled}
                 disabled={isSaving || !canOperate}
                 onCheckedChange={setTriageQueueEnabled}
@@ -445,10 +446,10 @@ function BotConfigForm({
             </div>
 
             {isEditing && editingThread?.bot ? (
-              <div className="space-y-2 border-t border-border pt-4">
-                <div className="flex items-center justify-between">
+              <div className="min-w-0 space-y-2 border-t border-border pt-4">
+                <div className="flex min-w-0 items-center justify-between gap-2">
                   <Label>{gt`Waiting list`}</Label>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="shrink-0 text-xs text-muted-foreground">
                     {editingThread.bot.watchedThreadIds.length}
                   </span>
                 </div>
@@ -457,13 +458,13 @@ function BotConfigForm({
                     {gt`No threads are currently on this bot's waiting list.`}
                   </p>
                 ) : (
-                  <div className="divide-y divide-border/60 rounded-lg border border-border">
+                  <div className="min-w-0 divide-y divide-border/60 rounded-lg border border-border">
                     {editingThread.bot.watchedThreadIds.map((watchedId) => {
                       const target = threadById.get(watchedId);
                       return (
                         <div
                           key={watchedId}
-                          className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm"
+                          className="flex min-w-0 items-center justify-between gap-2 px-3 py-1.5 text-sm"
                         >
                           <span className="min-w-0 flex-1 truncate text-foreground">
                             {target?.title ?? watchedId}
@@ -505,17 +506,17 @@ function BotConfigForm({
                 )}
 
                 {editingThread.bot.ignoredThreadIds.length > 0 ? (
-                  <div className="space-y-1.5 pt-2">
+                  <div className="min-w-0 space-y-1.5 pt-2">
                     <span className="text-xs font-medium text-muted-foreground">
                       {gt`Ignored (${{ count: editingThread.bot.ignoredThreadIds.length }})`}
                     </span>
-                    <div className="divide-y divide-border/60 rounded-lg border border-border/70">
+                    <div className="min-w-0 divide-y divide-border/60 rounded-lg border border-border/70">
                       {editingThread.bot.ignoredThreadIds.map((ignoredId) => {
                         const target = threadById.get(ignoredId);
                         return (
                           <div
                             key={ignoredId}
-                            className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs text-muted-foreground"
+                            className="flex min-w-0 items-center justify-between gap-2 px-3 py-1.5 text-xs text-muted-foreground"
                           >
                             <span className="min-w-0 flex-1 truncate">
                               {target?.title ?? ignoredId}

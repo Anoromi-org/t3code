@@ -465,8 +465,8 @@ function ProjectScriptEditorForm({
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
-        <form id={formId} onSubmit={submit}>
-          <fieldset className="space-y-4" disabled={isSaving || !canEditActions}>
+        <form id={formId} onSubmit={submit} className="min-w-0 w-full">
+          <fieldset className="min-w-0 w-full space-y-4" disabled={isSaving || !canEditActions}>
             <div className="space-y-1.5">
               <Label htmlFor="script-name">
                 <T>Name</T>
