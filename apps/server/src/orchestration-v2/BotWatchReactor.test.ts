@@ -306,7 +306,7 @@ describe("BotWatchReactor", () => {
     }),
   );
 
-  it("formats bot pin guidance and active pin ages in bot turn context", () => {
+  it("formats 3-tier bot hierarchy, launch override, pin guidance, and active pin ages in bot turn context", () => {
     const now = DateTime.makeUnsafe("2026-12-14T12:00:00.000Z");
     const empty = formatBotTurnContext(
       {
@@ -317,6 +317,13 @@ describe("BotWatchReactor", () => {
       },
       now,
     );
+    assert.include(empty, "inbox and coordinator only");
+    assert.include(empty, "Bot → Top-level Task Thread → Task Subagents");
+    assert.include(empty, "t3_thread_list");
+    assert.include(empty, "t3_thread_send");
+    assert.include(empty, "t3_thread_launch");
+    assert.include(empty, "only when the user asks for a new thread");
+    assert.include(empty, "delegate_task");
     assert.include(empty, "t3_bot_pins");
     assert.include(empty, "Pin the action, not the news.");
     assert.include(empty, "- Pins (0/12): none");
