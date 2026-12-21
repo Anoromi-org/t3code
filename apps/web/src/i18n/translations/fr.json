@@ -11439,6 +11439,39 @@
   "ca5397d714dca11e": [["name"], ", image zoomable"],
   "a94e7cc3467cdfec": "Cliquez pour zoomer ou revenir à l’ajustement. Pincez ou utilisez Ctrl+molette pour zoomer, faites défiler ou glissez pour vous déplacer. Utilisez Enter pour basculer le zoom, plus ou moins pour zoomer, et 0 pour ajuster.",
   "9cdd66bcf2496b9b": ["Zoom ", ["percent"], " %"],
+  "0b1a987377b4bfb6": "Un fil suivi attend une approbation",
+  "723365c2fc21abd1": "Un fil suivi attend une réponse",
+  "5267754fe354b9af": "Demander au bot",
+  "3b26a4438500a102": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil suivi attend une approbation"],
+        "other": [["count"], " fils suivis attendent une approbation"]
+      }
+    ]
+  ],
+  "cf59634e9c4b3a6e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil suivi attend une réponse"],
+        "other": [["count"], " fils suivis attendent une réponse"]
+      }
+    ]
+  ],
+  "b68690cb50fc6705": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil suivi demande votre attention"],
+        "other": [["count"], " fils suivis demandent votre attention"]
+      }
+    ]
+  ],
   "79f4f5308329d5ec": "La demande précédente a peut-être démarré. Ouvrez son fil pour vérifier avant de renvoyer.",
   "4cc80e7eebc431d7": ["Impossible de démarrer ", ["model"]],
   "0c2408352fbf45df": "Échec de l’envoi du message.",
@@ -23662,6 +23695,8 @@
   "e7f34f4a3a1ad8ad": "Arrêter le sous-agent",
   "dff03ea9a1e7f90c": "Fermer le panneau de droite",
   "06dea1c0b1c820eb": "Ouvrir les sous-agents dans le panneau",
+  "5b97c714a033a909": "Approbation",
+  "f20663ff60564937": "Réponse requise",
   "ab3eb29c2afd79f9": "Réponse requise",
   "bb587c71ad619254": "Impossible de charger les sous-agents",
   "56a3cb02e961194c": "Aucun sous-agent pour le moment",

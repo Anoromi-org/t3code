@@ -11362,6 +11362,39 @@
   "ca5397d714dca11e": [["name"], ", imagen ampliable"],
   "a94e7cc3467cdfec": "Haz clic para acercar o volver a ajustar. Pellizca o usa Ctrl+desplazamiento para hacer zoom; desplázate o arrastra para moverte. Usa Enter para alternar el zoom, más o menos para hacer zoom y 0 para ajustar.",
   "9cdd66bcf2496b9b": ["Zoom al ", ["percent"], " %"],
+  "0b1a987377b4bfb6": "Un hilo supervisado necesita aprobación",
+  "723365c2fc21abd1": "Un hilo supervisado necesita respuesta",
+  "5267754fe354b9af": "Pedir al bot",
+  "3b26a4438500a102": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo supervisado necesita aprobación"],
+        "other": [["count"], " hilos supervisados necesitan aprobación"]
+      }
+    ]
+  ],
+  "cf59634e9c4b3a6e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo supervisado necesita respuesta"],
+        "other": [["count"], " hilos supervisados necesitan respuesta"]
+      }
+    ]
+  ],
+  "b68690cb50fc6705": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo supervisado necesita atención"],
+        "other": [["count"], " hilos supervisados necesitan atención"]
+      }
+    ]
+  ],
   "79f4f5308329d5ec": "Puede que la solicitud anterior ya haya empezado. Abre su hilo para comprobarlo antes de volver a enviar.",
   "4cc80e7eebc431d7": ["No se pudo iniciar ", ["model"]],
   "0c2408352fbf45df": "No se pudo enviar el mensaje.",
@@ -23554,6 +23587,8 @@
   "e7f34f4a3a1ad8ad": "Detener subagente",
   "dff03ea9a1e7f90c": "Cerrar el panel derecho",
   "06dea1c0b1c820eb": "Abrir subagentes en el panel",
+  "5b97c714a033a909": "Aprobación",
+  "f20663ff60564937": "Entrada necesaria",
   "ab3eb29c2afd79f9": "Necesita respuesta",
   "bb587c71ad619254": "No se pudieron cargar los subagentes",
   "56a3cb02e961194c": "Aún no hay subagentes",

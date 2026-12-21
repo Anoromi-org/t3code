@@ -6519,19 +6519,29 @@ type PendingClaudeRuntimeRequest =
       readonly answers: Deferred.Deferred<ProviderUserInputAnswers, never>;
     };
 
-function claudeUserInputQuestions(input: unknown): ReadonlyArray<OrchestrationV2UserInputQuestion> {
+interface ClaudeUserInputQuestionBundle {
+  readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+  readonly sdkQuestionKeyById: ReadonlyMap<string, string>;
+}
+
+function claudeUserInputQuestions(input: unknown): ClaudeUserInputQuestionBundle {
   const value =
     typeof input === "object" && input !== null && Reflect.get(input, "type") === "record"
       ? Reflect.get(input, "value")
       : input;
-  const questions =
+  const rawQuestions =
     typeof value === "object" && value !== null ? Reflect.get(value, "questions") : undefined;
-  if (!Array.isArray(questions)) return [];
-  return questions.flatMap((value: unknown, index: number) => {
-    if (typeof value !== "object" || value === null) return [];
-    const record = value as Record<string, unknown>;
-    const question = typeof record.question === "string" ? record.question.trim() : "";
-    if (question.length === 0) return [];
+  if (!Array.isArray(rawQuestions)) {
+    return { questions: [], sdkQuestionKeyById: new Map() };
+  }
+  const questions: Array<OrchestrationV2UserInputQuestion> = [];
+  const sdkQuestionKeyById = new Map<string, string>();
+  for (const [index, entry] of rawQuestions.entries()) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    const rawQuestion = typeof record.question === "string" ? record.question : "";
+    const question = rawQuestion.trim();
+    if (question.length === 0) continue;
     const header =
       typeof record.header === "string" && record.header.trim().length > 0
         ? record.header.trim()
@@ -6555,24 +6565,29 @@ function claudeUserInputQuestions(input: unknown): ReadonlyArray<OrchestrationV2
           ];
         })
       : [];
-    return [
-      {
-        id: question,
-        header,
-        question,
-        options,
-        multiSelect: record.multiSelect === true,
-      },
-    ];
-  });
+    const id = `q${questions.length}`;
+    sdkQuestionKeyById.set(id, rawQuestion);
+    if (question !== rawQuestion && !sdkQuestionKeyById.has(question)) {
+      sdkQuestionKeyById.set(question, rawQuestion);
+    }
+    questions.push({
+      id,
+      header,
+      question,
+      options,
+      multiSelect: record.multiSelect === true,
+    });
+  }
+  return { questions, sdkQuestionKeyById };
 }
 
 function claudeSdkUserInputAnswers(
   answers: ProviderUserInputAnswers,
+  sdkQuestionKeyById?: ReadonlyMap<string, string>,
 ): NonNullable<AskUserQuestionInput["answers"]> {
   return Object.fromEntries(
-    Object.entries(answers).map(([question, answer]) => [
-      question,
+    Object.entries(answers).map(([questionKey, answer]) => [
+      sdkQuestionKeyById?.get(questionKey) ?? questionKey,
       Array.isArray(answer)
         ? answer.filter((value): value is string => typeof value === "string").join(", ")
         : typeof answer === "string"
@@ -14815,7 +14830,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
 
           if (toolName === "AskUserQuestion") {
-            const questions = claudeUserInputQuestions(nativeToolInput);
+            const { questions, sdkQuestionKeyById } = claudeUserInputQuestions(nativeToolInput);
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
               nativeItemId: nativeRequestId,
@@ -14878,7 +14893,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   behavior: "allow",
                   updatedInput: {
                     questions: toolInput.questions,
-                    answers: claudeSdkUserInputAnswers(resolvedAnswers),
+                    answers: claudeSdkUserInputAnswers(resolvedAnswers, sdkQuestionKeyById),
                   },
                   toolUseID: callbackOptions.toolUseID,
                 } satisfies PermissionResult);

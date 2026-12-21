@@ -1265,3 +1265,90 @@ describe("runningSubagentCount", () => {
     registry.dispose();
   });
 });
+
+describe("bot watched pending request roll-up", () => {
+  it("surfaces a blocked watched thread on its idle bot and clears while running or resolved", () => {
+    const { registry, snapshotAtom, threads } = makeHarness();
+    const botId = ThreadId.make("bot-bonsai");
+    const watchedId = ThreadId.make("watched-blocked");
+    const askedAt = DateTime.makeUnsafe("2026-12-07T09:50:00.000Z");
+    const botRanAt = DateTime.makeUnsafe("2026-12-07T09:55:00.000Z");
+    const botBase: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      id: botId,
+      title: "Bonsai bot",
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: botId },
+      status: "completed",
+      activeRunId: null,
+      activityRunStatus: null,
+      latestRunRequestedAt: botRanAt,
+      bot: {
+        instructions: "Manage Bonsai.",
+        subscription: { kind: "none" },
+        watchedThreadIds: [watchedId],
+        ignoredThreadIds: [],
+      },
+    };
+    const watchedBlocked: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      id: watchedId,
+      title: "Fix auth flow",
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: watchedId },
+      status: "waiting",
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("req-watched"),
+        kind: "user_input",
+        createdAt: askedAt,
+      },
+    };
+    const botRef = { environmentId, threadId: botId };
+
+    // Idle bot after running post-request rolls up input on both sidebar and notification atoms.
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [botBase, watchedBlocked],
+    });
+    expect(registry.get(threads.threadShellAtom(botRef))?.pendingSubagentRequest).toBe(
+      "user_input",
+    );
+    expect(resolveThreadListStatus(registry.get(threads.threadShellAtom(botRef))!)).toBe("input");
+    expect(registry.get(threads.notificationSubagentRequestsAtom(environmentId)).get(botId)).toBe(
+      "user_input",
+    );
+
+    // While the bot is actively running, it is not flagged as stalled.
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        {
+          ...botBase,
+          status: "running",
+          activityRunStatus: "running",
+          activeRunId: RunId.make("run-live"),
+        },
+        watchedBlocked,
+      ],
+    });
+    expect(registry.get(threads.threadShellAtom(botRef))?.pendingSubagentRequest).toBeNull();
+
+    // While the bot has not yet started a run since askedAt (wakeIsPending), it is not flagged.
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        { ...botBase, latestRunRequestedAt: DateTime.makeUnsafe("2026-12-07T09:40:00.000Z") },
+        watchedBlocked,
+      ],
+    });
+    expect(registry.get(threads.threadShellAtom(botRef))?.pendingSubagentRequest).toBeNull();
+
+    // Once the watched thread's request is resolved, the bot returns to ready.
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [botBase, { ...watchedBlocked, status: "running", pendingRuntimeRequest: null }],
+    });
+    expect(registry.get(threads.threadShellAtom(botRef))?.pendingSubagentRequest).toBeNull();
+    expect(resolveThreadListStatus(registry.get(threads.threadShellAtom(botRef))!)).toBe("ready");
+
+    registry.dispose();
+  });
+});

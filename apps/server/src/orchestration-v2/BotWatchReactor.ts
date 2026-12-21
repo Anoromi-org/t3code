@@ -5,10 +5,13 @@ import {
   MessageId,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   type OrchestrationV2ThreadBotConfig,
+  type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
@@ -27,6 +30,24 @@ export class BotWatchReactor extends Context.Service<
     readonly handle: (event: OrchestrationV2DomainEvent) => Effect.Effect<void>;
   }
 >()("t3/orchestration-v2/BotWatchReactor") {}
+
+const MAX_TRACKED_FOLLOWUP_KEYS = 1_000;
+
+function isBotShellBusy(shell: OrchestrationV2ThreadShell): boolean {
+  return (
+    shell.activeRunId !== null ||
+    shell.status === "queued" ||
+    shell.status === "preparing" ||
+    shell.status === "starting" ||
+    shell.status === "running"
+  );
+}
+
+function hasActionablePendingRequest(shell: OrchestrationV2ThreadShell): boolean {
+  return (
+    shell.pendingRuntimeRequest !== null && shell.pendingRuntimeRequest.kind !== "auth_refresh"
+  );
+}
 
 function botMatchesThread(
   bot: OrchestrationV2ThreadBotConfig,
@@ -48,10 +69,19 @@ const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const reactions = yield* KeyedLock.makeRunner<string>();
+  const followupDispatched = new Set<string>();
+
+  const recordFollowupDispatched = (key: string): void => {
+    followupDispatched.add(key);
+    if (followupDispatched.size > MAX_TRACKED_FOLLOWUP_KEYS) {
+      const oldest = followupDispatched.values().next().value;
+      if (oldest !== undefined) followupDispatched.delete(oldest);
+    }
+  };
 
   const wakeBot = Effect.fnUntraced(function* (input: {
     readonly botThreadId: ThreadId;
-    readonly sourceThread: OrchestrationV2AppThread;
+    readonly sourceThread: Pick<OrchestrationV2AppThread, "id">;
     readonly eventKey: string;
     readonly summary: string;
     readonly text: string;
@@ -89,6 +119,67 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const handleCompletedBotRun = Effect.fnUntraced(function* (
+    botThread: OrchestrationV2AppThread,
+    botConfig: OrchestrationV2ThreadBotConfig,
+    run: OrchestrationV2Run,
+  ) {
+    if (botConfig.watchedThreadIds.length === 0) return;
+
+    const botShell = yield* projections
+      .getThreadShell(botThread.id)
+      .pipe(Effect.catchCause(() => Effect.succeed(null)));
+    if (botShell === null || isBotShellBusy(botShell) || hasActionablePendingRequest(botShell)) {
+      return;
+    }
+
+    const runBoundaryMs = DateTime.toEpochMillis(run.startedAt ?? run.requestedAt);
+    for (const watchedThreadId of botConfig.watchedThreadIds) {
+      const watchedShell = yield* projections
+        .getThreadShell(watchedThreadId)
+        .pipe(Effect.catchCause(() => Effect.succeed(null)));
+      if (
+        watchedShell === null ||
+        watchedShell.archivedAt !== null ||
+        watchedShell.deletedAt != null ||
+        !isListedThreadLineage(watchedShell.lineage)
+      ) {
+        continue;
+      }
+      const pending = watchedShell.pendingRuntimeRequest;
+      if (pending === null || pending.kind === "auth_refresh") continue;
+      // Requests created after this bot run began have their own initial wake; do not race it.
+      if (DateTime.toEpochMillis(pending.createdAt) > runBoundaryMs) continue;
+
+      const eventKey = `request:${pending.id}:unresolved-followup`;
+      const dedupeKey = `${botThread.id}:${eventKey}`;
+      if (
+        followupDispatched.has(dedupeKey) ||
+        run.userMessageId === MessageId.make(`message:bot-watch:${dedupeKey}`)
+      ) {
+        continue;
+      }
+
+      recordFollowupDispatched(dedupeKey);
+      const isUserInput = pending.kind === "user_input";
+      const summary = isUserInput
+        ? `${watchedShell.title}: Still awaiting user input`
+        : `${watchedShell.title}: Still waiting for approval`;
+      const text = isUserInput
+        ? `[Bot watch] Follow-up: watched thread "${watchedShell.title}" (threadId: ${watchedShell.id}, projectId: ${watchedShell.projectId}) is still awaiting user input (requestId ${pending.id}) after your previous turn finished. Read it with t3_pending_request action read, threadId ${watchedShell.id}, and requestId ${pending.id}. Answer it with t3_pending_request action respond (using answers or answerItems) when your instructions cover it, or call t3_bot_ask_user now so the user is prompted.`
+        : `[Bot watch] Follow-up: watched thread "${watchedShell.title}" (threadId: ${watchedShell.id}, projectId: ${watchedShell.projectId}) is still waiting for approval (requestId ${pending.id}) after your previous turn finished. Approvals cannot be answered with t3_pending_request; call t3_bot_ask_user now so the user is notified to open the thread and approve or decline it.`;
+
+      yield* wakeBot({
+        botThreadId: botThread.id,
+        sourceThread: { id: watchedShell.id },
+        eventKey,
+        summary,
+        text,
+      });
+      return;
+    }
+  });
+
   const handle: BotWatchReactor["Service"]["handle"] = Effect.fnUntraced(function* (event) {
     let eventKey: string | null = null;
     let summary = "";
@@ -121,11 +212,22 @@ const make = Effect.gen(function* () {
       .pipe(Effect.catchCause(() => Effect.succeed(null)));
     if (
       sourceThread === null ||
-      sourceThread.bot !== undefined ||
       sourceThread.archivedAt !== null ||
       sourceThread.deletedAt !== null ||
       !isListedThreadLineage(sourceThread.lineage)
     ) {
+      return;
+    }
+
+    const completedBotConfig = effectiveThreadBot(sourceThread);
+    if (completedBotConfig !== undefined) {
+      if (event.type === "run.updated" && event.payload.status === "completed") {
+        yield* handleCompletedBotRun(sourceThread, completedBotConfig, event.payload);
+      }
+      return;
+    }
+
+    if (sourceThread.bot !== undefined) {
       return;
     }
 

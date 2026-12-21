@@ -11493,6 +11493,39 @@
   "ca5397d714dca11e": [["name"], ", zoombares Bild"],
   "a94e7cc3467cdfec": "Klicke zum Vergrößern oder zum Einpassen. Zum Zoomen zusammenziehen oder Ctrl+Scrollen, zum Verschieben scrollen oder ziehen. Enter schaltet den Zoom um, Plus oder Minus zoomt, 0 passt ein.",
   "9cdd66bcf2496b9b": [["percent"], " % Zoom"],
+  "0b1a987377b4bfb6": "Beobachteter Thread benötigt Genehmigung",
+  "723365c2fc21abd1": "Beobachteter Thread benötigt Eingabe",
+  "5267754fe354b9af": "Bot fragen",
+  "3b26a4438500a102": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " beobachteter Thread benötigt Genehmigung"],
+        "other": [["count"], " beobachtete Threads benötigen Genehmigung"]
+      }
+    ]
+  ],
+  "cf59634e9c4b3a6e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " beobachteter Thread benötigt Eingabe"],
+        "other": [["count"], " beobachtete Threads benötigen Eingabe"]
+      }
+    ]
+  ],
+  "b68690cb50fc6705": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " beobachteter Thread benötigt Aufmerksamkeit"],
+        "other": [["count"], " beobachtete Threads benötigen Aufmerksamkeit"]
+      }
+    ]
+  ],
   "79f4f5308329d5ec": "Die vorherige Anfrage wurde möglicherweise gestartet. Öffne ihren Thread und prüfe das, bevor du erneut sendest.",
   "4cc80e7eebc431d7": [["model"], " konnte nicht gestartet werden"],
   "0c2408352fbf45df": "Nachricht konnte nicht gesendet werden.",
@@ -23622,6 +23655,8 @@
   "e7f34f4a3a1ad8ad": "Subagent stoppen",
   "dff03ea9a1e7f90c": "Rechtes Panel schließen",
   "06dea1c0b1c820eb": "Subagenten im Panel öffnen",
+  "5b97c714a033a909": "Genehmigung",
+  "f20663ff60564937": "Eingabe erforderlich",
   "ab3eb29c2afd79f9": "Eingabe erforderlich",
   "bb587c71ad619254": "Subagenten konnten nicht geladen werden",
   "56a3cb02e961194c": "Noch keine Subagenten",

@@ -11402,6 +11402,39 @@
   "ca5397d714dca11e": [["name"], ", imagem com zoom"],
   "a94e7cc3467cdfec": "Clique para aumentar o zoom ou voltar ao ajuste. Faça pinça ou Ctrl+rolagem para dar zoom e role ou arraste para mover. Use Enter para alternar o zoom, mais ou menos para dar zoom e 0 para ajustar.",
   "9cdd66bcf2496b9b": ["Zoom de ", ["percent"], "%"],
+  "0b1a987377b4bfb6": "Thread acompanhada precisa de aprovação",
+  "723365c2fc21abd1": "Thread acompanhada precisa de resposta",
+  "5267754fe354b9af": "Pedir ao bot",
+  "3b26a4438500a102": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread acompanhada precisa de aprovação"],
+        "other": [["count"], " threads acompanhadas precisam de aprovação"]
+      }
+    ]
+  ],
+  "cf59634e9c4b3a6e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread acompanhada precisa de resposta"],
+        "other": [["count"], " threads acompanhadas precisam de resposta"]
+      }
+    ]
+  ],
+  "b68690cb50fc6705": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread acompanhada precisa de atenção"],
+        "other": [["count"], " threads acompanhadas precisam de atenção"]
+      }
+    ]
+  ],
   "79f4f5308329d5ec": "A solicitação anterior pode ter começado. Abra a thread dela para verificar antes de enviar de novo.",
   "4cc80e7eebc431d7": ["Não foi possível iniciar ", ["model"]],
   "0c2408352fbf45df": "Falha ao enviar a mensagem.",
@@ -23563,6 +23596,8 @@
   "e7f34f4a3a1ad8ad": "Parar subagente",
   "dff03ea9a1e7f90c": "Fechar painel direito",
   "06dea1c0b1c820eb": "Abrir subagentes no painel",
+  "5b97c714a033a909": "Aprovação",
+  "f20663ff60564937": "Entrada necessária",
   "ab3eb29c2afd79f9": "Precisa de resposta",
   "bb587c71ad619254": "Não foi possível carregar os subagentes",
   "56a3cb02e961194c": "Nenhum subagente ainda",
