@@ -210,6 +210,7 @@ import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import {
   isBrowserPreviewFile,
   openFileInPreview,
+  openFileInSystemBrowser,
   openUrlInPreview,
   BrowserPreviewUnavailableError,
   isBrowserSettingsReadError,
@@ -697,6 +698,7 @@ function useChatMarkdownState(
   const environmentId = threadRef?.environmentId ?? explicitEnvironmentId ?? null;
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
+  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
   const remoteOpen = useRemoteOpenResolution(environmentId);
   const downloadFile = useFileDownload(environmentId);
@@ -784,6 +786,8 @@ function useChatMarkdownState(
     threadRef !== undefined &&
     canOperatePreview &&
     (isPreviewSupportedInRuntime() || serverBrowser);
+  const canOpenFilesInSystemBrowser =
+    canReadFiles && (threadRef !== undefined || (environmentId !== null && cwd !== undefined));
   const revealInFileManagerLabel =
     revealInFileManager === undefined
       ? undefined
@@ -941,6 +945,33 @@ function useChatMarkdownState(
       httpBaseUrl: preparedConnection.httpBaseUrl,
       createAssetUrl,
       openPreview,
+    });
+  };
+  const openMarkdownFileInSystemBrowser = (filePath: string | (() => Promise<string>)) => {
+    const preparedConnection =
+      environmentId !== null ? readPreparedConnection(environmentId) : null;
+    if (
+      environmentId === null ||
+      !readEnvironmentScope(environmentId, AuthFilesystemReadScope) ||
+      preparedConnection === null
+    ) {
+      return Promise.resolve(
+        AsyncResult.failure<void, BrowserPreviewUnavailableError>(
+          Cause.fail(
+            new BrowserPreviewUnavailableError({
+              message: gt`Environment is not connected.`,
+            }),
+          ),
+        ),
+      );
+    }
+    return openFileInSystemBrowser({
+      environmentId,
+      threadRef,
+      filePath,
+      workspaceRoot: cwd,
+      httpBaseUrl: preparedConnection.httpBaseUrl,
+      createAssetUrl,
     });
   };
   const findWorkspaceFileMatch = async (fileLinkMeta: MarkdownFileLinkMeta) => {
@@ -1205,6 +1236,14 @@ function useChatMarkdownState(
         onOpenInBrowser={
           canPreviewFiles && isBrowserPreviewFile(fileLinkMeta.filePath)
             ? () => openMarkdownFileInPreview(fileLinkMeta.filePath)
+            : undefined
+        }
+        onOpenInSystemBrowser={
+          canOpenFilesInSystemBrowser && isBrowserPreviewFile(fileLinkMeta.filePath)
+            ? () =>
+                openMarkdownFileInSystemBrowser(() =>
+                  resolveHostPath().then((resolved) => resolved.absolutePath),
+                )
             : undefined
         }
       >

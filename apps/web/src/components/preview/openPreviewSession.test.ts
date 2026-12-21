@@ -11,6 +11,7 @@ import * as browserDefaults from "~/browser/browserDefaults";
 import {
   BrowserSettingsReadError,
   openFileInPreview,
+  openFileInSystemBrowser,
   openUrlInPreview,
 } from "~/browser/openFileInPreview";
 import * as previewRuntime from "~/browser/previewRuntime";
@@ -210,5 +211,171 @@ describe("openUrlInPreview from a link", () => {
     const state = readThreadPreviewState(threadRef);
     expect(state.activeTabId).toBe("tab-current");
     expect(Object.keys(state.sessions).toSorted()).toEqual(["tab-1", "tab-current"]);
+  });
+});
+
+describe("openFileInSystemBrowser", () => {
+  it("opens workspace, outside-workspace, and draft HTML files via signed asset URLs", async () => {
+    const createAssetUrl = vi.fn(async () =>
+      AsyncResult.success({ relativeUrl: "/api/assets/token-1/index.html", expiresAt: 0 }),
+    );
+    const openExternal = vi.fn(async () => undefined);
+
+    const workspaceResult = await openFileInSystemBrowser({
+      environmentId: threadRef.environmentId,
+      threadRef,
+      filePath: "/repo/reports/index.html",
+      workspaceRoot: "/repo",
+      httpBaseUrl: "https://remote.example.ts.net",
+      createAssetUrl,
+      openExternal,
+    });
+    expect(workspaceResult._tag).toBe("Success");
+    expect(createAssetUrl).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: {
+        resource: {
+          _tag: "workspace-file",
+          threadId: threadRef.threadId,
+          path: "/repo/reports/index.html",
+        },
+      },
+    });
+    expect(openExternal).toHaveBeenLastCalledWith(
+      "https://remote.example.ts.net/api/assets/token-1/index.html",
+    );
+
+    const hostResult = await openFileInSystemBrowser({
+      environmentId: threadRef.environmentId,
+      threadRef,
+      filePath: "/tmp/catalog/index.html",
+      workspaceRoot: "/repo",
+      httpBaseUrl: "http://127.0.0.1:3773",
+      createAssetUrl,
+      openExternal,
+    });
+    expect(hostResult._tag).toBe("Success");
+    expect(createAssetUrl).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: {
+        resource: {
+          _tag: "media-file",
+          threadId: threadRef.threadId,
+          path: "/tmp/catalog/index.html",
+        },
+      },
+    });
+    expect(openExternal).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:3773/api/assets/token-1/index.html",
+    );
+
+    const draftResult = await openFileInSystemBrowser({
+      environmentId: threadRef.environmentId,
+      threadRef,
+      draft: true,
+      filePath: "/repo/reports/index.html",
+      workspaceRoot: "/repo",
+      httpBaseUrl: "http://127.0.0.1:3773",
+      createAssetUrl,
+      openExternal,
+    });
+    expect(draftResult._tag).toBe("Success");
+    expect(createAssetUrl).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: {
+        resource: {
+          _tag: "draft-workspace-file",
+          cwd: "/repo",
+          path: "reports/index.html",
+        },
+      },
+    });
+  });
+
+  it("returns a failure when external link opening rejects", async () => {
+    const failed = await openFileInSystemBrowser({
+      environmentId: threadRef.environmentId,
+      threadRef,
+      filePath: "/repo/index.html",
+      workspaceRoot: "/repo",
+      httpBaseUrl: "http://127.0.0.1:3773",
+      createAssetUrl: async () =>
+        AsyncResult.success({ relativeUrl: "/api/assets/token-2/index.html", expiresAt: 0 }),
+      openExternal: async () => {
+        throw new Error("Pop-up blocked");
+      },
+    });
+    expect(failed._tag).toBe("Failure");
+    if (failed._tag === "Failure") {
+      expect(Cause.squash(failed.cause)).toMatchObject({ message: "Pop-up blocked" });
+    }
+  });
+
+  it("reserves a blank web tab before awaiting async path/asset resolution and closes it on failure", async () => {
+    const events: string[] = [];
+    const navigated: Array<{ href: string; rel: string }> = [];
+    const closeTab = vi.fn(() => {
+      events.push("close-tab");
+    });
+    const openTab = vi.fn(() => {
+      events.push("window.open");
+      const anchor = {
+        href: "",
+        rel: "",
+        click() {
+          events.push("navigate");
+          navigated.push({ href: this.href, rel: this.rel });
+        },
+      };
+      return {
+        opener: {} as Window | null,
+        close: closeTab,
+        document: {
+          createElement: () => anchor,
+          body: { append: vi.fn() },
+        },
+      };
+    });
+    vi.stubGlobal("window", { open: openTab });
+    try {
+      const success = await openFileInSystemBrowser({
+        environmentId: threadRef.environmentId,
+        threadRef,
+        filePath: async () => {
+          events.push("resolve-path");
+          return "/repo/index.html";
+        },
+        workspaceRoot: "/repo",
+        httpBaseUrl: "https://remote.example.ts.net",
+        createAssetUrl: async () => {
+          events.push("create-asset-url");
+          return AsyncResult.success({ relativeUrl: "/api/assets/tok/index.html", expiresAt: 0 });
+        },
+      });
+      expect(success._tag).toBe("Success");
+      expect(events).toEqual(["window.open", "resolve-path", "create-asset-url", "navigate"]);
+      expect(navigated).toEqual([
+        { href: "https://remote.example.ts.net/api/assets/tok/index.html", rel: "noreferrer" },
+      ]);
+      expect(closeTab).not.toHaveBeenCalled();
+
+      events.length = 0;
+      const failed = await openFileInSystemBrowser({
+        environmentId: threadRef.environmentId,
+        threadRef,
+        filePath: "/repo/missing.html",
+        workspaceRoot: "/repo",
+        httpBaseUrl: "https://remote.example.ts.net",
+        createAssetUrl: async () => {
+          events.push("create-asset-url");
+          return AsyncResult.failure(Cause.fail(new Error("Not found")));
+        },
+      });
+      expect(failed._tag).toBe("Failure");
+      expect(events).toEqual(["window.open", "create-asset-url", "close-tab"]);
+      expect(closeTab).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

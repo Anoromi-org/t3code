@@ -13,6 +13,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 
 const mocks = vi.hoisted(() => ({
   contextMenuShow: vi.fn(),
+  openExternal: vi.fn(),
   openInEditor: vi.fn(),
   // Serves both query runners: asset URLs and workspace entry searches.
   queryRunner: vi.fn(),
@@ -41,8 +42,9 @@ vi.mock(import("../state/session"), async (original) => {
     readEnvironmentScope: hasScope as never,
     usePreparedConnection: (() => ({
       _tag: "Some",
-      value: { httpBaseUrl: "http://localhost" },
+      value: { httpBaseUrl: "http://localhost:3773" },
     })) as never,
+    readPreparedConnection: (() => ({ httpBaseUrl: "http://localhost:3773" })) as never,
   };
 });
 vi.mock("../state/use-atom-query-runner", async (importOriginal) => ({
@@ -64,7 +66,10 @@ vi.mock("../editorPreferences", async (importOriginal) => ({
 }));
 vi.mock("../localApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../localApi")>()),
-  readLocalApi: () => ({ contextMenu: { show: mocks.contextMenuShow } }),
+  readLocalApi: () => ({
+    contextMenu: { show: mocks.contextMenuShow },
+    shell: { openExternal: mocks.openExternal },
+  }),
 }));
 
 import ChatMarkdown from "./ChatMarkdown";
@@ -96,6 +101,7 @@ function openContextMenu(name: string) {
 // desktop preview bridge.
 async function renderMarkdown(text: string, options: { integratedBrowser?: boolean } = {}) {
   vi.clearAllMocks();
+  mocks.openExternal.mockResolvedValue(undefined);
   if (mocks.queryRunner.getMockImplementation() === undefined) {
     mocks.queryRunner.mockResolvedValue(EMPTY_WORKSPACE_INDEX);
   }
@@ -168,7 +174,7 @@ describe("ChatMarkdown file links", () => {
     expect(mocks.openInEditor).not.toHaveBeenCalled();
   });
 
-  it("lists the integrated browser and file preview in the context menu", async () => {
+  it("lists both integrated and system browser alongside file preview in the context menu", async () => {
     mocks.queryRunner.mockResolvedValue(AsyncResult.failure(Cause.fail("unavailable")));
     mocks.contextMenuShow.mockResolvedValueOnce("open-in-browser");
     await using _screen = await renderMarkdown("[index.html](index.html)", {
@@ -180,12 +186,76 @@ describe("ChatMarkdown file links", () => {
     expect(mocks.contextMenuShow.mock.calls[0]?.[0]).toEqual([
       { id: "open", label: "Open in VS Code" },
       { id: "open-in-browser", label: "Open in integrated browser" },
+      { id: "open-in-system-browser", label: "Open in system browser" },
       { id: "download", label: "Download" },
       { id: "open-in-preview", label: "Open in file preview" },
       { id: "copy-relative", label: "Copy relative path" },
       { id: "copy-full", label: "Copy full path" },
     ]);
     expect(mocks.openInEditor).not.toHaveBeenCalled();
+  });
+
+  it("opens local HTML links in the system browser via signed asset URLs, even without the integrated browser", async () => {
+    mocks.queryRunner.mockImplementation(async (request: { input?: Record<string, unknown> }) => {
+      const resource = request.input?.resource as { _tag?: string; path?: string } | undefined;
+      if (resource) {
+        return AsyncResult.success({
+          relativeUrl: `/api/assets/signed-${resource._tag}/index.html`,
+          expiresAt: Number.MAX_SAFE_INTEGER,
+        });
+      }
+      if ("paths" in (request.input ?? {})) {
+        return AsyncResult.success({ entries: [null] });
+      }
+      return AsyncResult.success({ entries: [{ path: "reports/index.html", kind: "file" }] });
+    });
+    mocks.contextMenuShow
+      .mockResolvedValueOnce("open-in-system-browser")
+      .mockResolvedValueOnce("open-in-system-browser");
+    await using _screen = await renderMarkdown(
+      "[index.html](index.html) and [report.html](/tmp/catalog/report.html)",
+      { integratedBrowser: false },
+    );
+
+    openContextMenu("index.html");
+    await vi.waitFor(() => expect(mocks.openExternal).toHaveBeenCalledOnce());
+    expect(mocks.contextMenuShow.mock.calls[0]?.[0]).toEqual([
+      { id: "open", label: "Open in VS Code" },
+      { id: "open-in-system-browser", label: "Open in system browser" },
+      { id: "download", label: "Download" },
+      { id: "open-in-preview", label: "Open in file preview" },
+      { id: "copy-relative", label: "Copy relative path" },
+      { id: "copy-full", label: "Copy full path" },
+    ]);
+    expect(mocks.queryRunner).toHaveBeenCalledWith({
+      environmentId: threadRef.environmentId,
+      input: {
+        resource: {
+          _tag: "workspace-file",
+          threadId: threadRef.threadId,
+          path: "/workspace/project/reports/index.html",
+        },
+      },
+    });
+    expect(mocks.openExternal).toHaveBeenLastCalledWith(
+      "http://localhost:3773/api/assets/signed-workspace-file/index.html",
+    );
+
+    openContextMenu("report.html");
+    await vi.waitFor(() => expect(mocks.openExternal).toHaveBeenCalledTimes(2));
+    expect(mocks.queryRunner).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: {
+        resource: {
+          _tag: "media-file",
+          threadId: threadRef.threadId,
+          path: "/tmp/catalog/report.html",
+        },
+      },
+    });
+    expect(mocks.openExternal).toHaveBeenLastCalledWith(
+      "http://localhost:3773/api/assets/signed-media-file/index.html",
+    );
   });
 
   it("opens file preview and copies relative and full paths from the context menu", async () => {

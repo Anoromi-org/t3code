@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
 import {
   DownloadIcon,
+  ExternalLinkIcon,
   CopyIcon,
   CheckIcon,
   Code2Icon,
@@ -72,7 +73,11 @@ import {
   type RefObject,
 } from "react";
 
-import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPreview";
+import {
+  isBrowserPreviewFile,
+  openFileInPreview,
+  openFileInSystemBrowser,
+} from "~/browser/openFileInPreview";
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
@@ -1768,6 +1773,13 @@ function FilePreviewPanelContent({
     !isVideo &&
     previewAvailable &&
     isBrowserPreviewFile(previewPath);
+  const canOpenInSystemBrowser =
+    canReadFiles &&
+    previewPath !== null &&
+    attachment === undefined &&
+    !isVideo &&
+    environmentHttpBaseUrl !== null &&
+    isBrowserPreviewFile(previewPath);
   // Navigating up preserves the file tab; retain the trail's path spelling to find its folder tab.
   const navigateToFolder = (crumbPath: string) => {
     const path =
@@ -1859,6 +1871,32 @@ function FilePreviewPanelContent({
         httpBaseUrl: environmentHttpBaseUrl,
         createAssetUrl,
         openPreview,
+      });
+      if (result._tag === "Success" || isAtomCommandInterrupted(result)) {
+        return;
+      }
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Unable to open file in browser`,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+        }),
+      );
+    })();
+  };
+
+  const handleOpenInSystemBrowser = () => {
+    if (!canReadFiles || !absolutePath || !environmentHttpBaseUrl) return;
+    void (async () => {
+      const result = await openFileInSystemBrowser({
+        environmentId,
+        threadRef,
+        draft,
+        filePath: absolutePath,
+        workspaceRoot: cwd,
+        httpBaseUrl: environmentHttpBaseUrl,
+        createAssetUrl,
       });
       if (result._tag === "Success" || isAtomCommandInterrupted(result)) {
         return;
@@ -1987,6 +2025,14 @@ function FilePreviewPanelContent({
               onPress={handleOpenInBrowser}
             >
               <Globe2 className="size-3.5" />
+            </FileSurfaceAction>
+          ) : null}
+          {canOpenInSystemBrowser ? (
+            <FileSurfaceAction
+              label={gt`Open in system browser`}
+              onPress={handleOpenInSystemBrowser}
+            >
+              <ExternalLinkIcon className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
           {handleSave ? (

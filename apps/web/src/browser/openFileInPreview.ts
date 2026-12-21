@@ -17,6 +17,7 @@ import { AsyncResult } from "effect/reactivity";
 
 import { resolveAssetUrl } from "~/assets/assetUrls";
 import { isPreviewAvailableFor, previewRuntimeFor } from "~/browser/previewRuntime";
+import { openDeferredExternalUrl, readLocalApi } from "~/localApi";
 import {
   applyPreviewServerSnapshot,
   readThreadPreviewState,
@@ -114,15 +115,66 @@ export async function openUrlInPreview<E>(input: {
   });
 }
 
+export type CreateAssetUrlQuery<AssetError = unknown> = (input: {
+  readonly environmentId: EnvironmentId;
+  readonly input: { readonly resource: AssetResource };
+}) => Promise<AtomCommandResult<AssetCreateUrlResult, AssetError>>;
+
+export async function resolveBrowserPreviewFileAssetUrl<AssetError>(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threadRef?: ScopedThreadRef | undefined;
+  readonly draft?: boolean | undefined;
+  readonly filePath: string;
+  readonly workspaceRoot: string | undefined;
+  readonly httpBaseUrl: string;
+  readonly createAssetUrl: CreateAssetUrlQuery<AssetError>;
+}): Promise<AtomCommandResult<string, AssetError | BrowserPreviewUnavailableError>> {
+  const reference = mediaFileReference(input.filePath, input.workspaceRoot);
+  let resource: AssetResource;
+  if (input.threadRef !== undefined && input.draft !== true) {
+    resource = {
+      _tag: reference.relativePath !== undefined ? "workspace-file" : "media-file",
+      threadId: input.threadRef.threadId,
+      path: input.filePath,
+    };
+  } else if (input.workspaceRoot !== undefined) {
+    // Draft workspace HTML needs a workspace-relative path so the server grants sibling assets.
+    resource = {
+      _tag: "draft-workspace-file",
+      cwd: input.workspaceRoot,
+      path: reference.relativePath ?? input.filePath,
+    };
+  } else {
+    return AsyncResult.failure(
+      Cause.fail(
+        new BrowserPreviewUnavailableError({
+          message: (await getMessages())(msg("The file could not be loaded. Try again.")),
+        }),
+      ),
+    );
+  }
+  const assetResult = await input.createAssetUrl({
+    environmentId: input.environmentId,
+    input: { resource },
+  });
+  if (assetResult._tag === "Failure") {
+    return AsyncResult.failure(assetResult.cause);
+  }
+  const assetUrl = resolveAssetUrl(input.httpBaseUrl, assetResult.value.relativeUrl);
+  if (assetUrl === null) {
+    return AsyncResult.failure(
+      Cause.die(new Error("The environment returned an invalid asset URL.")),
+    );
+  }
+  return AsyncResult.success(assetUrl);
+}
+
 export async function openFileInPreview<AssetError, PreviewError>(input: {
   readonly threadRef: ScopedThreadRef;
   readonly filePath: string;
   readonly workspaceRoot: string | undefined;
   readonly httpBaseUrl: string;
-  readonly createAssetUrl: (input: {
-    readonly environmentId: EnvironmentId;
-    readonly input: { readonly resource: AssetResource };
-  }) => Promise<AtomCommandResult<AssetCreateUrlResult, AssetError>>;
+  readonly createAssetUrl: CreateAssetUrlQuery<AssetError>;
   readonly openPreview: OpenPreviewMutation<PreviewError>;
 }): Promise<
   AtomCommandResult<
@@ -142,30 +194,70 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
     );
   }
   const hostRef = rightPanelHostRef(input.threadRef);
-  const insideWorkspace =
-    mediaFileReference(input.filePath, input.workspaceRoot).relativePath !== undefined;
-  const assetResult = await input.createAssetUrl({
+  const assetUrlResult = await resolveBrowserPreviewFileAssetUrl({
     environmentId: input.threadRef.environmentId,
-    input: {
-      resource: {
-        _tag: insideWorkspace ? "workspace-file" : "media-file",
-        threadId: input.threadRef.threadId,
-        path: input.filePath,
-      },
-    },
+    threadRef: input.threadRef,
+    filePath: input.filePath,
+    workspaceRoot: input.workspaceRoot,
+    httpBaseUrl: input.httpBaseUrl,
+    createAssetUrl: input.createAssetUrl,
   });
-  if (assetResult._tag === "Failure") {
-    return AsyncResult.failure(assetResult.cause);
-  }
-  const assetUrl = resolveAssetUrl(input.httpBaseUrl, assetResult.value.relativeUrl);
-  if (assetUrl === null) {
-    return AsyncResult.failure(
-      Cause.die(new Error("The environment returned an invalid asset URL.")),
-    );
+  if (assetUrlResult._tag === "Failure") {
+    return AsyncResult.failure(assetUrlResult.cause);
   }
   return openUrlInPreview({
     threadRef: hostRef,
-    url: assetUrl,
+    url: assetUrlResult.value,
     openPreview: input.openPreview,
   });
+}
+
+export async function openFileInSystemBrowser<AssetError>(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threadRef?: ScopedThreadRef | undefined;
+  readonly draft?: boolean | undefined;
+  readonly filePath: string | (() => Promise<string>);
+  readonly workspaceRoot: string | undefined;
+  readonly httpBaseUrl: string;
+  readonly createAssetUrl: CreateAssetUrlQuery<AssetError>;
+  readonly openExternal?: ((url: string) => Promise<void>) | undefined;
+}): Promise<AtomCommandResult<void, AssetError | BrowserPreviewUnavailableError | Error>> {
+  const state: {
+    failure?: Cause.Cause<AssetError | BrowserPreviewUnavailableError>;
+  } = {};
+  const resolveUrl = async (): Promise<string | null> => {
+    const filePath = typeof input.filePath === "function" ? await input.filePath() : input.filePath;
+    const assetUrlResult = await resolveBrowserPreviewFileAssetUrl({
+      environmentId: input.environmentId,
+      threadRef: input.threadRef,
+      draft: input.draft,
+      filePath,
+      workspaceRoot: input.workspaceRoot,
+      httpBaseUrl: input.httpBaseUrl,
+      createAssetUrl: input.createAssetUrl,
+    });
+    if (assetUrlResult._tag === "Failure") {
+      state.failure = assetUrlResult.cause;
+      return null;
+    }
+    return assetUrlResult.value;
+  };
+  try {
+    if (input.openExternal) {
+      const url = await resolveUrl();
+      if (url !== null) {
+        await input.openExternal(url);
+      }
+    } else {
+      await openDeferredExternalUrl(resolveUrl, readLocalApi());
+    }
+  } catch (cause) {
+    return AsyncResult.failure(
+      Cause.fail(cause instanceof Error ? cause : new Error(String(cause))),
+    );
+  }
+  if (state.failure !== undefined) {
+    return AsyncResult.failure(state.failure);
+  }
+  return AsyncResult.success(undefined);
 }
