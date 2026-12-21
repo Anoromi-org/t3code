@@ -2,6 +2,7 @@ import {
   EnvironmentId,
   isListedThreadLineage,
   OrchestrationSearchThreadsInput,
+  OrchestrationV2SearchBotFilter,
   ProjectId,
   type OrchestrationThreadSearchMatch,
   type OrchestrationV2SearchThreadsInput,
@@ -128,6 +129,7 @@ export const ThreadSearchScope = Schema.Struct({
   ),
   environmentLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   titlesOnly: Schema.optionalKey(Schema.Boolean),
+  botFilter: Schema.optionalKey(OrchestrationV2SearchBotFilter),
 });
 export type ThreadSearchScope = typeof ThreadSearchScope.Type;
 
@@ -229,6 +231,7 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
           options.getSearchAtom(environmentId, {
             query,
             ...(envProjectIds === undefined ? {} : { projectIds: envProjectIds }),
+            ...(scope.botFilter === undefined ? {} : { botFilter: scope.botFilter }),
             ...(before === null
               ? {}
               : {

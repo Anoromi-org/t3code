@@ -7,7 +7,11 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  effectiveThreadBot,
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import {
   threadSearchMatchKey,
   threadSearchSubject,
@@ -22,6 +26,67 @@ import {
 import { RECENT_THREAD_LIMIT } from "./CommandPalette.logic";
 
 const SEARCH_RESULT_LIMIT = 50;
+
+export type NavigationCommandScope = "threads" | "bots";
+
+export const NAVIGATION_COMMAND_SCOPE_STORAGE_KEY = "t3code:navigation-command-scope:v1";
+
+export function parseNavigationCommandScope(
+  value: string | null | undefined,
+): NavigationCommandScope {
+  return value === "bots" ? "bots" : "threads";
+}
+
+export function readNavigationCommandScope(): NavigationCommandScope {
+  if (typeof window === "undefined") return "threads";
+  try {
+    return parseNavigationCommandScope(
+      window.localStorage.getItem(NAVIGATION_COMMAND_SCOPE_STORAGE_KEY),
+    );
+  } catch {
+    return "threads";
+  }
+}
+
+export function writeNavigationCommandScope(scope: NavigationCommandScope): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(NAVIGATION_COMMAND_SCOPE_STORAGE_KEY, scope);
+  } catch {}
+}
+
+export function resolveNavigationScopeArrowKey(input: {
+  readonly key: string;
+  readonly scope: NavigationCommandScope;
+  readonly queryLength: number;
+  readonly selectionStart: number | null;
+  readonly selectionEnd: number | null;
+}): { readonly handled: boolean; readonly nextScope: NavigationCommandScope } {
+  if (input.key !== "ArrowLeft" && input.key !== "ArrowRight") {
+    return { handled: false, nextScope: input.scope };
+  }
+  const targetScope: NavigationCommandScope = input.key === "ArrowLeft" ? "threads" : "bots";
+  if (input.queryLength === 0) {
+    return { handled: true, nextScope: targetScope };
+  }
+  if (
+    input.key === "ArrowLeft" &&
+    input.scope === "bots" &&
+    input.selectionStart === 0 &&
+    input.selectionEnd === 0
+  ) {
+    return { handled: true, nextScope: "threads" };
+  }
+  if (
+    input.key === "ArrowRight" &&
+    input.scope === "threads" &&
+    input.selectionStart === input.queryLength &&
+    input.selectionEnd === input.queryLength
+  ) {
+    return { handled: true, nextScope: "bots" };
+  }
+  return { handled: false, nextScope: input.scope };
+}
 
 export function resolveDraftProjectKeys(input: {
   readonly projects: readonly EnvironmentProject[];
@@ -97,6 +162,7 @@ function timestamp(value: string | null): number {
 
 export function buildNavigationCommandResults(input: {
   readonly query: string;
+  readonly scope?: NavigationCommandScope;
   readonly projects: readonly EnvironmentProject[];
   readonly threads: readonly EnvironmentThreadShell[];
   readonly draftProjectKeys?: ReadonlySet<string>;
@@ -104,6 +170,7 @@ export function buildNavigationCommandResults(input: {
   readonly contentSnippetByThreadKey?: ReadonlyMap<string, string>;
   readonly now?: number;
 }): NavigationCommandItem[] {
+  const scope = input.scope ?? "threads";
   const projectsByKey = new Map<string, EnvironmentProject>(
     input.projects.map(
       (project) =>
@@ -115,6 +182,8 @@ export function buildNavigationCommandResults(input: {
 
   for (const thread of input.threads) {
     if (thread.archivedAt !== null || thread.lineage.relationshipToParent === "subagent") continue;
+    const isBot = effectiveThreadBot(thread) !== undefined;
+    if (scope === "bots" ? !isBot : isBot) continue;
     const projectKey = scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId));
     const project = projectsByKey.get(projectKey);
     if (!project) continue;
@@ -142,23 +211,26 @@ export function buildNavigationCommandResults(input: {
   // Same ranking as the Mod+K palette, so both surfaces find the same threads.
   const normalizedQuery = foldSearchQuery(input.query);
   const now = input.now ?? Date.now();
-  const searchableProjects = input.projects
-    .map((project): NavigationProjectItem => {
-      const projectKey = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
-      return {
-        type: "project",
-        ref: { environmentId: project.environmentId, projectId: project.id },
-        title: project.title,
-        workspaceRoot: project.workspaceRoot,
-        latestThreadRecencyAt: latestThreadRecencyByProjectKey.get(projectKey) ?? null,
-        hasDraft: input.draftProjectKeys?.has(projectKey) ?? false,
-      };
-    })
-    // Equal matches keep input order, so recently active projects win ties.
-    .toSorted(
-      (left, right) =>
-        timestamp(right.latestThreadRecencyAt) - timestamp(left.latestThreadRecencyAt),
-    );
+  const searchableProjects =
+    scope === "threads"
+      ? input.projects
+          .map((project): NavigationProjectItem => {
+            const projectKey = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+            return {
+              type: "project",
+              ref: { environmentId: project.environmentId, projectId: project.id },
+              title: project.title,
+              workspaceRoot: project.workspaceRoot,
+              latestThreadRecencyAt: latestThreadRecencyByProjectKey.get(projectKey) ?? null,
+              hasDraft: input.draftProjectKeys?.has(projectKey) ?? false,
+            };
+          })
+          // Equal matches keep input order, so recently active projects win ties.
+          .toSorted(
+            (left, right) =>
+              timestamp(right.latestThreadRecencyAt) - timestamp(left.latestThreadRecencyAt),
+          )
+      : [];
   const ranked = rankSearchItems<NavigationCommandItem, NavigationSearchMatch>(
     [...threadItems, ...searchableProjects],
     (item, options) =>

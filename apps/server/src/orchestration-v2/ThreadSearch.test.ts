@@ -89,6 +89,7 @@ const thread = (
     readonly linkedPullRequest?: ThreadLinkedPullRequest;
     readonly branchPullRequest?: ThreadLinkedPullRequest;
     readonly issues?: ReadonlyArray<ThreadIssueLink>;
+    readonly bot?: boolean;
   } = {},
 ): OrchestrationV2DomainEvent => ({
   id: EventId.make(`created:${threadId}`),
@@ -111,6 +112,16 @@ const thread = (
     linkedPullRequest: overrides.linkedPullRequest ?? null,
     branchPullRequest: overrides.branchPullRequest ?? null,
     ...(overrides.issues === undefined ? {} : { issues: overrides.issues }),
+    ...(overrides.bot === true
+      ? {
+          bot: {
+            instructions: "Coordinate tasks",
+            subscription: { kind: "none" as const },
+            watchedThreadIds: [],
+            ignoredThreadIds: [],
+          },
+        }
+      : {}),
     activeProviderThreadId: null,
     ...(overrides.delegatedFrom === undefined ? {} : { delegatedFrom: overrides.delegatedFrom }),
     ...(overrides.departed === true
@@ -950,6 +961,92 @@ it.layer(layerTest)("ThreadSearch.searchThreadsWithOlderSettledRows", (it) => {
       );
       assert.deepEqual((yield* searchMessages([])).matches, []);
     }),
+  );
+
+  it.effect(
+    "applies botFilter before server result limits for messages and older settled rows",
+    () =>
+      Effect.gen(function* () {
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const search = yield* ThreadSearch.ThreadSearch;
+        const sql = yield* SqlClient.SqlClient;
+        const project = ProjectId.make("project:bot-scope");
+        yield* createProject(project);
+        const botRecent = ThreadId.make("thread:bot-recent");
+        const botOld = ThreadId.make("thread:bot-old");
+        const regularOld = ThreadId.make("thread:regular-old");
+        yield* Effect.forEach(
+          [
+            thread(botRecent, project, { title: "Coordinator", bot: true }),
+            message(botRecent, "bot-recent-msg", "user", "kestrel", { minute: 1 }),
+            thread(botOld, project, {
+              title: "Kestrel bot",
+              bot: true,
+              settledAt: at(1),
+            }),
+            thread(regularOld, project, {
+              title: "Kestrel regular",
+              settledAt: at(1),
+            }),
+            ...Array.from({ length: 50 }, (_, index) => {
+              const regular = ThreadId.make(`thread:kestrel-regular-${index}`);
+              return [
+                thread(regular, project),
+                message(regular, `kestrel-regular-${index}`, "user", "kestrel", { minute: 5 }),
+              ];
+            }).flat(),
+          ],
+          projections.apply,
+          { discard: true },
+        );
+
+        const run = (request: {
+          readonly botFilter?: "exclude" | "only";
+          readonly olderSettledBefore?: string;
+        }) =>
+          ThreadSearch.searchThreadsWithOlderSettledRows({
+            request: { query: "kestrel", ...request },
+            search: search.search,
+            searchOlderSettled: search.searchOlderSettled,
+            sql,
+            readThreads: (threadIds) =>
+              projections.readShellSnapshot({ location: "active", threadIds }),
+            latestSequence: Effect.succeed(9),
+          });
+
+        const unscoped = yield* run({});
+        assert.lengthOf(unscoped.matches, 50);
+        assert.notInclude(
+          unscoped.matches.map((match) => match.threadId),
+          botRecent,
+        );
+
+        const botsOnly = yield* run({
+          botFilter: "only",
+          olderSettledBefore: DateTime.formatIso(at(10)),
+        });
+        assert.deepEqual(
+          botsOnly.matches.map((match) => match.threadId),
+          [botRecent],
+        );
+        assert.deepEqual(
+          botsOnly.threads?.map((row) => row.id),
+          [botOld],
+        );
+
+        const threadsOnly = yield* run({
+          botFilter: "exclude",
+          olderSettledBefore: DateTime.formatIso(at(10)),
+        });
+        assert.notInclude(
+          threadsOnly.matches.map((match) => match.threadId),
+          botRecent,
+        );
+        assert.deepEqual(
+          threadsOnly.threads?.map((row) => row.id),
+          [regularOld],
+        );
+      }),
   );
 });
 
