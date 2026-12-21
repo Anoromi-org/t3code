@@ -17,9 +17,12 @@ import {
   deriveThreadRelationshipGraph,
   immediateThreadRelationships,
   isParentThreadRelationship,
+  isThreadShellArchivedOrSettled,
   threadRelationshipRowStatus,
   orderWebThreadLineageRows,
   resolveMergeBackTargetThreadId,
+  resolveThreadShellLiveRunStatus,
+  resolveThreadShellLiveStatus,
   selectLatestSubagentsByChildThread,
   type ThreadRelationshipEdge,
   type ThreadRelationshipWalkRow,
@@ -215,27 +218,15 @@ function deriveWatchedThreadRow(input: {
       },
     };
   }
-  const isArchivedOrSettled = shell.archivedAt !== null || shell.settledOverride === "settled";
+  const isArchivedOrSettled = isThreadShellArchivedOrSettled(shell);
   const hasPendingRequest =
-    shell.pendingRuntimeRequest !== null && shell.pendingRuntimeRequest.kind !== "auth_refresh";
-  const liveRunStatus =
-    shell.activityRunStatus ??
-    (shell.status === "queued" ||
-    shell.status === "preparing" ||
-    shell.status === "starting" ||
-    shell.status === "running" ||
-    shell.status === "waiting"
-      ? shell.status
-      : null);
-  const isLive = liveRunStatus !== null || hasPendingRequest;
-  const active = currentlyWatched && !isArchivedOrSettled && isLive;
-  const rowStatus = hasPendingRequest
-    ? "waiting"
-    : liveRunStatus !== null
-      ? liveRunStatus
-      : shell.status === "rolled_back"
-        ? "interrupted"
-        : shell.status;
+    !isArchivedOrSettled &&
+    shell.pendingRuntimeRequest !== null &&
+    shell.pendingRuntimeRequest.kind !== "auth_refresh";
+  const liveRunStatus = resolveThreadShellLiveRunStatus(shell);
+  const liveStatus = resolveThreadShellLiveStatus(shell);
+  const active = currentlyWatched && !isArchivedOrSettled && liveStatus !== null;
+  const rowStatus = liveStatus ?? (shell.status === "rolled_back" ? "interrupted" : shell.status);
   const status: OrchestrationV2TurnItemStatus =
     rowStatus === "preparing" || rowStatus === "starting" || rowStatus === "queued"
       ? "pending"
@@ -248,13 +239,12 @@ function deriveWatchedThreadRow(input: {
         ? rowStatus
         : "idle";
   const startedAt =
-    hasPendingRequest && liveRunStatus === null
-      ? null
-      : liveRunStatus !== null
-        ? (shell.activityRunStartedAt ?? shell.latestRunStartedAt ?? null)
+    liveRunStatus !== null && !hasPendingRequest
+      ? (shell.activityRunStartedAt ?? shell.latestRunStartedAt ?? null)
+      : liveStatus !== null
+        ? null
         : (shell.latestRunStartedAt ?? null);
-  const completedAt =
-    liveRunStatus !== null || hasPendingRequest ? null : (shell.latestRunCompletedAt ?? null);
+  const completedAt = liveStatus !== null ? null : (shell.latestRunCompletedAt ?? null);
   return {
     watched: {
       threadId,
@@ -754,7 +744,9 @@ export function ThreadRelationshipsPanel(props: {
           ? subagentsByThreadId.get(row.threadId)
           : undefined;
       const workflowGroup = agent === undefined ? undefined : workflowGroupsById.get(agent.id);
-      return workflowGroup === undefined
+      return workflowGroup === undefined ||
+        (isFinishedAgentStatus(workflowGroup.workflow.status) &&
+          !isFinishedAgentStatus(row.edge.status))
         ? row
         : { ...row, edge: { ...row.edge, status: workflowGroup.workflow.status } };
     });
@@ -1057,7 +1049,7 @@ export function ThreadRelationshipsPanel(props: {
     const isParent = isParentThreadRelationship(edge, props.threadId);
     const rowStatus =
       (isParent && threadId === parentRef?.threadId
-        ? (node?.thread?.activityRunStatus ?? parentNativeStatus)
+        ? ((node?.thread ? resolveThreadShellLiveStatus(node.thread) : null) ?? parentNativeStatus)
         : undefined) ?? threadRelationshipRowStatus(graph, { threadId, edge });
     const RelationshipIcon = isParent
       ? CornerLeftUpIcon
@@ -1131,7 +1123,7 @@ export function ThreadRelationshipsPanel(props: {
         providers={providers}
         driver={providerDriver}
         elapsed={<AgentElapsed agent={agent} />}
-        status={parked ? "waiting" : agent.status}
+        status={parked || rowStatus === "waiting" ? "waiting" : agent.status}
         result={agent.result}
         progress={agent.progress}
         parentThread={currentThread ?? undefined}

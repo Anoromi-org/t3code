@@ -1,4 +1,5 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
+import type { ThreadShellLiveStatusSource } from "@t3tools/client-runtime/state/thread-relationships";
 import type { RuntimeSubagent } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   isSubagentShellActive,
@@ -109,9 +110,7 @@ export function hasActiveFamilySubagents(input: {
   readonly projectedSubagents: ReadonlyArray<Pick<OrchestrationV2Subagent, "status">>;
   readonly pendingSubagentTasks: ReadonlyArray<unknown>;
   readonly runningSubagentCount: number;
-  readonly childSubagentShells: ReadonlyArray<
-    Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status">
-  >;
+  readonly childSubagentShells: ReadonlyArray<ThreadShellLiveStatusSource>;
   readonly reopenedRemoteTaskIds: ReadonlySet<NodeId>;
 }): boolean {
   return (
@@ -134,7 +133,7 @@ export function deriveProactiveSubagentsKey(input: {
     Pick<OrchestrationV2Subagent, "id" | "childThreadId" | "remoteChild" | "status" | "workflow">
   >;
   readonly childSubagentShells: ReadonlyArray<
-    Pick<OrchestrationV2ThreadShell, "id" | "activityRunStatus" | "status">
+    ThreadShellLiveStatusSource & Pick<OrchestrationV2ThreadShell, "id">
   >;
   readonly reopenedRemoteTaskIds?: ReadonlySet<NodeId> | undefined;
 }): {

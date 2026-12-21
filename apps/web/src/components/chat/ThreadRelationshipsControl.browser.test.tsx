@@ -462,3 +462,177 @@ it("shows a bot's active watched threads up front, old ones under Previous agent
     .element(screen.getByRole("button", { name: /Previously watched thread/ }))
     .toBeVisible();
 });
+
+it("keeps watched threads and subagents with completion-holding background work active and moves them to Previous agents once cleared", async () => {
+  setup();
+  const baseProjection = makeThreadProjectionFixture();
+  const envId = EnvironmentId.make("local");
+  const botId = baseProjection.thread.id;
+  const watchedWithSubagentsId = ThreadId.make("watched-subagents");
+  const watchedWithDaemonId = ThreadId.make("watched-daemon");
+  const watchedSettledId = ThreadId.make("watched-settled");
+  const watchedBlockedWaitId = ThreadId.make("watched-blocked-wait");
+  const nestedSubagentId = ThreadId.make("subagent-with-nested");
+
+  const makeShell = (id: ThreadId, title: string, overrides: Record<string, unknown> = {}) => ({
+    ...baseProjection.thread,
+    id,
+    title,
+    status: "completed",
+    activityRunStatus: null,
+    activityRunStartedAt: null,
+    latestRunId: "run-1",
+    latestRunStartedAt: baseProjection.thread.updatedAt,
+    latestRunCompletedAt: baseProjection.thread.updatedAt,
+    pendingRuntimeRequest: null,
+    pendingBackgroundTasks: [],
+    archivedAt: null,
+    settledOverride: null,
+    deletedAt: null,
+    ...overrides,
+  });
+
+  state.projection = {
+    ...baseProjection,
+    thread: {
+      ...baseProjection.thread,
+      bot: {
+        instructions: "Coordinate relays.",
+        subscription: { kind: "none" as const },
+        watchedThreadIds: [
+          watchedWithSubagentsId,
+          watchedWithDaemonId,
+          watchedSettledId,
+          watchedBlockedWaitId,
+        ],
+        ignoredThreadIds: [],
+        previousWatchedThreadIds: [],
+      },
+    },
+    subagents: [
+      {
+        id: NodeId.make("subagent-nested"),
+        threadId: botId,
+        runId: null,
+        parentNodeId: NodeId.make("parent-node"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: baseProjection.thread.providerInstanceId,
+        providerThreadId: null,
+        childThreadId: nestedSubagentId,
+        nativeTaskRef: null,
+        prompt: "Coordinate workers",
+        title: "Coordinator subagent",
+        model: null,
+        status: "completed",
+        result: "Workers launched",
+        startedAt: baseProjection.thread.updatedAt,
+        completedAt: baseProjection.thread.updatedAt,
+        updatedAt: baseProjection.thread.updatedAt,
+      },
+    ],
+  };
+
+  state.relatedShells = [
+    makeShell(watchedWithSubagentsId, "Relay with 7 workers", {
+      status: "completed",
+      pendingBackgroundTasks: [{ taskId: "worker-1", kind: "subagent" }],
+    }),
+    makeShell(watchedWithDaemonId, "Dev server thread", {
+      status: "completed",
+      pendingBackgroundTasks: [{ taskId: "dev-cmd", kind: "command" }],
+    }),
+    makeShell(watchedSettledId, "Settled relay thread", {
+      status: "completed",
+      settledOverride: "settled",
+      pendingBackgroundTasks: [{ taskId: "worker-settled", kind: "subagent" }],
+    }),
+    makeShell(watchedBlockedWaitId, "Thread waiting on child", {
+      status: "running",
+      activityRunStatus: "running",
+      blockedOnThreadWait: true,
+    }),
+    makeShell(nestedSubagentId, "Coordinator subagent", {
+      status: "completed",
+      pendingBackgroundTasks: [{ taskId: "nested-worker", kind: "subagent" }],
+      lineage: {
+        parentThreadId: botId,
+        relationshipToParent: "subagent",
+        rootThreadId: botId,
+      },
+    }),
+  ];
+
+  const panel = (
+    <ThreadRelationshipsPanel environmentId={envId} threadId={botId} showLineage showSideChats />
+  );
+  const first = await render(panel);
+
+  // Watched thread with running subagent, thread blocked on wait, and subagent with nested
+  // background work all stay up front with Waiting status (not collapsed into Previous agents).
+  await expect
+    .element(first.getByRole("button", { name: /Relay with 7 workers.*Waiting/ }))
+    .toBeVisible();
+  await expect
+    .element(first.getByRole("button", { name: /Thread waiting on child.*Waiting/ }))
+    .toBeVisible();
+  await expect
+    .element(first.getByRole("button", { name: /Coordinator subagent.*Waiting/ }))
+    .toBeVisible();
+
+  // Non-holding daemon tasks and settled threads stay collapsed under Previous agents.
+  await expect
+    .element(first.getByRole("button", { name: /Dev server thread/ }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(first.getByRole("button", { name: /Settled relay thread/ }))
+    .not.toBeInTheDocument();
+  await expect.element(first.getByRole("button", { name: /Previous agents\s*2/ })).toBeVisible();
+
+  await first[Symbol.asyncDispose]();
+
+  // Once background work finishes, both rows move cleanly into Previous agents.
+  state.relatedShells = [
+    makeShell(watchedWithSubagentsId, "Relay with 7 workers", {
+      status: "completed",
+      pendingBackgroundTasks: [],
+    }),
+    makeShell(watchedWithDaemonId, "Dev server thread", {
+      status: "completed",
+      pendingBackgroundTasks: [{ taskId: "dev-cmd", kind: "command" }],
+    }),
+    makeShell(watchedSettledId, "Settled relay thread", {
+      status: "completed",
+      settledOverride: "settled",
+      pendingBackgroundTasks: [{ taskId: "worker-settled", kind: "subagent" }],
+    }),
+    makeShell(watchedBlockedWaitId, "Thread waiting on child", {
+      status: "completed",
+      activityRunStatus: null,
+      blockedOnThreadWait: false,
+    }),
+    makeShell(nestedSubagentId, "Coordinator subagent", {
+      status: "completed",
+      pendingBackgroundTasks: [],
+      lineage: {
+        parentThreadId: botId,
+        relationshipToParent: "subagent",
+        rootThreadId: botId,
+      },
+    }),
+  ];
+
+  await using cleared = await render(panel);
+  await expect
+    .element(cleared.getByRole("button", { name: /Relay with 7 workers/ }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(cleared.getByRole("button", { name: /Coordinator subagent/ }))
+    .not.toBeInTheDocument();
+  await expect.element(cleared.getByRole("button", { name: /Previous agents\s*5/ })).toBeVisible();
+
+  await cleared.getByRole("button", { name: /Previous agents/ }).click();
+  await expect.element(cleared.getByRole("button", { name: /Relay with 7 workers/ })).toBeVisible();
+  await expect.element(cleared.getByRole("button", { name: /Coordinator subagent/ })).toBeVisible();
+});

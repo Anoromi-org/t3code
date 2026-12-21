@@ -20,7 +20,12 @@ import {
   projectedSubagentsToRuntime,
   type SubagentWorkflowGroup,
 } from "./subagentRuntime.ts";
-import { selectLatestSubagentsByChildThread } from "./threadRelationships.ts";
+import {
+  resolveThreadShellLiveRunStatus,
+  resolveThreadShellLiveStatus,
+  selectLatestSubagentsByChildThread,
+  type ThreadShellLiveStatusSource,
+} from "./threadRelationships.ts";
 import { resolveActiveThreadRun } from "./threadWorkflows.ts";
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -262,17 +267,14 @@ export function normalizeSubagentStatus(
     : "idle";
 }
 
-function shellSubagentStatus(
-  shell: Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status">,
+export function shellSubagentStatus(
+  shell: ThreadShellLiveStatusSource,
 ): OrchestrationV2TurnItemStatus {
-  return normalizeSubagentStatus(
-    shell.activityRunStatus ?? (shell.status === "queued" ? "pending" : shell.status),
-  );
+  const effectiveStatus = resolveThreadShellLiveStatus(shell) ?? shell.status;
+  return normalizeSubagentStatus(effectiveStatus === "queued" ? "pending" : effectiveStatus);
 }
 
-export function isSubagentShellActive(
-  shell: Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status">,
-): boolean {
+export function isSubagentShellActive(shell: ThreadShellLiveStatusSource): boolean {
   return isOrchestrationV2WorkActive(shellSubagentStatus(shell));
 }
 
@@ -280,9 +282,8 @@ function dateTimeMillis(value: DateTime.Utc | null | undefined): number {
   return value ? DateTime.toEpochMillis(value) : 0;
 }
 
-export interface SubagentShellTimingSource {
+export interface SubagentShellTimingSource extends ThreadShellLiveStatusSource {
   readonly status: string;
-  readonly activityRunStatus?: string | null | undefined;
   readonly activityRunStartedAt?: DateTime.Utc | null | undefined;
   readonly latestRunRequestedAt?: DateTime.Utc | null | undefined;
   readonly latestRunStartedAt?: DateTime.Utc | null | undefined;
@@ -299,17 +300,19 @@ export function resolveShellReconciledSubagentTiming(
   readonly completedAt: DateTime.Utc | null;
   readonly updatedAt: DateTime.Utc | null;
 } | null {
-  const liveStatus =
-    childShell.activityRunStatus ?? (childShell.status === "queued" ? "queued" : null);
+  const liveRunStatus = resolveThreadShellLiveRunStatus(childShell);
+  const liveStatus = resolveThreadShellLiveStatus(childShell);
   const latestRunMs = Math.max(
     dateTimeMillis(childShell.latestRunRequestedAt),
     dateTimeMillis(childShell.latestRunStartedAt),
   );
   if (liveStatus === null && !(latestRunMs > 0 && latestRunMs > agentRefMs)) return null;
   const startedAt =
-    liveStatus !== null
+    liveRunStatus !== null
       ? (childShell.activityRunStartedAt ?? null)
-      : (childShell.latestRunStartedAt ?? null);
+      : liveStatus !== null
+        ? null
+        : (childShell.latestRunStartedAt ?? null);
   const completedAt = liveStatus !== null ? null : (childShell.latestRunCompletedAt ?? null);
   return {
     status: normalizeSubagentStatus(liveStatus ?? childShell.status),

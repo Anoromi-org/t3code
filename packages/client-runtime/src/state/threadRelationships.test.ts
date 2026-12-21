@@ -6,6 +6,7 @@ import {
   deriveThreadRelationshipGraph,
   immediateThreadRelationships,
   resolveMergeBackTargetThreadId,
+  resolveThreadShellLiveStatus,
   selectLatestSubagentsByChildThread,
   threadRelationshipRowStatus,
 } from "./threadRelationships.ts";
@@ -274,5 +275,181 @@ describe("web thread lineage ordering", () => {
         status: "running",
       },
     ]);
+  });
+
+  it("keeps threads with completion-holding background work or thread-wait active and excludes non-holding or settled ones", () => {
+    const parent = ThreadId.make("thread-parent");
+    const waitingSubagent = ThreadId.make("thread-sub-waiting");
+    const daemonSubagent = ThreadId.make("thread-sub-daemon");
+    const settledSubagent = ThreadId.make("thread-sub-settled");
+    const blockedSubagent = ThreadId.make("thread-sub-blocked");
+
+    expect(
+      resolveThreadShellLiveStatus({
+        status: "completed",
+        pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" }],
+      }),
+    ).toBe("waiting");
+    expect(
+      resolveThreadShellLiveStatus({
+        status: "completed",
+        pendingBackgroundTasks: [{ taskId: "cmd-1", kind: "command" }],
+      }),
+    ).toBeNull();
+    expect(
+      resolveThreadShellLiveStatus({
+        status: "completed",
+        pendingBackgroundTasks: [{ taskId: "mon-1", kind: "monitor" }],
+      }),
+    ).toBeNull();
+    expect(
+      resolveThreadShellLiveStatus({
+        status: "completed",
+        pendingBackgroundTasks: [{ taskId: "mon-awaited", kind: "monitor", awaited: true }],
+      }),
+    ).toBe("waiting");
+    expect(
+      resolveThreadShellLiveStatus({
+        status: "completed",
+        archivedAt: DateTime.makeUnsafe("2026-06-24T00:00:00.000Z"),
+        pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" }],
+      }),
+    ).toBeNull();
+    expect(
+      resolveThreadShellLiveStatus({
+        status: "completed",
+        settledOverride: "settled",
+        pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" }],
+      }),
+    ).toBeNull();
+    expect(
+      resolveThreadShellLiveStatus({
+        status: "running",
+        activityRunStatus: "running",
+        blockedOnThreadWait: true,
+      }),
+    ).toBe("waiting");
+
+    const graph = deriveThreadRelationshipGraph({
+      threads: [
+        {
+          id: parent,
+          status: "completed",
+          activityRunStatus: null,
+          pendingBackgroundTasks: [{ taskId: "parent-bg", kind: "subagent" }],
+          archivedAt: null,
+          settledOverride: null,
+          forkedFrom: null,
+          lineage: { rootThreadId: parent, parentThreadId: null, relationshipToParent: null },
+        },
+        {
+          id: waitingSubagent,
+          status: "completed",
+          activityRunStatus: null,
+          latestRunId: "run-w",
+          pendingBackgroundTasks: [{ taskId: "nested-sub", kind: "subagent" }],
+          archivedAt: null,
+          settledOverride: null,
+          forkedFrom: null,
+          lineage: {
+            rootThreadId: parent,
+            parentThreadId: parent,
+            relationshipToParent: "subagent",
+          },
+        },
+        {
+          id: daemonSubagent,
+          status: "completed",
+          activityRunStatus: null,
+          latestRunId: "run-d",
+          pendingBackgroundTasks: [{ taskId: "dev-server", kind: "command" }],
+          archivedAt: null,
+          settledOverride: null,
+          forkedFrom: null,
+          lineage: {
+            rootThreadId: parent,
+            parentThreadId: parent,
+            relationshipToParent: "subagent",
+          },
+        },
+        {
+          id: settledSubagent,
+          status: "completed",
+          activityRunStatus: null,
+          latestRunId: "run-s",
+          pendingBackgroundTasks: [{ taskId: "nested-settled", kind: "subagent" }],
+          archivedAt: null,
+          settledOverride: "settled",
+          forkedFrom: null,
+          lineage: {
+            rootThreadId: parent,
+            parentThreadId: parent,
+            relationshipToParent: "subagent",
+          },
+        },
+        {
+          id: blockedSubagent,
+          status: "running",
+          activityRunStatus: "running",
+          blockedOnThreadWait: true,
+          latestRunId: "run-b",
+          pendingBackgroundTasks: [],
+          archivedAt: null,
+          settledOverride: null,
+          forkedFrom: null,
+          lineage: {
+            rootThreadId: parent,
+            parentThreadId: parent,
+            relationshipToParent: "subagent",
+          },
+        },
+      ] as never,
+      projection: {
+        thread: {
+          id: parent,
+          forkedFrom: null,
+          lineage: { rootThreadId: parent, parentThreadId: null, relationshipToParent: null },
+        },
+        subagents: [
+          {
+            childThreadId: waitingSubagent,
+            status: "completed",
+            startedAt: null,
+            updatedAt: DateTime.makeUnsafe("2026-06-01T10:00:00.000Z"),
+          },
+          {
+            childThreadId: daemonSubagent,
+            status: "completed",
+            startedAt: null,
+            updatedAt: DateTime.makeUnsafe("2026-06-01T10:00:00.000Z"),
+          },
+          {
+            childThreadId: settledSubagent,
+            status: "completed",
+            startedAt: null,
+            updatedAt: DateTime.makeUnsafe("2026-06-01T10:00:00.000Z"),
+          },
+          {
+            childThreadId: blockedSubagent,
+            status: "running",
+            startedAt: null,
+            updatedAt: DateTime.makeUnsafe("2026-06-01T10:00:00.000Z"),
+          },
+        ],
+        contextTransfers: [],
+      } as never,
+    });
+
+    const byTarget = new Map(
+      immediateThreadRelationships(graph, parent).map((row) => [row.threadId, row.edge.status]),
+    );
+    expect(byTarget.get(waitingSubagent)).toBe("waiting");
+    expect(byTarget.get(daemonSubagent)).toBe("completed");
+    expect(byTarget.get(settledSubagent)).toBe("completed");
+    expect(byTarget.get(blockedSubagent)).toBe("waiting");
+    // Viewing the parent from a child also reports waiting when the parent holds background work.
+    expect(
+      threadRelationshipRowStatus(graph, immediateThreadRelationships(graph, waitingSubagent)[0]!),
+    ).toBe("waiting");
   });
 });
