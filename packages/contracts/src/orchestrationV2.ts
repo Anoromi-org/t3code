@@ -2650,6 +2650,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       outputOmitted: Schema.optional(Schema.Boolean),
       /** The result was deleted from history. Fetching the item does not return it. */
       outputExpired: Schema.optional(Schema.Literal(true)),
+      /** Present on bottom-appended bot triage visual outputs so positioning and LLM context recognize them. */
+      triageItemId: Schema.optional(TrimmedNonEmptyString),
     }),
   ]);
 }

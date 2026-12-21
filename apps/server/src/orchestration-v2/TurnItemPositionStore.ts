@@ -139,7 +139,9 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
       allocate,
       // Per-event normalization shares the enclosing orchestration span.
       normalize: Effect.fnUntraced(function* (item, runOrdinal, moveToEnd = false) {
-        const isTriageCard = item.type === "assistant_message" && item.triageItemId !== undefined;
+        const isTriageCard =
+          (item.type === "assistant_message" || item.type === "dynamic_tool") &&
+          item.triageItemId !== undefined;
         // Legacy already-shown cards migrated from an unsuppressed wake carry `run.ordinal * 1e6`
         // so they stay in their original run's bucket; newly opened cards append at thread_end.
         const triageBucketOrdinal =

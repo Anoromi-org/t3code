@@ -123,10 +123,27 @@ layer("McpAppModelContext", (it) => {
       `;
       assert.deepEqual(yield* texts(clearThreadId), []);
 
+      // Revealed triage-card:output MCP apps before /clear stay dropped; those revealed after /clear are kept.
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items
+          (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+        VALUES
+          ('triage-card:output:pre-clear', ${clearThreadId}, NULL, 10000001, 'dynamic_tool', 'completed', '2026-01-01', '{}'),
+          ('triage-card:output:post-clear', ${clearThreadId}, NULL, 11000001, 'dynamic_tool', 'completed', '2026-01-01', '{}')
+      `;
+      yield* set(clearThreadId, "triage-card:output:pre-clear", "pre-clear-triage-app");
+      yield* set(clearThreadId, "triage-card:output:post-clear", "post-clear-triage-app");
+      assert.deepEqual(yield* texts(clearThreadId), ["post-clear-triage-app"]);
+
       yield* sql`
         UPDATE orchestration_v2_projection_runs SET status = 'rolled_back' WHERE run_id = 'run-clear'
       `;
-      assert.deepEqual(yield* texts(clearThreadId), ["kept-before-clear"]);
+      // Rolling back the /clear run removes its boundary, so the triage apps from both sides return.
+      assert.deepEqual(yield* texts(clearThreadId), [
+        "kept-before-clear",
+        "post-clear-triage-app",
+        "pre-clear-triage-app",
+      ]);
     }),
   );
 

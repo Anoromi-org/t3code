@@ -10,6 +10,7 @@ import {
   botTriageCardMessageId,
   botTriageCardTurnItemId,
   botTriageFeedFilter,
+  botTriageOutputTurnItemId,
   formatBotTriagePreview,
   orderBotTriageQueue,
   parseBotTriageSections,
@@ -87,6 +88,9 @@ describe("parseBotTriageSections", () => {
     expect(formatBotTriagePreview("  # Heading\nBody  ")).toBe("# Heading\nBody");
     expect(formatBotTriagePreview("a".repeat(2000)).length).toBeLessThanOrEqual(1_200);
     expect(botTriageCardTurnItemId("msg:1#0")).toBe("triage-card:msg:1#0");
+    expect(botTriageOutputTurnItemId(TurnItemId.make("tool:html-1"))).toBe(
+      "triage-card:output:tool:html-1",
+    );
     expect(botTriageCardMessageId("msg:1#0")).toBe("triage-card:msg:1#0");
   });
 });
@@ -147,7 +151,15 @@ describe("botTriageFeedFilter", () => {
     userMessageId: MessageId.make(`prompt:${id}`),
   });
   const prompt = (id: string, createdBy: "user" | "agent") => ({
-    item: { type: "user_message", createdBy, messageId: MessageId.make(`prompt:${id}`) },
+    item: {
+      type: "user_message",
+      runId: RunId.make(id),
+      createdBy,
+      messageId: MessageId.make(`prompt:${id}`),
+    },
+  });
+  const notification = (id: string) => ({
+    item: { type: "notification", runId: RunId.make(id) },
   });
   const bot = (items: ReadonlyArray<OrchestrationV2BotTriageItem>) => ({
     instructions: "",
@@ -239,6 +251,57 @@ describe("botTriageFeedFilter", () => {
     const suppressedFirst = botTriageFeedFilter(emptyConfig, suppressedProjection);
     expect([...(suppressedFirst?.hiddenRunIds ?? [])]).toEqual(["suppressed-wake"]);
     expect(botTriageFeedFilter(emptyConfig, { ...suppressedProjection })).toBe(suppressedFirst);
+  });
+
+  it("hides live notification wakes only when items are waiting, never user runs or caught-up wakes", () => {
+    const waitingConfig = bot([item("waiting", 0, "waiting")]);
+    const queuedProjection = {
+      runs: [
+        run("waiting", 1, "completed"),
+        run("user-with-notif", 2, "running"),
+        run("notif-running", 3, "running"),
+        run("notif-arriving", 4, "completed"),
+      ],
+      visibleTurnItems: [
+        prompt("waiting", "agent"),
+        prompt("user-with-notif", "user"),
+        notification("user-with-notif"),
+        notification("notif-running"),
+        notification("notif-arriving"),
+      ],
+    };
+    const queuedFilter = botTriageFeedFilter(waitingConfig, queuedProjection);
+    expect([...(queuedFilter?.hiddenRunIds ?? [])].toSorted()).toEqual([
+      "notif-arriving",
+      "notif-running",
+      "waiting",
+    ]);
+    // Stable WeakMap reference while notification wake transitions from running to un-ingested completed.
+    expect(
+      botTriageFeedFilter(waitingConfig, {
+        ...queuedProjection,
+        runs: [
+          run("waiting", 1, "completed"),
+          run("user-with-notif", 2, "running"),
+          run("notif-running", 3, "completed"),
+          run("notif-arriving", 4, "completed"),
+        ],
+      }),
+    ).toBe(queuedFilter);
+
+    // Caught-up bot threads do not hide live/un-ingested wakes (avoiding flash/flicker on 1-card wakes).
+    const caughtUpConfig = bot([]);
+    const caughtUpProjection = {
+      runs: [
+        { ...run("old-suppressed", 1, "completed"), triageSuppressed: true as const },
+        run("live-notif-wake", 2, "running"),
+        run("live-agent-wake", 3, "running"),
+      ],
+      visibleTurnItems: [notification("live-notif-wake"), prompt("live-agent-wake", "agent")],
+    };
+    const caughtUpFirst = botTriageFeedFilter(caughtUpConfig, caughtUpProjection);
+    expect([...(caughtUpFirst?.hiddenRunIds ?? [])]).toEqual(["old-suppressed"]);
+    expect(botTriageFeedFilter(caughtUpConfig, { ...caughtUpProjection })).toBe(caughtUpFirst);
   });
 });
 
