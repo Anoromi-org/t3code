@@ -1,5 +1,6 @@
 import {
   CommandId,
+  effectiveThreadBot,
   ProviderDriverKind,
   type RunId,
   idleCompactionOf,
@@ -3776,6 +3777,10 @@ const make = Effect.gen(function* () {
                       text: request.prompt,
                       attachments: [],
                     };
+              const shouldAutoWatch =
+                parent.thread.archivedAt === null &&
+                parent.thread.deletedAt === null &&
+                effectiveThreadBot(parent.thread) !== undefined;
               const created = yield* threadManagement
                 .dispatch({
                   type: "thread.create",
@@ -3797,7 +3802,9 @@ const make = Effect.gen(function* () {
                   ...(parent.thread.linkOrigin === undefined
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),
-                  ...(initialMessage === undefined ? {} : { initialMessage }),
+                  // Defer starting a bot-created thread until watch ownership is persisted so
+                  // fast failures or completions cannot race ahead of BotWatchReactor.
+                  ...(initialMessage === undefined || shouldAutoWatch ? {} : { initialMessage }),
                 })
                 .pipe(
                   Effect.mapError((error) =>
@@ -3807,6 +3814,25 @@ const make = Effect.gen(function* () {
                     ),
                   ),
                 );
+              if (shouldAutoWatch) {
+                yield* threadManagement
+                  .dispatch({
+                    type: "thread.bot.watchlist.update",
+                    commandId: CommandId.make(`bot-launch-watch:${parent.thread.id}:${threadId}`),
+                    threadId: parent.thread.id,
+                    action: "watch",
+                    targetThreadId: threadId,
+                  })
+                  .pipe(
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning("orchestrator-mcp.create-threads.auto-watch-failed", {
+                        botThreadId: parent.thread.id,
+                        launchedThreadId: threadId,
+                        cause,
+                      }),
+                    ),
+                  );
+              }
               // A receipt can appear after target resolution; use the committed thread's selection.
               const resolvedModelSelection = (yield* threadManagement
                 .getThreadRecords(threadId, [])

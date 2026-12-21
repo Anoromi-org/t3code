@@ -41,6 +41,7 @@ import {
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { Select, SelectItem, SelectPopup, SelectTrigger } from "./ui/select";
 import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
 import { toastManager } from "./ui/toast";
@@ -56,6 +57,7 @@ interface EnvironmentChoice {
 interface BotConfigFormProps {
   readonly editingThread: SidebarThreadSummary | null;
   readonly initialEnvironmentId: EnvironmentId | null;
+  readonly initialProjectId: ProjectId | null;
   readonly availableEnvironments: ReadonlyArray<EnvironmentChoice>;
   readonly allProjects: ReadonlyArray<EnvironmentProject>;
   readonly allThreads: ReadonlyArray<SidebarThreadSummary>;
@@ -65,6 +67,7 @@ interface BotConfigFormProps {
 function BotConfigForm({
   editingThread,
   initialEnvironmentId,
+  initialProjectId,
   availableEnvironments,
   allProjects,
   allThreads,
@@ -98,6 +101,11 @@ function BotConfigForm({
         );
 
   const [name, setName] = useState(() => editingThread?.title ?? "");
+  const [workspaceProjectId, setWorkspaceProjectId] = useState<ProjectId | null>(
+    () => editingThread?.projectId ?? initialProjectId ?? envProjects[0]?.id ?? null,
+  );
+  const activeWorkspaceProject =
+    envProjects.find((project) => project.id === workspaceProjectId) ?? envProjects[0] ?? null;
   const [instructions, setInstructions] = useState(() => editingThread?.bot?.instructions ?? "");
   const [triageQueueEnabled, setTriageQueueEnabled] = useState(
     () => editingThread?.bot?.triageQueueEnabled === true,
@@ -112,7 +120,8 @@ function BotConfigForm({
         ? [...editingThread.bot.subscription.projectIds]
         : [];
     }
-    return envProjects.length > 0 ? [envProjects[0]!.id] : [];
+    const defaultProjectId = initialProjectId ?? envProjects[0]?.id ?? null;
+    return defaultProjectId !== null ? [defaultProjectId] : [];
   });
   const [isSaving, setIsSaving] = useState(false);
 
@@ -121,7 +130,19 @@ function BotConfigForm({
     const nextProjects = allProjects.filter(
       (project) => !project.isScratch && project.environmentId === nextEnvironmentId,
     );
-    setSelectedProjectIds(nextProjects.length > 0 ? [nextProjects[0]!.id] : []);
+    const nextDefaultProjectId = nextProjects[0]?.id ?? null;
+    setWorkspaceProjectId(nextDefaultProjectId);
+    setSelectedProjectIds(nextDefaultProjectId !== null ? [nextDefaultProjectId] : []);
+  };
+
+  const handleWorkspaceProjectChange = (nextProjectId: ProjectId) => {
+    const previousProjectId = activeWorkspaceProject?.id ?? null;
+    setWorkspaceProjectId(nextProjectId);
+    setSelectedProjectIds((current) =>
+      current.length === 0 || (current.length === 1 && current[0] === previousProjectId)
+        ? [nextProjectId]
+        : current,
+    );
   };
 
   const toggleProject = (projectId: ProjectId) => {
@@ -205,18 +226,11 @@ function BotConfigForm({
       return;
     }
 
-    const fallbackProject =
-      (subscription.kind === "projects"
-        ? allProjects.find(
-            (project) =>
-              project.environmentId === targetEnvironmentId &&
-              project.id === subscription.projectIds[0],
-          )
-        : undefined) ??
-      envProjects[0] ??
+    const targetProject =
+      activeWorkspaceProject ??
       allProjects.find((project) => project.environmentId === targetEnvironmentId);
 
-    if (!fallbackProject) {
+    if (!targetProject) {
       toastManager.add({
         type: "error",
         title: gt`No project available`,
@@ -228,7 +242,7 @@ function BotConfigForm({
     const envConfig = serverConfigs.get(targetEnvironmentId);
     const envSettings = envConfig?.settings ?? null;
     const projectSettings = envSettings
-      ? resolveProjectSettings(envSettings, fallbackProject.id, fallbackProject)
+      ? resolveProjectSettings(envSettings, targetProject.id, targetProject)
       : null;
     const providers = envConfig?.providers ?? [];
     const firstEnabledProvider =
@@ -258,7 +272,7 @@ function BotConfigForm({
       environmentId: targetEnvironmentId,
       input: {
         threadId,
-        projectId: fallbackProject.id,
+        projectId: targetProject.id,
         title: trimmedName,
         modelSelection,
         runtimeMode: projectSettings?.settings.defaultRuntimeMode ?? "full-access",
@@ -370,6 +384,50 @@ function BotConfigForm({
               />
             </div>
 
+            {!isEditing && activeWorkspaceProject !== null ? (
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="bot-config-project">{gt`Project`}</Label>
+                <Select
+                  value={activeWorkspaceProject.id}
+                  disabled={isSaving || !canOperate}
+                  onValueChange={(nextValue) => {
+                    const matched = envProjects.find((project) => project.id === nextValue);
+                    if (matched) handleWorkspaceProjectChange(matched.id);
+                  }}
+                >
+                  <SelectTrigger
+                    id="bot-config-project"
+                    data-testid="bot-config-project-select"
+                    className="min-w-0"
+                  >
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                      <ProjectFavicon
+                        project={activeWorkspaceProject}
+                        className="size-4 shrink-0"
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {activeWorkspaceProject.title}
+                      </span>
+                    </span>
+                  </SelectTrigger>
+                  <SelectPopup className="w-(--anchor-width)">
+                    {envProjects.map((project) => (
+                      <SelectItem
+                        key={project.id}
+                        value={project.id}
+                        data-testid={`bot-config-project-option-${project.id}`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <ProjectFavicon project={project} className="size-4 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">{project.title}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </div>
+            ) : null}
+
             <div className="space-y-1.5">
               <Label htmlFor="bot-config-instructions">{gt`Instructions`}</Label>
               <Textarea
@@ -404,6 +462,13 @@ function BotConfigForm({
                   {gt`Manual only`}
                 </Toggle>
               </ToggleGroup>
+              <p className="text-xs text-muted-foreground" data-testid="bot-scope-description">
+                {subscriptionKind === "projects"
+                  ? gt`Wakes for threads in the selected projects unless another bot already watches them, plus its waiting list.`
+                  : subscriptionKind === "all_projects"
+                    ? gt`Wakes for threads in any project unless another bot already watches them, plus its waiting list.`
+                    : gt`Only wakes for threads on its waiting list, including threads it launches.`}
+              </p>
 
               {subscriptionKind === "projects" && envProjects.length > 0 ? (
                 <div className="min-w-0 divide-y divide-border/60 rounded-lg border border-border">
@@ -569,15 +634,16 @@ export function BotConfigDialog() {
   const projects = useProjects();
   const { environments } = useEnvironments();
   const allThreads = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
-  const activeRouteEnvironmentId = useRouterState({
+  const activeRouteRef = useRouterState({
     select: (state) => {
       for (let i = state.matches.length - 1; i >= 0; i -= 1) {
         const ref = resolveThreadRouteRef(state.matches[i]?.params ?? {});
-        if (ref) return ref.environmentId;
+        if (ref) return ref;
       }
       return null;
     },
   });
+  const activeRouteEnvironmentId = activeRouteRef?.environmentId ?? null;
 
   const editingThread =
     configBotRef === null
@@ -611,6 +677,27 @@ export function BotConfigDialog() {
     nonScratchProjects[0]?.environmentId ??
     projects[0]?.environmentId ??
     null;
+  const activeRouteThread =
+    activeRouteRef === null
+      ? null
+      : (allThreads.find(
+          (thread) =>
+            thread.environmentId === activeRouteRef.environmentId &&
+            thread.id === activeRouteRef.threadId,
+        ) ?? null);
+  const initialProjectId =
+    editingThread?.projectId ??
+    (activeRouteThread &&
+    activeRouteThread.environmentId === initialEnvironmentId &&
+    nonScratchProjects.some(
+      (project) =>
+        project.environmentId === initialEnvironmentId &&
+        project.id === activeRouteThread.projectId,
+    )
+      ? activeRouteThread.projectId
+      : null) ??
+    nonScratchProjects.find((project) => project.environmentId === initialEnvironmentId)?.id ??
+    null;
 
   const handleClose = () => {
     closeAddBotDialog();
@@ -634,6 +721,7 @@ export function BotConfigDialog() {
             key={formKey}
             editingThread={editingThread}
             initialEnvironmentId={initialEnvironmentId}
+            initialProjectId={initialProjectId}
             availableEnvironments={availableEnvironments}
             allProjects={projects}
             allThreads={allThreads}
