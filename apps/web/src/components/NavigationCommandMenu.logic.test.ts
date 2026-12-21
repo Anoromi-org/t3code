@@ -1,4 +1,5 @@
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -9,8 +10,13 @@ import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-searc
 
 import {
   buildNavigationCommandResults,
+  NAVIGATION_COMMAND_SCOPE_STORAGE_KEY,
+  parseNavigationCommandScope,
+  readNavigationCommandScope,
   resolveDraftProjectKeys,
+  resolveNavigationScopeArrowKey,
   resolveProjectDraftId,
+  writeNavigationCommandScope,
 } from "./NavigationCommandMenu.logic";
 
 const project = {
@@ -238,5 +244,190 @@ describe("buildNavigationCommandResults", () => {
         ),
       ).toEqual([]);
     }
+  });
+
+  it("separates regular threads and bot threads across threads and bots scopes", () => {
+    const botConfig: NonNullable<EnvironmentThreadShell["bot"]> = {
+      instructions: "Coordinate tasks",
+      subscription: { kind: "none" },
+      watchedThreadIds: [],
+      ignoredThreadIds: [],
+    };
+    const botThread = {
+      ...thread,
+      id: ThreadId.make("thread-bot"),
+      title: "T3code bot",
+      updatedAt: "2026-07-12T00:00:00.000Z",
+      bot: botConfig,
+    } as EnvironmentThreadShell;
+    const olderBotThread = {
+      ...botThread,
+      id: ThreadId.make("thread-bot-older"),
+      title: "Bonsai bot",
+      updatedAt: "2026-07-10T12:00:00.000Z",
+    } as EnvironmentThreadShell;
+    const delegatedBot = {
+      ...botThread,
+      id: ThreadId.make("thread-bot-delegated"),
+      title: "Delegated bot",
+      delegatedFrom: { environmentId: "env-remote", threadId: "remote-1" },
+    } as unknown as EnvironmentThreadShell;
+
+    const threadsScopeRecents = buildNavigationCommandResults({
+      query: "",
+      scope: "threads",
+      projects: [project],
+      threads: [thread, botThread, olderBotThread, delegatedBot],
+    });
+    expect(
+      threadsScopeRecents.map((item) => (item.type === "thread" ? item.thread.id : item.type)),
+    ).toEqual(["thread-bot-delegated", "thread-nav"]);
+
+    const botsScopeRecents = buildNavigationCommandResults({
+      query: "",
+      scope: "bots",
+      projects: [project],
+      threads: [thread, botThread, olderBotThread, delegatedBot],
+    });
+    expect(
+      botsScopeRecents.map((item) => (item.type === "thread" ? item.thread.id : item.type)),
+    ).toEqual(["thread-bot", "thread-bot-older"]);
+
+    const botsScopeSearch = buildNavigationCommandResults({
+      query: "Navigation",
+      scope: "bots",
+      projects: [project],
+      threads: [thread, botThread, olderBotThread],
+    });
+    expect(botsScopeSearch.every((item) => item.type === "thread")).toBe(true);
+    expect(
+      botsScopeSearch.map((item) => (item.type === "thread" ? item.thread.id : item.type)),
+    ).toEqual(["thread-bot", "thread-bot-older"]);
+
+    const threadsScopeSearch = buildNavigationCommandResults({
+      query: "bot",
+      scope: "threads",
+      projects: [project],
+      threads: [thread, botThread, olderBotThread],
+    });
+    expect(threadsScopeSearch).toEqual([]);
+  });
+
+  it("matches FTS5 content snippets only within the active scope", () => {
+    const botThread = {
+      ...thread,
+      id: ThreadId.make("thread-bot"),
+      title: "T3code bot",
+      bot: {
+        instructions: "Coordinate tasks",
+        subscription: { kind: "none" },
+        watchedThreadIds: [],
+        ignoredThreadIds: [],
+      },
+    } as EnvironmentThreadShell;
+    const contentSnippetByThreadKey = new Map([
+      [
+        threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
+        "needle in regular thread",
+      ],
+      [
+        threadSearchMatchKey({ environmentId: botThread.environmentId, threadId: botThread.id }),
+        "needle in bot thread",
+      ],
+    ]);
+
+    expect(
+      buildNavigationCommandResults({
+        query: "needle",
+        scope: "threads",
+        projects: [project],
+        threads: [thread, botThread],
+        contentSnippetByThreadKey,
+      }),
+    ).toMatchObject([{ type: "thread", title: "Fix command hotkeys" }]);
+
+    expect(
+      buildNavigationCommandResults({
+        query: "needle",
+        scope: "bots",
+        projects: [project],
+        threads: [thread, botThread],
+        contentSnippetByThreadKey,
+      }),
+    ).toMatchObject([{ type: "thread", title: "T3code bot" }]);
+  });
+});
+
+describe("resolveNavigationScopeArrowKey", () => {
+  it("switches immediately when the query is empty", () => {
+    expect(
+      resolveNavigationScopeArrowKey({
+        key: "ArrowRight",
+        scope: "threads",
+        queryLength: 0,
+        selectionStart: 0,
+        selectionEnd: 0,
+      }),
+    ).toEqual({ handled: true, nextScope: "bots" });
+    expect(
+      resolveNavigationScopeArrowKey({
+        key: "ArrowLeft",
+        scope: "bots",
+        queryLength: 0,
+        selectionStart: 0,
+        selectionEnd: 0,
+      }),
+    ).toEqual({ handled: true, nextScope: "threads" });
+  });
+
+  it("preserves caret movement inside text and switches at query boundaries", () => {
+    expect(
+      resolveNavigationScopeArrowKey({
+        key: "ArrowRight",
+        scope: "threads",
+        queryLength: 4,
+        selectionStart: 2,
+        selectionEnd: 2,
+      }),
+    ).toEqual({ handled: false, nextScope: "threads" });
+    expect(
+      resolveNavigationScopeArrowKey({
+        key: "ArrowLeft",
+        scope: "bots",
+        queryLength: 4,
+        selectionStart: 0,
+        selectionEnd: 4,
+      }),
+    ).toEqual({ handled: false, nextScope: "bots" });
+    expect(
+      resolveNavigationScopeArrowKey({
+        key: "ArrowRight",
+        scope: "threads",
+        queryLength: 4,
+        selectionStart: 4,
+        selectionEnd: 4,
+      }),
+    ).toEqual({ handled: true, nextScope: "bots" });
+    expect(
+      resolveNavigationScopeArrowKey({
+        key: "ArrowLeft",
+        scope: "bots",
+        queryLength: 4,
+        selectionStart: 0,
+        selectionEnd: 0,
+      }),
+    ).toEqual({ handled: true, nextScope: "threads" });
+  });
+});
+
+describe("navigation command scope storage", () => {
+  it("defaults invalid values to threads and tolerates missing/throwing storage", () => {
+    expect(parseNavigationCommandScope("bots")).toBe("bots");
+    expect(parseNavigationCommandScope("threads")).toBe("threads");
+    expect(parseNavigationCommandScope("unknown")).toBe("threads");
+    expect(parseNavigationCommandScope(null)).toBe("threads");
+    expect(NAVIGATION_COMMAND_SCOPE_STORAGE_KEY).toContain("navigation-command-scope");
+    expect(readNavigationCommandScope()).toBe("threads");
+    expect(() => writeNavigationCommandScope("bots")).not.toThrow();
   });
 });

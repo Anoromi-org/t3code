@@ -5035,6 +5035,9 @@ export type OrchestrationV2GetWorktreeThreadIdsInput =
  * before it, which shells that omit older settled threads leave out. Send that and the other extra
  * keys only to servers that advertise `shellOlderSettled`.
  */
+export const OrchestrationV2SearchBotFilter = Schema.Literals(["exclude", "only"]);
+export type OrchestrationV2SearchBotFilter = typeof OrchestrationV2SearchBotFilter.Type;
+
 export const OrchestrationV2SearchThreadsInput = Schema.Struct({
   ...OrchestrationSearchThreadsInput.fields,
   olderSettledBefore: Schema.optionalKey(IsoDateTime),
@@ -5043,6 +5046,8 @@ export const OrchestrationV2SearchThreadsInput = Schema.Struct({
   environmentLabel: Schema.optionalKey(Schema.String),
   /** Skips message search, for pickers that match titles only. */
   titlesOnly: Schema.optionalKey(Schema.Boolean),
+  /** Limits search to regular threads (`exclude`) or bot threads (`only`); omit for both. */
+  botFilter: Schema.optionalKey(OrchestrationV2SearchBotFilter),
 });
 export type OrchestrationV2SearchThreadsInput = typeof OrchestrationV2SearchThreadsInput.Type;
 

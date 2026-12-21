@@ -27,6 +27,7 @@ import { threadSearchPullRequests } from "@t3tools/shared/threadPullRequests";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import { getThreadSortTimestamp } from "./threadSort.ts";
+import { OrchestrationV2SearchBotFilter } from "@t3tools/contracts/orchestrationV2";
 
 /**
  * This client's own thread opens. Recents and palette ranking read them before the server echo
@@ -209,6 +210,7 @@ export const ThreadSearchScope = Schema.Struct({
   ),
   environmentLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   titlesOnly: Schema.optionalKey(Schema.Boolean),
+  botFilter: Schema.optionalKey(OrchestrationV2SearchBotFilter),
 });
 export type ThreadSearchScope = typeof ThreadSearchScope.Type;
 
@@ -310,6 +312,7 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
           options.getSearchAtom(environmentId, {
             query,
             ...(envProjectIds === undefined ? {} : { projectIds: envProjectIds }),
+            ...(scope.botFilter === undefined ? {} : { botFilter: scope.botFilter }),
             ...(before === null
               ? {}
               : {
