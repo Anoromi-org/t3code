@@ -13,6 +13,15 @@ import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientP
 
 let cachedApi: LocalApi | undefined;
 
+function navigateBlankExternalTab(opened: Window, url: string): void {
+  opened.opener = null;
+  const link = opened.document.createElement("a");
+  link.href = url;
+  link.rel = "noreferrer";
+  opened.document.body.append(link);
+  link.click();
+}
+
 export function createLocalApi(): LocalApi {
   return {
     dialogs: {
@@ -40,12 +49,7 @@ export function createLocalApi(): LocalApi {
         // blocked pop-up, then navigate it through a `noreferrer` link to keep our origin private.
         const opened = window.open("", "_blank");
         if (!opened) throw new Error(m(msg("Unable to open link.")));
-        opened.opener = null;
-        const link = opened.document.createElement("a");
-        link.href = url;
-        link.rel = "noreferrer";
-        opened.document.body.append(link);
-        link.click();
+        navigateBlankExternalTab(opened, url);
       },
       openSystemSettings: async (pane) => {
         const m = await getMessages();
@@ -106,4 +110,49 @@ export function ensureLocalApi(): LocalApi {
     throw new Error("Local API not found");
   }
   return api;
+}
+
+/**
+ * Opens an external URL that resolves asynchronously. On web, reserves a blank tab during the
+ * click gesture before awaiting resolution so browsers do not block the pop-up.
+ */
+export async function openDeferredExternalUrl(
+  resolveUrl: () => Promise<string | null>,
+  api: LocalApi | undefined = readLocalApi(),
+): Promise<void> {
+  if (!api) {
+    const m = await getMessages();
+    throw new Error(m(msg("Link opening is unavailable.")));
+  }
+  const reserveWebTab = typeof window !== "undefined" && !window.desktopBridge && api === cachedApi;
+  let pending: Window | null = null;
+  if (reserveWebTab) {
+    pending = window.open("", "_blank");
+    if (!pending) {
+      const m = await getMessages();
+      throw new Error(m(msg("Unable to open link.")));
+    }
+    pending.opener = null;
+  }
+  let url: string | null;
+  try {
+    url = await resolveUrl();
+  } catch (cause) {
+    pending?.close();
+    throw cause;
+  }
+  if (url === null) {
+    pending?.close();
+    return;
+  }
+  if (pending) {
+    if (!isWebUrl(url)) {
+      pending.close();
+      const m = await getMessages();
+      throw new Error(m(msg("Unable to open link.")));
+    }
+    navigateBlankExternalTab(pending, url);
+    return;
+  }
+  await api.shell.openExternal(url);
 }

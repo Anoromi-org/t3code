@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   mintUrl: vi.fn<() => Promise<string | null>>(),
   browserAssetMints: 0,
   openedBrowserUrls: [] as string[],
+  openedSystemBrowserUrls: [] as string[],
   diffWorkersReady: true,
 }));
 
@@ -131,6 +132,13 @@ vi.mock(import("~/browser/openFileInPreview"), async (original) => {
       if (result._tag === "Success") state.openedBrowserUrls.push(result.value.relativeUrl);
       return AsyncResult.success(undefined);
     }) as never,
+    openFileInSystemBrowser: (async (input: Parameters<typeof actual.openFileInSystemBrowser>[0]) =>
+      actual.openFileInSystemBrowser({
+        ...input,
+        openExternal: async (url) => {
+          state.openedSystemBrowserUrls.push(url);
+        },
+      })) as never,
   };
 });
 // The Word engine compiles a large WebAssembly bundle; these tests only need the URL it loads.
@@ -237,6 +245,7 @@ function setup() {
   state.assetUrlForRevision = null;
   state.assetResources = [];
   state.openedBrowserUrls = [];
+  state.openedSystemBrowserUrls = [];
   state.diffWorkersReady = true;
   let mints = 0;
   state.mintUrl.mockReset().mockImplementation(async () => `/assets/report.docx?mint=${++mints}`);
@@ -972,6 +981,24 @@ describe("open file in preview browser", () => {
 
     expect(state.openedBrowserUrls[1], "the second click reused the first signed URL").not.toBe(
       state.openedBrowserUrls[0],
+    );
+  });
+
+  it("opens HTML files in the system browser using the minted environment asset URL", async () => {
+    using _settings = setup();
+    state.file = {
+      relativePath: "page.html",
+      contents: "<h1>page</h1>",
+      byteLength: 13,
+      truncated: false,
+    };
+    await using screen = await render(filePreview("page.html"));
+    const button = screen.getByRole("button", { name: "Open in system browser" });
+
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(state.openedSystemBrowserUrls).toHaveLength(1));
+    expect(state.openedSystemBrowserUrls[0]).toMatch(
+      /^http:\/\/environment\.test\/api\/assets\/mint-\d+\/\/workspace\/page\.html$/,
     );
   });
 });
