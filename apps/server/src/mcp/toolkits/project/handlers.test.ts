@@ -540,6 +540,125 @@ it.effect("a worker launched by a thread starts with that thread's tool override
   ),
 );
 
+it.effect(
+  "an active bot auto-watches threads it launches via t3_thread_launch while non-bots and ineligible threads do not",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const botId = ThreadId.make("thread:manual-bot");
+        const launchedByBot: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const botHarness = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched: launchedByBot,
+          callerThread: {
+            ...liveThreadShell(botId, {
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              activeRunId: RunId.make("run:manual-bot"),
+            }),
+            projectId: ProjectId.make("project:client-target"),
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "claude-opus",
+            },
+            bot: {
+              instructions: "Coordinate experiments.",
+              subscription: { kind: "none" },
+              watchedThreadIds: [],
+              ignoredThreadIds: [],
+            },
+          },
+        });
+
+        const launchedResult = yield* botHarness.call("t3_thread_launch", {
+          projectId: botHarness.projectId,
+          title: "Experiment worker",
+          modelSelection: botHarness.modelSelection,
+          clientRequestId: "launch-exp-1",
+        });
+        const createdThreadId = launchedByBot[0]?.threadId;
+        expect(createdThreadId).toBeDefined();
+        expect(launchedResult.at(-1)?.result).toMatchObject({ threadId: createdThreadId });
+        expect(launchedByBot[0]?.watchByBotThreadId).toBe(botId);
+
+        // Retries still pass watchByBotThreadId so overlapping retries wait for watch registration;
+        // idempotency via commandId prevents re-watching after a deliberate unwatch.
+        yield* botHarness.call("t3_thread_launch", {
+          projectId: botHarness.projectId,
+          title: "Experiment worker",
+          modelSelection: botHarness.modelSelection,
+          clientRequestId: "launch-exp-1",
+        });
+        expect(launchedByBot[1]?.watchByBotThreadId).toBe(botId);
+
+        // Non-bot caller does not set watchByBotThreadId.
+        const launchedByNonBot: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const nonBotHarness = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched: launchedByNonBot,
+          callerThread: {
+            ...liveThreadShell(ThreadId.make("thread:regular"), {
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              activeRunId: RunId.make("run:regular"),
+            }),
+            projectId: ProjectId.make("project:client-target"),
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "claude-opus",
+            },
+          },
+        });
+        yield* nonBotHarness.call("t3_thread_launch", {
+          projectId: nonBotHarness.projectId,
+          title: "Regular worker",
+          modelSelection: nonBotHarness.modelSelection,
+        });
+        expect(launchedByNonBot[0]?.watchByBotThreadId).toBeUndefined();
+
+        // Ineligible subagent thread carrying legacy bot config does not set watchByBotThreadId.
+        const launchedBySubagent: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const subagentId = ThreadId.make("thread:legacy-subagent");
+        const subagentHarness = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched: launchedBySubagent,
+          callerThread: {
+            ...liveThreadShell(subagentId, {
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              activeRunId: RunId.make("run:subagent"),
+            }),
+            lineage: {
+              parentThreadId: botId,
+              relationshipToParent: "subagent",
+              rootThreadId: botId,
+            },
+            projectId: ProjectId.make("project:client-target"),
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "claude-opus",
+            },
+            bot: {
+              instructions: "Stale subagent bot config.",
+              subscription: { kind: "none" },
+              watchedThreadIds: [],
+              ignoredThreadIds: [],
+            },
+          },
+        });
+        yield* subagentHarness.call("t3_thread_launch", {
+          projectId: subagentHarness.projectId,
+          title: "Worker from subagent",
+          modelSelection: subagentHarness.modelSelection,
+        });
+        expect(launchedBySubagent[0]?.watchByBotThreadId).toBeUndefined();
+      }),
+    ),
+);
+
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>
   Effect.scoped(
     Effect.gen(function* () {

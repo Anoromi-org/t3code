@@ -14302,5 +14302,8 @@
   "bf679e0bb35c9cd2": "Otwórz następny element triage",
   "e15330d9a6b55fe7": "Nawigacja modalna",
   "a3f808434861d38c": "Poruszaj się po osi czasu i pasku bocznym, zaznaczaj zakresy i cytuj odpowiedzi asystenta bez odrywania rąk od klawiatury.",
-  "e7386258e3332763": "vim andrii-vim modalny skróty normalny wizualny cytowanie nawigacja klawiaturą"
+  "e7386258e3332763": "vim andrii-vim modalny skróty normalny wizualny cytowanie nawigacja klawiaturą",
+  "31e20d68f170d9b3": "Budzi się dla wątków w wybranych projektach, chyba że obserwuje je już inny bot, oraz dla wątków z listy oczekujących.",
+  "7e9fc3262da46d13": "Budzi się dla wątków w dowolnym projekcie, chyba że obserwuje je już inny bot, oraz dla wątków z listy oczekujących.",
+  "0ac810b46f5b8bc7": "Budzi się tylko dla wątków z listy oczekujących, w tym tych, które sam uruchamia."
 }

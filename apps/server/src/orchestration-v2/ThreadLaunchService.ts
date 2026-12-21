@@ -83,6 +83,7 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
@@ -154,6 +155,8 @@ export interface ThreadLaunchInput {
   readonly launchedFrom?: OrchestrationV2ThreadReference;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
+  /** Active bot thread that launched this thread and should watch it before preparation starts. */
+  readonly watchByBotThreadId?: ThreadId;
 }
 
 type PreparationInput = Pick<
@@ -1842,6 +1845,32 @@ const make = Effect.gen(function* () {
             threadId,
           )("Initial message was accepted without a durable run.");
         }
+      }
+
+      // Register the launching bot's watch before preparation forks. The deterministic commandId
+      // makes retries wait for an in-flight registration while staying a no-op after a later unwatch.
+      if (
+        input.watchByBotThreadId !== undefined &&
+        isListedThreadLineage(committedThread.lineage) &&
+        committedThread.delegatedFrom == null
+      ) {
+        yield* threads
+          .dispatch({
+            type: "thread.bot.watchlist.update",
+            commandId: CommandId.make(`bot-launch-watch:${input.watchByBotThreadId}:${threadId}`),
+            threadId: input.watchByBotThreadId,
+            action: "watch",
+            targetThreadId: threadId,
+          })
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("ThreadLaunchService.auto-watch-failed", {
+                botThreadId: input.watchByBotThreadId,
+                launchedThreadId: threadId,
+                cause,
+              }),
+            ),
+          );
       }
 
       // Fork preparation before the full projection read; it is only part of the reply.

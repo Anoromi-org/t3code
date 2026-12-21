@@ -13482,5 +13482,8 @@
   "162e646fc88baa7e": "Ver",
   "2769ade1e5eccf30": "Nuevo",
   "dc504548c03ee874": "Cola de triaje",
-  "cfa977e3d29c8496": "Muestra un tema de cada aviso a la vez; el resto espera en A continuación, por prioridad."
+  "cfa977e3d29c8496": "Muestra un tema de cada aviso a la vez; el resto espera en A continuación, por prioridad.",
+  "31e20d68f170d9b3": "Se activa con hilos en los proyectos seleccionados, salvo que otro bot ya los vigile, además de su lista de espera.",
+  "7e9fc3262da46d13": "Se activa con hilos en cualquier proyecto, salvo que otro bot ya los vigile, además de su lista de espera.",
+  "0ac810b46f5b8bc7": "Solo se activa con hilos de su lista de espera, incluidos los que inicia."
 }

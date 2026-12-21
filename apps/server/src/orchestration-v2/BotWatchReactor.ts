@@ -132,11 +132,27 @@ const make = Effect.gen(function* () {
       .pipe(Effect.catchCause(() => Effect.succeed([] as ReadonlyArray<OrchestrationV2AppThread>)));
     if (bots.length === 0) return;
 
-    for (const botThread of bots) {
+    const activeBots = bots.flatMap((botThread) => {
+      if (
+        botThread.id === sourceThread.id ||
+        botThread.archivedAt !== null ||
+        botThread.deletedAt !== null
+      ) {
+        return [];
+      }
       const botConfig = effectiveThreadBot(botThread);
-      if (botThread.id === sourceThread.id || botConfig === undefined) continue;
+      return botConfig === undefined ? [] : [{ thread: botThread, config: botConfig }];
+    });
+    if (activeBots.length === 0) return;
+
+    const isWatchedByActiveBot = activeBots.some(({ config }) =>
+      config.watchedThreadIds.includes(sourceThread.id),
+    );
+
+    for (const { thread: botThread, config: botConfig } of activeBots) {
       const match = botMatchesThread(botConfig, sourceThread);
       if (match === null) continue;
+      if (match === "subscribed" && isWatchedByActiveBot) continue;
 
       const relationshipNote =
         match === "watched"

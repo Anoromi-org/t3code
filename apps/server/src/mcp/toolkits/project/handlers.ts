@@ -69,6 +69,7 @@ import {
 } from "../../threadAccess.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
 import { type ProjectListRow, ProjectToolkit } from "./tools.ts";
+import { effectiveThreadBot } from "@t3tools/contracts/orchestrationV2";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
 
@@ -668,6 +669,15 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       }
       const launchedFrom = McpInvocationContext.callerThread(scope);
+      const watchByBotThreadId =
+        caller !== undefined &&
+        caller.archivedAt === null &&
+        caller.deletedAt === null &&
+        effectiveThreadBot(caller) !== undefined &&
+        input.delegatedFrom === undefined &&
+        input.workflowRun === undefined
+          ? caller.id
+          : undefined;
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
@@ -708,6 +718,7 @@ const launchesThread = McpToolAccess.startsThreads(
         ...(linkOrigin === undefined || input.workflowRun === undefined
           ? {}
           : { workflowRun: input.workflowRun }),
+        ...(watchByBotThreadId === undefined ? {} : { watchByBotThreadId }),
       }).pipe(
         Effect.mapError((error) => {
           if (error._tag === "AttachmentClaimError") {
@@ -769,7 +780,17 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const { scope, threads, caller } = yield* loadCaller();
         const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-        if (input.notifyOnCompletion === true && caller !== undefined && launched.runId !== null)
+        const isActiveBotCaller =
+          caller !== undefined &&
+          caller.archivedAt === null &&
+          caller.deletedAt === null &&
+          effectiveThreadBot(caller) !== undefined &&
+          input.delegatedFrom === undefined &&
+          input.workflowRun === undefined;
+        const shouldNotifyRemoteLaunch =
+          input.notifyOnCompletion === true ||
+          (input.notifyOnCompletion !== false && isActiveBotCaller);
+        if (shouldNotifyRemoteLaunch && caller !== undefined && launched.runId !== null)
           yield* notifyWhenLaunchEnds(
             {
               callerId: caller.id,

@@ -197,6 +197,7 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { effectiveThreadBot } from "@t3tools/contracts/orchestrationV2";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -4076,6 +4077,10 @@ const make = Effect.gen(function* () {
                       text: request.prompt,
                       attachments: [],
                     };
+              const shouldAutoWatch =
+                parent.thread.archivedAt === null &&
+                parent.thread.deletedAt === null &&
+                effectiveThreadBot(parent.thread) !== undefined;
               const created = yield* threadManagement
                 .dispatch({
                   type: "thread.create",
@@ -4098,7 +4103,9 @@ const make = Effect.gen(function* () {
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),
                   launchedFrom: { threadId: scope.thread.threadId },
-                  ...(initialMessage === undefined ? {} : { initialMessage }),
+                  // Defer starting a bot-created thread until watch ownership is persisted so
+                  // fast failures or completions cannot race ahead of BotWatchReactor.
+                  ...(initialMessage === undefined || shouldAutoWatch ? {} : { initialMessage }),
                 })
                 .pipe(
                   Effect.mapError((error) =>
@@ -4108,6 +4115,25 @@ const make = Effect.gen(function* () {
                     ),
                   ),
                 );
+              if (shouldAutoWatch) {
+                yield* threadManagement
+                  .dispatch({
+                    type: "thread.bot.watchlist.update",
+                    commandId: CommandId.make(`bot-launch-watch:${parent.thread.id}:${threadId}`),
+                    threadId: parent.thread.id,
+                    action: "watch",
+                    targetThreadId: threadId,
+                  })
+                  .pipe(
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning("orchestrator-mcp.create-threads.auto-watch-failed", {
+                        botThreadId: parent.thread.id,
+                        launchedThreadId: threadId,
+                        cause,
+                      }),
+                    ),
+                  );
+              }
               // A receipt can appear after target resolution; use the committed thread's selection.
               const resolvedModelSelection = (yield* threadManagement
                 .getThreadRecords(threadId, [])

@@ -13541,5 +13541,8 @@
   "162e646fc88baa7e": "Aperçu",
   "2769ade1e5eccf30": "Nouveau",
   "dc504548c03ee874": "File de tri",
-  "cfa977e3d29c8496": "Affiche un sujet de chaque réveil à la fois ; le reste attend dans À suivre, par priorité."
+  "cfa977e3d29c8496": "Affiche un sujet de chaque réveil à la fois ; le reste attend dans À suivre, par priorité.",
+  "31e20d68f170d9b3": "Se réveille pour les fils des projets sélectionnés, sauf si un autre bot les suit déjà, ainsi que sa liste d’attente.",
+  "7e9fc3262da46d13": "Se réveille pour les fils de n’importe quel projet, sauf si un autre bot les suit déjà, ainsi que sa liste d’attente.",
+  "0ac810b46f5b8bc7": "Se réveille uniquement pour les fils de sa liste d’attente, y compris ceux qu’il lance."
 }

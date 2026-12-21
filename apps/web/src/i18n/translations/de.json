@@ -13736,5 +13736,8 @@
   "162e646fc88baa7e": "Vorschau",
   "2769ade1e5eccf30": "Neu",
   "dc504548c03ee874": "Triage-Warteschlange",
-  "cfa977e3d29c8496": "Zeigt pro Weckruf ein Thema; der Rest wartet in „Als Nächstes“, höchste Priorität zuerst."
+  "cfa977e3d29c8496": "Zeigt pro Weckruf ein Thema; der Rest wartet in „Als Nächstes“, höchste Priorität zuerst.",
+  "31e20d68f170d9b3": "Wacht bei Threads in den ausgewählten Projekten auf, sofern sie nicht schon ein anderer Bot beobachtet, plus seiner Warteliste.",
+  "7e9fc3262da46d13": "Wacht bei Threads in jedem Projekt auf, sofern sie nicht schon ein anderer Bot beobachtet, plus seiner Warteliste.",
+  "0ac810b46f5b8bc7": "Wacht nur bei Threads auf seiner Warteliste auf, einschließlich selbst gestarteter Threads."
 }

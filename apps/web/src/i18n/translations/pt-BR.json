@@ -13442,5 +13442,8 @@
   "162e646fc88baa7e": "Espiar",
   "2769ade1e5eccf30": "Novo",
   "dc504548c03ee874": "Fila de triagem",
-  "cfa977e3d29c8496": "Mostra um tópico de cada despertar por vez; o resto aguarda em A seguir, por prioridade."
+  "cfa977e3d29c8496": "Mostra um tópico de cada despertar por vez; o resto aguarda em A seguir, por prioridade.",
+  "31e20d68f170d9b3": "Acorda para threads nos projetos selecionados, a menos que outro bot já as acompanhe, além da lista de espera.",
+  "7e9fc3262da46d13": "Acorda para threads em qualquer projeto, a menos que outro bot já as acompanhe, além da lista de espera.",
+  "0ac810b46f5b8bc7": "Só acorda para threads na lista de espera, incluindo as que ele mesmo inicia."
 }

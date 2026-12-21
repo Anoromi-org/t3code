@@ -1136,3 +1136,87 @@ it.live(
       }),
     ),
 );
+
+it.live(
+  "registers watchByBotThreadId before background preparation runs and does not re-watch on retry",
+  () =>
+    withGitRepo("launch-bot-watch-", ({ repo }) =>
+      Effect.gen(function* () {
+        const botId = ThreadId.make("thread:launch-manual-bot");
+        const launchedThreadId = ThreadId.make("thread:launch-bot-worker");
+        const setupEntered = yield* Deferred.make<void>();
+        const releaseSetup = yield* Deferred.make<void>();
+        const fixture = makeLaunchFixture({
+          workspaceRoot: repo,
+          runSetup: () =>
+            Deferred.succeed(setupEntered, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseSetup)),
+              Effect.as({ status: "no-script" as const }),
+            ),
+        });
+
+        yield* Effect.gen(function* () {
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const launches = yield* ThreadLaunch.ThreadLaunchService;
+          yield* threads.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("cmd:create-bot"),
+            threadId: botId,
+            projectId,
+            title: "Manual Bot",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            bot: {
+              instructions: "Run experiments.",
+              subscription: { kind: "none" },
+              watchedThreadIds: [],
+              ignoredThreadIds: [],
+            },
+            createdBy: "user",
+            creationSource: "web",
+          });
+
+          const launchInput: ThreadLaunch.ThreadLaunchInput = {
+            commandId: CommandId.make("cmd:launch-by-bot"),
+            threadId: launchedThreadId,
+            projectId,
+            title: "Experiment 1",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            workspaceStrategy: { type: "worktree", baseRef: "main" },
+            initialMessage: {
+              messageId: MessageId.make("msg:launch-by-bot"),
+              senderThreadId: botId,
+              text: "Run experiment 1",
+              attachments: [],
+            },
+            createdBy: "agent",
+            creationSource: "mcp",
+            watchByBotThreadId: botId,
+          };
+
+          const launched = yield* launches.launch(launchInput);
+          yield* Deferred.await(setupEntered);
+          const botDuringPreparation = yield* threads.getThreadShell(botId);
+          assert.include(botDuringPreparation?.bot?.watchedThreadIds ?? [], launched.threadId);
+          yield* Deferred.succeed(releaseSetup, undefined);
+
+          // Unwatch and retry the same launch commandId; retry must not re-add it.
+          yield* threads.dispatch({
+            type: "thread.bot.watchlist.update",
+            commandId: CommandId.make("cmd:unwatch-worker"),
+            threadId: botId,
+            action: "unwatch",
+            targetThreadId: launched.threadId,
+          });
+          yield* launches.launch(launchInput);
+          const botAfterRetry = yield* threads.getThreadShell(botId);
+          assert.notInclude(botAfterRetry?.bot?.watchedThreadIds ?? [], launched.threadId);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+    ),
+);

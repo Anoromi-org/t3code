@@ -14205,7 +14205,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ORDER BY updated_at DESC, thread_id ASC
         `;
         const threads = yield* Effect.forEach(rows, (row) => decodeThreadPayload(row.payload_json));
-        return threads.filter((thread) => effectiveThreadBot(thread) !== undefined);
+        return threads.filter(
+          (thread) =>
+            thread.archivedAt === null &&
+            thread.deletedAt === null &&
+            effectiveThreadBot(thread) !== undefined,
+        );
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );

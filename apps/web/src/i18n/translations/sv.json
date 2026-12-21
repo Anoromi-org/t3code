@@ -13222,5 +13222,8 @@
   "bf679e0bb35c9cd2": "Öppna nästa triageobjekt",
   "e15330d9a6b55fe7": "Modal navigering",
   "a3f808434861d38c": "Navigera i tidslinjen och sidofältet, markera intervall och citera assistentsvar utan att lämna tangentbordet.",
-  "e7386258e3332763": "vim andrii-vim modal tangentuppsättning normal visuell citera tangentbordsnavigering"
+  "e7386258e3332763": "vim andrii-vim modal tangentuppsättning normal visuell citera tangentbordsnavigering",
+  "31e20d68f170d9b3": "Vaknar för trådar i valda projekt om ingen annan bot redan bevakar dem, samt trådar på sin väntelista.",
+  "7e9fc3262da46d13": "Vaknar för trådar i alla projekt om ingen annan bot redan bevakar dem, samt trådar på sin väntelista.",
+  "0ac810b46f5b8bc7": "Vaknar bara för trådar på sin väntelista, inklusive trådar den själv startar."
 }
