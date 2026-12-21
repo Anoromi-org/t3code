@@ -7,6 +7,7 @@ import { selectLatestSubagentsByChildThread } from "@t3tools/client-runtime/stat
 import {
   normalizeSubagentStatus,
   reconcileProjectedSubagentWithShell,
+  shellSubagentStatus,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   isAtomCommandInterrupted,
@@ -287,10 +288,7 @@ export default function SideThreadPane(props: {
     : reconciledSubagent !== null
       ? normalizeSubagentStatus(reconciledSubagent.status)
       : timingSource !== null
-        ? normalizeSubagentStatus(
-            timingSource.activityRunStatus ??
-              (timingSource.status === "queued" ? "pending" : timingSource.status),
-          )
+        ? shellSubagentStatus(timingSource)
         : null;
   const subagentRunning = subagentStatus !== null && isOrchestrationV2WorkActive(subagentStatus);
   const subagentProviderInstanceId =

@@ -11,6 +11,8 @@ import {
   deriveThreadSubagentsOverview,
   deriveThreadTurnSubagents,
   hasAnyThreadSubagents,
+  isSubagentShellActive,
+  reconcileProjectedSubagentWithShell,
   resolveSubagentPillSegment,
   resolveSubagentStopTarget,
 } from "./threadSubagents.ts";
@@ -559,5 +561,103 @@ describe("deriveThreadSubagentsOverview", () => {
     });
     expect(overview.totalCount).toBe(4);
     expect(overview.settledCount).toBe(3);
+  });
+});
+
+describe("background-work subagent activity", () => {
+  it("treats a completed subagent shell with completion-holding background work as active/waiting across overview and reconciliation", () => {
+    const parentId = ThreadId.make("parent");
+    const waitingChildId = ThreadId.make("child-waiting");
+    const daemonChildId = ThreadId.make("child-daemon");
+    const settledChildId = ThreadId.make("child-settled");
+    const updatedAt = at("2026-06-20T00:00:10.000Z");
+
+    const baseShell = (id: ThreadId, overrides: Record<string, unknown>) =>
+      ({
+        id,
+        title: id,
+        status: "completed",
+        activityRunStatus: null,
+        activityRunStartedAt: null,
+        latestRunRequestedAt: at("2026-06-20T00:00:00.000Z"),
+        latestRunStartedAt: at("2026-06-20T00:00:01.000Z"),
+        latestRunCompletedAt: updatedAt,
+        pendingBackgroundTasks: [],
+        pendingRuntimeRequest: null,
+        archivedAt: null,
+        settledOverride: null,
+        createdAt: at("2026-06-20T00:00:00.000Z"),
+        updatedAt,
+        forkedFrom: null,
+        lineage: {
+          rootThreadId: parentId,
+          parentThreadId: parentId,
+          relationshipToParent: "subagent",
+        },
+        ...overrides,
+      }) as never;
+
+    const waitingShell = baseShell(waitingChildId, {
+      pendingBackgroundTasks: [{ taskId: "nested-sub", kind: "subagent" }],
+    });
+    const daemonShell = baseShell(daemonChildId, {
+      pendingBackgroundTasks: [{ taskId: "dev-server", kind: "command" }],
+    });
+    const settledShell = baseShell(settledChildId, {
+      settledOverride: "settled",
+      pendingBackgroundTasks: [{ taskId: "nested-settled", kind: "subagent" }],
+    });
+
+    expect(isSubagentShellActive(waitingShell)).toBe(true);
+    expect(isSubagentShellActive(daemonShell)).toBe(false);
+    expect(isSubagentShellActive(settledShell)).toBe(false);
+
+    const completedAgent = subagent({
+      id: "agent-waiting",
+      threadId: parentId,
+      childThreadId: waitingChildId,
+      status: "completed",
+      completedAt: updatedAt,
+      updatedAt,
+    });
+    const reconciled = reconcileProjectedSubagentWithShell(completedAgent, waitingShell);
+    expect(reconciled.status).toBe("waiting");
+    expect(reconciled.startedAt).toBeNull();
+    expect(reconciled.completedAt).toBeNull();
+
+    const overview = deriveThreadSubagentsOverview({
+      currentThreadId: parentId,
+      projection: {
+        runs: [finishedRun],
+        subagents: [
+          completedAgent,
+          subagent({
+            id: "agent-daemon",
+            threadId: parentId,
+            childThreadId: daemonChildId,
+            status: "completed",
+            completedAt: updatedAt,
+            updatedAt,
+          }),
+          subagent({
+            id: "agent-settled",
+            threadId: parentId,
+            childThreadId: settledChildId,
+            status: "completed",
+            completedAt: updatedAt,
+            updatedAt,
+          }),
+        ],
+      },
+      shells: [waitingShell, daemonShell, settledShell],
+    });
+
+    expect(overview.liveCount).toBe(1);
+    expect(overview.settledCount).toBe(2);
+    expect(overview.rows.map((row) => [row.childThreadId, row.status, row.active])).toEqual([
+      [waitingChildId, "waiting", true],
+      [daemonChildId, "completed", false],
+      [settledChildId, "completed", false],
+    ]);
   });
 });

@@ -7,6 +7,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import type { ThreadStructure } from "./models.ts";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 export type ThreadRelationshipKind = "parent" | "fork" | "subagent" | "transfer";
 
@@ -33,6 +34,64 @@ export interface ThreadRelationshipWalkRow {
   readonly fromThreadId: ThreadId;
   readonly depth: number;
   readonly edge: ThreadRelationshipEdge;
+}
+
+export interface ThreadShellLiveStatusSource {
+  readonly status: string | null;
+  readonly activityRunStatus?: string | null | undefined;
+  readonly blockedOnThreadWait?: boolean | undefined;
+  readonly pendingBackgroundTasks?:
+    | OrchestrationV2ThreadShell["pendingBackgroundTasks"]
+    | undefined;
+  readonly pendingRuntimeRequest?: OrchestrationV2ThreadShell["pendingRuntimeRequest"] | undefined;
+  readonly archivedAt?: OrchestrationV2ThreadShell["archivedAt"] | undefined;
+  readonly settledOverride?: OrchestrationV2ThreadShell["settledOverride"] | undefined;
+}
+
+export function isThreadShellArchivedOrSettled(
+  shell: Pick<ThreadShellLiveStatusSource, "archivedAt" | "settledOverride">,
+): boolean {
+  return shell.archivedAt != null || shell.settledOverride === "settled";
+}
+
+export function resolveThreadShellLiveRunStatus(
+  shell: Pick<ThreadShellLiveStatusSource, "activityRunStatus" | "status">,
+): string | null {
+  return (
+    shell.activityRunStatus ??
+    (shell.status === "queued" ||
+    shell.status === "preparing" ||
+    shell.status === "starting" ||
+    shell.status === "running" ||
+    shell.status === "waiting"
+      ? shell.status
+      : null)
+  );
+}
+
+/**
+ * Returns the active/waiting status for a thread shell when it has a live run, a pending runtime
+ * request, or completion-holding background work (such as running subagents), or `null` otherwise.
+ */
+export function resolveThreadShellLiveStatus(shell: ThreadShellLiveStatusSource): string | null {
+  const archivedOrSettled = isThreadShellArchivedOrSettled(shell);
+  if (
+    !archivedOrSettled &&
+    shell.pendingRuntimeRequest != null &&
+    shell.pendingRuntimeRequest.kind !== "auth_refresh"
+  ) {
+    return "waiting";
+  }
+  const liveRunStatus = resolveThreadShellLiveRunStatus(shell);
+  if (liveRunStatus !== null) {
+    return liveRunStatus === "running" && shell.blockedOnThreadWait === true
+      ? "waiting"
+      : liveRunStatus;
+  }
+  if (!archivedOrSettled && backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])) {
+    return "waiting";
+  }
+  return null;
 }
 
 export function resolveMergeBackTargetThreadId(
@@ -128,7 +187,7 @@ export function deriveThreadRelationshipGraph(input: {
       sourceThreadId: parentThreadId,
       targetThreadId: thread.id,
       kind: thread.lineage.relationshipToParent === "subagent" ? "subagent" : "fork",
-      status: thread.activityRunStatus ?? thread.status,
+      status: resolveThreadShellLiveStatus(thread) ?? thread.status,
     });
   }
 
@@ -137,12 +196,13 @@ export function deriveThreadRelationshipGraph(input: {
     const latestByChildId = selectLatestSubagentsByChildThread(input.projection.subagents);
     for (const [childThreadId, subagent] of latestByChildId) {
       const child = threadsById.get(childThreadId);
+      const childLiveStatus = child === undefined ? null : resolveThreadShellLiveStatus(child);
       addEdge({
         sourceThreadId: ownerThreadId,
         targetThreadId: childThreadId,
         kind: "subagent",
         status:
-          child?.activityRunStatus ??
+          childLiveStatus ??
           (child?.latestRunId != null && !isOrchestrationV2WorkActive(subagent.status)
             ? child.status
             : orchestrationV2SubagentDisplayStatus(subagent)),
@@ -201,7 +261,7 @@ export function threadRelationshipRowStatus(
     return row.edge.status;
   }
   const thread = graph.nodes.get(row.threadId)?.thread;
-  return thread?.activityRunStatus ?? thread?.status ?? null;
+  return thread ? (resolveThreadShellLiveStatus(thread) ?? thread.status) : null;
 }
 
 function threadCreatedAtMillis(node: ThreadRelationshipNode | undefined): number | null {
