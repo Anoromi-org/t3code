@@ -543,6 +543,10 @@ export function readEnvironmentThreadsWithFamily(environmentId: EnvironmentId, t
   );
 }
 
+export function readAssistantMessageText(ref: ScopedThreadRef, itemId: string): string | null {
+  return appAtomRegistry.get(environmentThreadDetails.assistantMessageTextAtom(ref, itemId));
+}
+
 export function readThreadCheckpointSummaries(ref: ScopedThreadRef) {
   return appAtomRegistry.get(environmentThreadDetails.checkpointSummariesAtom(ref));
 }

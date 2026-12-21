@@ -314,7 +314,7 @@ export function scheduleFromDraft(
     type: "fixed_time",
     timeOfDay: draft.timeOfDay,
     ...(selectedEveryDay ? {} : { weekdays: [...draft.weekdays].toSorted() }),
-    ...(draft.catchUp ? { catchUp: true } : {}),
+    catchUp: draft.catchUp,
   };
 }
 

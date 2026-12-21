@@ -145,7 +145,11 @@ describe("fixed-time scheduled tasks", () => {
       ...legacyTask,
       schedule: { type: "fixed_time", timeOfDay: "14:30" },
     });
-    expect(scheduleFromDraft(draft)).toEqual({ type: "fixed_time", timeOfDay: "14:30" });
+    expect(scheduleFromDraft(draft)).toEqual({
+      type: "fixed_time",
+      timeOfDay: "14:30",
+      catchUp: false,
+    });
     // A native time input reports "" when it is cleared or only partly filled.
     expect(scheduleFromDraft({ ...draft, timeOfDay: "" })).toBeNull();
   });
@@ -171,6 +175,7 @@ describe("fixed-time scheduled tasks", () => {
       type: "fixed_time",
       timeOfDay: "09:00",
       weekdays: [1, 2, 3, 4, 5],
+      catchUp: false,
     });
     expect(
       scheduleLabel({ type: "fixed_time", timeOfDay: "09:00", catchUp: true }, "24-hour"),

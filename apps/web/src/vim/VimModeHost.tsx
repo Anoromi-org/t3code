@@ -3,7 +3,12 @@ import { openCommandPalette } from "~/commandPaletteBus";
 import { useClientSettings } from "~/hooks/useSettings";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { isMacPlatform } from "~/lib/utils";
-import { getChatVimBridge, getSidebarVimBridge, getThreadFindVimBridge } from "./vimActionsBridge";
+import {
+  getChatVimBridge,
+  getSidebarVimBridge,
+  getThreadFindVimBridge,
+  getTimelineVimBridge,
+} from "./vimActionsBridge";
 import {
   clearThreadComposerFocusSuppression,
   createVimKeyEngine,
@@ -105,11 +110,20 @@ function ActiveVimModeHost({ keyset }: { readonly keyset: VimActiveKeyset }) {
     });
   };
 
-  const cyclePane = (direction: 1 | -1) => {
+  const hasTimelineSurface = () =>
+    getTimelineVimBridge(view) !== null ||
+    doc.querySelector('[data-assistant-citation-viewport="true"]') !== null;
+
+  const availablePanes = (): VimPane[] => {
     const panes: VimPane[] = [];
     if (findAppSidebarElement(doc) !== null) panes.push("sidebar");
-    panes.push("timeline");
+    if (hasTimelineSurface()) panes.push("timeline");
     if (isDetailsPaneVisible(doc)) panes.push("details");
+    return panes;
+  };
+
+  const cyclePane = (direction: 1 | -1) => {
+    const panes = availablePanes();
     if (panes.length <= 1) return;
 
     const current = runtimeStore.get().pane;
@@ -126,17 +140,21 @@ function ActiveVimModeHost({ keyset }: { readonly keyset: VimActiveKeyset }) {
     else enterTimeline();
   };
 
+  const canCyclePanes = () => hasTimelineSurface() && availablePanes().length > 1;
+
   const globalCommands: ReadonlyArray<VimCommand> = [
     {
       id: "gotoSidebar",
       group: "panes",
       keys: ["g s"],
+      enabled: () => findAppSidebarElement(doc) !== null || getSidebarVimBridge(view) !== null,
       run: enterSidebar,
     },
     {
       id: "gotoTimeline",
       group: "panes",
       keys: ["g c"],
+      enabled: hasTimelineSurface,
       run: () => {
         clearSidebarHighlight();
         enterTimeline();
@@ -146,24 +164,28 @@ function ActiveVimModeHost({ keyset }: { readonly keyset: VimActiveKeyset }) {
       id: "gotoDetails",
       group: "panes",
       keys: ["g d"],
+      enabled: () => getChatVimBridge(view) !== null,
       run: enterDetails,
     },
     {
       id: "paneNext",
       group: "panes",
       keys: ["Tab"],
+      enabled: canCyclePanes,
       run: () => cyclePane(1),
     },
     {
       id: "panePrevious",
       group: "panes",
       keys: ["Shift+Tab"],
+      enabled: canCyclePanes,
       run: () => cyclePane(-1),
     },
     {
       id: "insert",
       group: "select",
       keys: ["i", "a"],
+      enabled: () => getChatVimBridge(view) !== null,
       run: () => {
         clearThreadComposerFocusSuppression();
         clearTimelineHighlight();
@@ -177,6 +199,9 @@ function ActiveVimModeHost({ keyset }: { readonly keyset: VimActiveKeyset }) {
       group: "app",
       keys: [":"],
       run: () => {
+        if (view !== window) {
+          void window.desktopBridge?.revealWindow().catch(() => undefined);
+        }
         openCommandPalette();
       },
     },
@@ -208,6 +233,9 @@ function ActiveVimModeHost({ keyset }: { readonly keyset: VimActiveKeyset }) {
       getKeyset: () => keyset,
       isMac: () => isMacPlatform(navigator.platform),
       onEscapeEditable: (editable, event) => {
+        if (editable.closest("[data-side-chat-pane]")) {
+          return false;
+        }
         if (editable.closest("[data-thread-find-bar]")) {
           event.preventDefault();
           event.stopPropagation();

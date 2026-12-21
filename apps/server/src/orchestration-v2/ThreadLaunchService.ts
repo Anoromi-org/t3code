@@ -1863,13 +1863,8 @@ const make = Effect.gen(function* () {
             targetThreadId: threadId,
           })
           .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("ThreadLaunchService.auto-watch-failed", {
-                botThreadId: input.watchByBotThreadId,
-                launchedThreadId: threadId,
-                cause,
-              }),
-            ),
+            Effect.tapError((error) => failPreparedRun(input, threadId, runId, error)),
+            Effect.mapError(mapError(input, "update-thread", threadId)),
           );
       }
 

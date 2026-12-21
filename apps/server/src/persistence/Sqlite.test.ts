@@ -79,6 +79,53 @@ it.effect("upgrades an existing database on a read-write worker connection", () 
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect("runs pending fork migrations when a database is already at BUILD_MIGRATION_HEAD", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-fork-head-" });
+    const dbPath = path.join(tempDir, "state.sqlite");
+
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+      yield* sql`DROP INDEX IF EXISTS orchestration_v2_projection_runs_triage_suppressed_idx`;
+      yield* sql`DROP INDEX IF EXISTS orchestration_v2_projection_turn_items_triage_card_idx`;
+      yield* sql`DELETE FROM t3code_fork_migrations WHERE kind = 'fork' AND key >= 5`;
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const indexes = yield* sql<{ readonly name: string }>`
+        SELECT name FROM sqlite_schema
+        WHERE type = 'index' AND name IN (
+          'orchestration_v2_projection_runs_triage_suppressed_idx',
+          'orchestration_v2_projection_turn_items_triage_card_idx'
+        )
+        ORDER BY name
+      `;
+      assert.deepStrictEqual(
+        indexes.map((row) => row.name),
+        [
+          "orchestration_v2_projection_runs_triage_suppressed_idx",
+          "orchestration_v2_projection_turn_items_triage_card_idx",
+        ],
+      );
+      const forkRows = yield* sql<{ readonly key: number }>`
+        SELECT key FROM t3code_fork_migrations WHERE kind = 'fork' ORDER BY key
+      `;
+      assert.deepStrictEqual(
+        forkRows.map((row) => row.key),
+        [1, 2, 3, 4, 5],
+      );
+    }).pipe(
+      Effect.provide(
+        SqlitePersistence.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer)),
+      ),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 const ownT3Home = Effect.fn(function* () {
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
   // An empty home, so no boot service installed on this machine is read.

@@ -8,10 +8,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   botTriageCardMessageId,
+  botTriageCardSourceMessageId,
   botTriageCardTurnItemId,
   botTriageFeedFilter,
   botTriageOutputTurnItemId,
   formatBotTriagePreview,
+  hasBotTriageMarkers,
   orderBotTriageQueue,
   parseBotTriageSections,
   resolveBotTriageSectionMarkdown,
@@ -92,6 +94,8 @@ describe("parseBotTriageSections", () => {
       "triage-card:output:tool:html-1",
     );
     expect(botTriageCardMessageId("msg:1#0")).toBe("triage-card:msg:1#0");
+    expect(botTriageCardSourceMessageId("triage-card:msg:1#0")).toBe("msg:1");
+    expect(botTriageCardSourceMessageId("msg:1")).toBeNull();
   });
 });
 
@@ -302,6 +306,44 @@ describe("botTriageFeedFilter", () => {
     const caughtUpFirst = botTriageFeedFilter(caughtUpConfig, caughtUpProjection);
     expect([...(caughtUpFirst?.hiddenRunIds ?? [])]).toEqual(["old-suppressed"]);
     expect(botTriageFeedFilter(caughtUpConfig, { ...caughtUpProjection })).toBe(caughtUpFirst);
+
+    // A wake steered by a human stays visible even while waiting items exist.
+    const steeredWakeProjection = {
+      runs: [run("r0", 1, "completed"), run("steered-wake", 2, "running")],
+      visibleTurnItems: [
+        prompt("steered-wake", "agent"),
+        {
+          item: {
+            type: "user_message",
+            runId: RunId.make("steered-wake"),
+            messageId: MessageId.make("m:human-steer"),
+            createdBy: "user" as const,
+          },
+        },
+      ],
+    };
+    const steeredFilter = botTriageFeedFilter(waitingConfig, steeredWakeProjection);
+    expect(steeredFilter?.hiddenRunIds.has(RunId.make("steered-wake"))).toBe(false);
+  });
+
+  it("preserves image-only sections with a fallback title and matches marker whitespace", () => {
+    const sections = parseBotTriageSections(
+      [
+        '<!--  t3:item priority="high" title="First" -->',
+        "Topic one",
+        "<!-- t3:item -->",
+        "![Architecture diagram](/tmp/arch.png)",
+        "<!-- t3:item -->",
+        "![](/tmp/raw.png)",
+      ].join("\n"),
+    );
+    expect(sections.map((section) => [section.sectionIndex, section.title])).toEqual([
+      [0, "First"],
+      [1, "Architecture diagram"],
+      [2, "Image"],
+    ]);
+    expect(hasBotTriageMarkers('<!--  t3:item priority="high" -->\nBody')).toBe(true);
+    expect(hasBotTriageMarkers("Mentions `<!-- t3:item` without closing")).toBe(false);
   });
 });
 

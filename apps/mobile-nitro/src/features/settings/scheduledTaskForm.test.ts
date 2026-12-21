@@ -126,6 +126,7 @@ describe("scheduleFromDraft", () => {
       type: "fixed_time",
       timeOfDay: "09:00",
       weekdays: [1, 2, 3, 4, 5],
+      catchUp: false,
     });
     expect(
       describeSchedule(

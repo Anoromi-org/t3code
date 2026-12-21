@@ -17,6 +17,7 @@ import {
   isDatabaseBusy,
   runMigrations,
 } from "./Migrations.ts";
+import { hasPendingForkMigrations } from "./Migrations/Fork/ForkMigrations.ts";
 import { missingDatabaseError } from "./databaseMigrationHead.ts";
 import { initializeV2Database } from "./initializeV2Database.ts";
 import * as ServerConfig from "../config.ts";
@@ -108,8 +109,11 @@ const makeLayerSetup = <E, R>(
       // FULL fsyncs every event commit; NORMAL syncs only at WAL checkpoints.
       // App crashes lose nothing; OS crashes or power loss can roll back post-checkpoint commits without corruption.
       yield* sql`PRAGMA synchronous = NORMAL;`;
+      // Fork migrations can be pending on a database already at the upstream head.
+      const needsMigration =
+        latest < BUILD_MIGRATION_HEAD || (yield* hasPendingForkMigrations(sql));
       if (cli) {
-        if (latest < BUILD_MIGRATION_HEAD) {
+        if (needsMigration) {
           yield* sql`PRAGMA temp_store = FILE;`;
           yield* migrate;
         } else {
@@ -128,7 +132,7 @@ const makeLayerSetup = <E, R>(
         yield* sql`PRAGMA checkpoint_fullfsync = ON;`;
         // PASSIVE checkpoints retain peak WAL size until the last connection closes.
         yield* sql.unsafe(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES};`);
-        if (latest < BUILD_MIGRATION_HEAD) {
+        if (needsMigration) {
           // Index builds sort the entire history. Let SQLite spill to disk on the writer worker.
           yield* sql`PRAGMA temp_store = FILE;`;
           yield* migrate;

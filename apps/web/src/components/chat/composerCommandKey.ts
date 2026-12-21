@@ -290,6 +290,14 @@ export function composerCommandKeyHandler(input: {
         ) {
           const ownerDoc = eventDocument(event);
           const active = ownerDoc.activeElement;
+          const OwnerElement = ownerDoc.defaultView?.Element ?? Element;
+          const targetEl = event.target instanceof OwnerElement ? event.target : null;
+          if (
+            active?.closest("[data-side-chat-pane]") != null ||
+            targetEl?.closest("[data-side-chat-pane]") != null
+          ) {
+            return false;
+          }
           if (active && "blur" in active && typeof active.blur === "function") {
             active.blur();
           }

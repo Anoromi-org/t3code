@@ -30,6 +30,7 @@ type TimelineRunAttempt = Pick<OrchestrationV2RunAttempt, "runId" | "rootNodeId"
 type TimelineTurnItem = Pick<OrchestrationV2TurnItem, "type" | "runId" | "nodeId"> & {
   readonly status?: OrchestrationV2TurnItem["status"];
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent;
+  readonly triageSourceRunId?: OrchestrationV2Run["id"] | null | undefined;
 };
 
 function isOrchestrationV2SupersededInterrupt(input: {
@@ -80,6 +81,13 @@ export function isOrchestrationV2TurnItemVisible(input: {
   const run = item.runId === null ? undefined : input.runs.findLast(({ id }) => id === item.runId);
   if (run?.status === "rolled_back") return false;
   if (input.includeTriageSuppressed !== true && run?.triageSuppressed === true) return false;
+  if (
+    item.runId === null &&
+    item.triageSourceRunId != null &&
+    input.runs.findLast(({ id }) => id === item.triageSourceRunId)?.status === "rolled_back"
+  ) {
+    return false;
+  }
 
   // A steer can return to the queue before delivery. Keep its retained item out
   // of conversation history until its run starts; cancelled undelivered inputs stay hidden.
@@ -108,12 +116,19 @@ export function createOrchestrationV2TurnItemVisibility(input: {
 }): (item: TimelineTurnItem) => boolean {
   const hideTriageSuppressed = input.includeTriageSuppressed !== true;
   const statuses = new Map<TimelineRun["id"], TimelineRun["status"]>();
+  const rolledBackRuns = new Set<TimelineRun["id"]>();
   for (const run of input.runs) {
-    if (run.status === "rolled_back" || (hideTriageSuppressed && run.triageSuppressed === true)) {
+    if (run.status === "rolled_back") {
+      rolledBackRuns.add(run.id);
+      statuses.set(run.id, "rolled_back");
+    } else if (hideTriageSuppressed && run.triageSuppressed === true) {
+      rolledBackRuns.delete(run.id);
       statuses.set(run.id, "rolled_back");
     } else if (isHeldRun(run)) {
+      rolledBackRuns.delete(run.id);
       statuses.set(run.id, run.status);
     } else {
+      rolledBackRuns.delete(run.id);
       statuses.delete(run.id);
     }
   }
@@ -127,7 +142,9 @@ export function createOrchestrationV2TurnItemVisibility(input: {
     if (roots === undefined) supersededRoots.set(attempt.runId, (roots = new Set()));
     roots.add(attempt.rootNodeId);
   }
-  if (statuses.size === 0 && supersededRoots.size === 0) return () => true;
+  if (statuses.size === 0 && rolledBackRuns.size === 0 && supersededRoots.size === 0) {
+    return () => true;
+  }
   const interruptRuns = new Set<TimelineTurnItem["runId"]>();
   if (supersededRoots.size > 0) {
     for (const item of input.items) {
@@ -137,6 +154,13 @@ export function createOrchestrationV2TurnItemVisibility(input: {
     }
   }
   return (item) => {
+    if (
+      item.runId === null &&
+      item.triageSourceRunId != null &&
+      rolledBackRuns.has(item.triageSourceRunId)
+    ) {
+      return false;
+    }
     const status = item.runId === null ? undefined : statuses.get(item.runId);
     if (status === "rolled_back") return false;
     if (

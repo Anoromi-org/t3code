@@ -62,9 +62,20 @@ export function preparePosition(
   }>`SELECT ordinal FROM orchestration_v2_turn_item_positions
     WHERE thread_id = ${threadId} AND turn_item_id = ${turnItemId}`;
   if (placement === "thread_end") {
-    const next = sql`COALESCE((SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions WHERE thread_id = ${threadId}), 0) + 1`;
+    // Allocate in the trailing [base + 900_000, base + 999_999] slice of the highest run bucket so
+    // opened triage cards stay after active/queued runs without colliding with their [base, base + 899_999] items.
+    const triageBounds = sql`WITH triage_bounds AS (
+      SELECT MAX(
+        COALESCE((SELECT MAX(ordinal) FROM orchestration_v2_projection_runs WHERE thread_id = ${threadId}), 0),
+        COALESCE((SELECT MAX(ordinal) / 1000000 FROM orchestration_v2_turn_item_positions WHERE thread_id = ${threadId}), 0)
+      ) * 1000000 + 900000 AS lo
+    )`;
+    const triageLo = sql`(SELECT lo FROM triage_bounds)`;
+    const triageLast = sql`(SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions
+      WHERE thread_id = ${threadId} AND ordinal BETWEEN ${triageLo} AND ${triageLo} + 99999)`;
+    const next = sql`COALESCE(${triageLast} + 1, ${triageLo})`;
     const writes = [
-      sql`INSERT INTO orchestration_v2_turn_item_positions(thread_id,turn_item_id,ordinal)
+      sql`${triageBounds} INSERT INTO orchestration_v2_turn_item_positions(thread_id,turn_item_id,ordinal)
         SELECT ${threadId},${turnItemId},(${next}) WHERE NOT EXISTS (${position})`,
     ];
     return { writes, position, ordinal: sql`(${position})` };
@@ -79,7 +90,7 @@ export function preparePosition(
     WHERE thread_id = ${threadId} AND run_id = ${runId})`;
   const bounds = sql`WITH bounds AS (SELECT ${run} * 1000000 AS base)`;
   const lo = sql`(SELECT COALESCE(base,0) FROM bounds)`;
-  const range = sql`thread_id = ${threadId} AND ordinal BETWEEN ${lo} AND ${lo}+999999`;
+  const range = sql`thread_id = ${threadId} AND ordinal BETWEEN ${lo} AND ${lo}+899999`;
   const last = sql`(SELECT MAX(ordinal) FROM orchestration_v2_turn_item_positions WHERE ${range})`;
   const next = sql`COALESCE(${last},${lo})+1`;
   const allocate =
@@ -94,7 +105,7 @@ export function preparePosition(
       WHERE thread_id = ${threadId} AND turn_item_id = ${turnItemId} AND ${
         moveToEnd
           ? sql`ordinal IS NOT ${last}`
-          : sql`ordinal NOT BETWEEN (SELECT base FROM bounds) AND (SELECT base+999999 FROM bounds)`
+          : sql`ordinal NOT BETWEEN (SELECT base FROM bounds) AND (SELECT base+899999 FROM bounds)`
       }`);
   }
   writes.push(sql`${bounds} INSERT INTO orchestration_v2_turn_item_positions(thread_id,turn_item_id,ordinal)

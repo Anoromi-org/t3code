@@ -65,6 +65,7 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
+  readonly muted: boolean;
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -392,9 +393,12 @@ export function startThreadNotifications(
   ) => {
     const previous = entry.previous;
     const next = new Map<ThreadId, NotificationState>();
-    // A parent here also hears of what its tasks on linked environments ask.
+    // A parent here also hears of what its unmuted tasks on linked environments ask.
     const subagentRequests = registry.get(
-      environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
+      (
+        environmentThreadShells.notificationSubagentRequestsAtom ??
+        environmentThreadShells.pendingSubagentRequestsAtom
+      )(environmentId),
     );
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
     const botWatchedThreadIds = collectBotWatchedThreadIds(threads);
@@ -415,10 +419,12 @@ export function startThreadNotifications(
       // A side chat first seen at rest has nothing to announce, so it is tracked from its next run.
       if (sideChat && prior === undefined && isAtRest(rawThread)) continue;
       const subagentRequest = subagentRequests.get(rawThread.id) ?? null;
+      const muted = rawThread.muted === true || botWatchedThreadIds.has(rawThread.id);
       if (
         !entry.reconnecting &&
         prior?.raw === rawThread &&
-        prior.subagentRequest === subagentRequest
+        prior.subagentRequest === subagentRequest &&
+        prior.muted === muted
       ) {
         next.set(rawThread.id, prior);
         continue;
@@ -452,6 +458,7 @@ export function startThreadNotifications(
         subagentRequest,
         thread,
         status,
+        muted,
         attention,
         requestId,
         settled,
@@ -460,7 +467,7 @@ export function startThreadNotifications(
       };
       next.set(thread.id, state);
       changed.push([prior, state]);
-      if (thread.muted === true || botWatchedThreadIds.has(thread.id)) {
+      if (muted) {
         closePendingForThread(environmentId, thread.id);
       } else {
         closeVisitedPending(environmentId, thread);
@@ -477,7 +484,7 @@ export function startThreadNotifications(
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
           !inProjectScope(environmentId, state.thread),
-        muted: state.thread.muted === true || botWatchedThreadIds.has(state.thread.id),
+        muted: state.muted,
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }
@@ -490,11 +497,15 @@ export function startThreadNotifications(
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
         const state = entry.previous.get(threadId);
-        if (!state) return;
+        if (!state || state.muted) return;
         void getMessages().then((m) => {
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);
-          if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
+          if (
+            current &&
+            !current.muted &&
+            visitedAtMs(current.thread) <= visitedAtMs(state.thread)
+          ) {
             present(environmentId, state, kind, m);
           }
         });
@@ -527,7 +538,10 @@ export function startThreadNotifications(
       if (threads !== null) observeThreads(environmentId, entry, threads);
     };
     const unsubscribeRequests = registry.subscribe(
-      environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
+      (
+        environmentThreadShells.notificationSubagentRequestsAtom ??
+        environmentThreadShells.pendingSubagentRequestsAtom
+      )(environmentId),
       reobserve,
     );
     const unsubscribeDelegated = registry.subscribe(

@@ -711,6 +711,8 @@ export const OrchestrationV2ThreadBotConfig = Schema.Struct({
   nextPinSequence: Schema.optional(PositiveInt),
   /** Opt-in: wake replies wait in an "Up next" queue instead of filling the feed. Absent is off. */
   triageQueueEnabled: Schema.optional(Schema.Boolean),
+  /** When the current triage-queue session was turned on; startup recovery ignores earlier wakes. */
+  triageEnabledAt: Schema.optional(Schema.DateTimeUtc),
   triageItems: Schema.optional(Schema.Array(OrchestrationV2BotTriageItem)),
   /** When the user last caught up on the queue; waiting items created later are new to them. */
   triageOpenedAt: Schema.optional(Schema.DateTimeUtc),
@@ -2431,6 +2433,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       streaming: Schema.Boolean,
       /** Present on bottom-appended bot triage cards so UI, Vim, and LLM context recognize them. */
       triageItemId: Schema.optional(TrimmedNonEmptyString),
+      /** Source wake run that produced this triage card; rollback hides it without tying display order to that run. */
+      triageSourceRunId: Schema.optional(RunId),
     }),
     Schema.Struct({
       ...base,
@@ -2652,6 +2656,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       outputExpired: Schema.optional(Schema.Literal(true)),
       /** Present on bottom-appended bot triage visual outputs so positioning and LLM context recognize them. */
       triageItemId: Schema.optional(TrimmedNonEmptyString),
+      /** Source wake run that produced this revealed visual output; rollback hides it without tying display order to that run. */
+      triageSourceRunId: Schema.optional(RunId),
     }),
   ]);
 }
@@ -3365,6 +3371,7 @@ export const OrchestrationV2ThreadBotConfigJson = OrchestrationV2ThreadBotConfig
   (fields) => ({
     ...fields,
     pins: Schema.optional(Schema.Array(OrchestrationV2BotPinJson)),
+    triageEnabledAt: Schema.optional(Schema.DateTimeUtcFromString),
     triageItems: Schema.optional(Schema.Array(OrchestrationV2BotTriageItemJson)),
     triageOpenedAt: Schema.optional(Schema.DateTimeUtcFromString),
   }),

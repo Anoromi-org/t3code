@@ -135,6 +135,7 @@ export type TimelineEntry = (
       readonly kind: "html-render";
       readonly createdAt: string;
       readonly runId: RunId | null;
+      readonly triageSourceRunId?: RunId | null;
       readonly htmlRender: HtmlRenderReference;
     }
   | {
@@ -149,6 +150,7 @@ export type TimelineEntry = (
       readonly kind: "sent-message";
       readonly createdAt: string;
       readonly runId: RunId | null;
+      readonly triageSourceRunId?: RunId | null;
       readonly text: string;
     }
   | {
@@ -156,6 +158,7 @@ export type TimelineEntry = (
       readonly kind: "mcp-app";
       readonly createdAt: string;
       readonly runId: RunId | null;
+      readonly triageSourceRunId?: RunId | null;
       readonly sourceThreadId: ThreadId;
       readonly itemId: TurnItemId;
       readonly revision: string;
@@ -734,6 +737,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         historyOrdinal: item.ordinal,
         runId: item.runId,
+        ...(item.type === "dynamic_tool" && item.triageSourceRunId !== undefined
+          ? { triageSourceRunId: item.triageSourceRunId }
+          : {}),
         htmlRender,
         ...attemptMetadata,
       });
@@ -768,6 +774,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         historyOrdinal: item.ordinal,
         runId: item.runId,
+        ...(item.type === "dynamic_tool" && item.triageSourceRunId !== undefined
+          ? { triageSourceRunId: item.triageSourceRunId }
+          : {}),
         text: sentMessage,
         ...attemptMetadata,
       });
@@ -807,6 +816,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         historyOrdinal: item.ordinal,
         runId: item.runId,
+        ...(item.type === "dynamic_tool" && item.triageSourceRunId !== undefined
+          ? { triageSourceRunId: item.triageSourceRunId }
+          : {}),
         sourceThreadId: row.sourceThreadId,
         itemId: row.sourceItemId,
         revision: turnItemDetailRevision(item),

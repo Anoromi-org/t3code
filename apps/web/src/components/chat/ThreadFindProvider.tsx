@@ -11,13 +11,15 @@ export const ThreadFindTimelineContext = createContext<Find["timelineProps"] | n
 const ThreadFindBarContext = createContext<Find["barProps"] | null>(null);
 
 export function ThreadFindCanvas({
+  embedded = false,
   findOptions,
   ...canvasProps
 }: ComponentProps<typeof ChatCanvas> & {
+  embedded?: boolean;
   findOptions: Parameters<typeof useThreadFind>[0];
 }) {
   return (
-    <ThreadFindProvider {...findOptions}>
+    <ThreadFindProvider embedded={embedded} {...findOptions}>
       <ChatCanvas {...canvasProps} />
     </ThreadFindProvider>
   );
@@ -26,8 +28,9 @@ export function ThreadFindCanvas({
 /** Owns search updates below the chat view so cycling does not rerender the composer and panels. */
 function ThreadFindProvider({
   children,
+  embedded = false,
   ...options
-}: Parameters<typeof useThreadFind>[0] & { children: ReactNode }) {
+}: Parameters<typeof useThreadFind>[0] & { children: ReactNode; embedded?: boolean }) {
   const find = useThreadFind(options);
   const view = useOwnerWindow();
   const backgroundThread = use(BackgroundThreadContext);
@@ -38,7 +41,7 @@ function ThreadFindProvider({
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the foreground thread-find handle with the Vim actions bridge
   useEffect(() => {
-    if (backgroundThread) return;
+    if (embedded || backgroundThread) return;
     return registerThreadFindVimBridge(
       {
         nextMatch: () => barPropsRef.current.onStep(1),
@@ -52,7 +55,7 @@ function ThreadFindProvider({
       },
       view,
     );
-  }, [backgroundThread, view]);
+  }, [embedded, backgroundThread, view]);
   return (
     <ThreadFindBarContext value={find.barProps}>
       <ThreadFindTimelineContext value={find.timelineProps}>{children}</ThreadFindTimelineContext>

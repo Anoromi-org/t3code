@@ -567,26 +567,96 @@ export const layer: Layer.Layer<
                 }) as Event,
             );
           const events: Array<OrchestrationV2DomainEvent> = [];
-          // First, so a client that sees the runs rolled back already knows what was left.
-          if (input.requestId !== undefined && unrestorable.length > 0) {
-            events.push(
-              yield* makeEvent({
-                type: "thread.metadata-updated",
-                threadId: input.threadId,
-                providerInstanceId: freshContext.thread.providerInstanceId,
-                occurredAt: now,
-                payload: {
-                  ...freshContext.thread,
-                  rollbackUnrestored: {
-                    requestId: input.requestId,
-                    repositories: unrestorable.map(
-                      (repository) => repository.label ?? path.basename(repository.cwd),
-                    ),
+          // First, so a client that sees the runs rolled back already knows what was left
+          // and any waiting bot triage items from rolled-back runs are pruned atomically.
+          const rolledBackRunIds = new Set(runsToRollback.map((run) => run.id));
+          const needsRollbackUnrestored = input.requestId !== undefined && unrestorable.length > 0;
+          if (needsRollbackUnrestored || rolledBackRunIds.size > 0) {
+            const thread = freshContext.thread;
+            const currentBot = thread.bot;
+            const prunedTriageItems =
+              currentBot?.triageItems === undefined
+                ? undefined
+                : currentBot.triageItems.filter(
+                    (item) => item.runId === undefined || !rolledBackRunIds.has(item.runId),
+                  );
+            const triageItemsChanged =
+              currentBot?.triageItems !== undefined &&
+              prunedTriageItems !== undefined &&
+              prunedTriageItems.length !== currentBot.triageItems.length;
+            const triageLastRunRolledBack =
+              currentBot?.triageLastRunId !== undefined &&
+              rolledBackRunIds.has(currentBot.triageLastRunId);
+            if (needsRollbackUnrestored || triageItemsChanged || triageLastRunRolledBack) {
+              let nextTriageLastRunId = triageLastRunRolledBack
+                ? undefined
+                : currentBot?.triageLastRunId;
+              if (triageLastRunRolledBack) {
+                const { runs } = yield* projections.getThreadRecords(input.threadId, ["runs"]);
+                const remainingItemRunIds = new Set(
+                  (prunedTriageItems ?? []).flatMap((item) =>
+                    item.runId === undefined ? [] : [item.runId],
+                  ),
+                );
+                let bestOrdinal = -1;
+                for (const candidate of runs) {
+                  if (candidate.status === "rolled_back" || rolledBackRunIds.has(candidate.id)) {
+                    continue;
+                  }
+                  if (
+                    candidate.triageSuppressed === true ||
+                    remainingItemRunIds.has(candidate.id)
+                  ) {
+                    if (candidate.ordinal > bestOrdinal) {
+                      bestOrdinal = candidate.ordinal;
+                      nextTriageLastRunId = candidate.id;
+                    }
+                  }
+                }
+              }
+              const nextBot =
+                currentBot === undefined || (!triageItemsChanged && !triageLastRunRolledBack)
+                  ? currentBot
+                  : (() => {
+                      const {
+                        triageLastRunId: _previousLastRunId,
+                        triageItems: _previousItems,
+                        ...restBot
+                      } = currentBot;
+                      return {
+                        ...restBot,
+                        ...(nextTriageLastRunId === undefined
+                          ? {}
+                          : { triageLastRunId: nextTriageLastRunId }),
+                        ...(prunedTriageItems !== undefined && prunedTriageItems.length > 0
+                          ? { triageItems: prunedTriageItems }
+                          : {}),
+                      };
+                    })();
+              events.push(
+                yield* makeEvent({
+                  type: "thread.metadata-updated",
+                  threadId: input.threadId,
+                  providerInstanceId: thread.providerInstanceId,
+                  occurredAt: now,
+                  payload: {
+                    ...thread,
+                    ...(nextBot === undefined ? {} : { bot: nextBot }),
+                    ...(needsRollbackUnrestored
+                      ? {
+                          rollbackUnrestored: {
+                            requestId: input.requestId!,
+                            repositories: unrestorable.map(
+                              (repository) => repository.label ?? path.basename(repository.cwd),
+                            ),
+                          },
+                        }
+                      : {}),
+                    updatedAt: now,
                   },
-                  updatedAt: now,
-                },
-              }),
-            );
+                }),
+              );
+            }
           }
           events.push(
             yield* makeEvent({

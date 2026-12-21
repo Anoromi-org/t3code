@@ -2,6 +2,7 @@ import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/cont
 import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { getClientSettings } from "../../hooks/useSettings";
+import { hasVimEscapeHandler } from "../../vim/vimEngine";
 import { isAnyCommandSurfaceOpen } from "../../commandSurface";
 import {
   findStepFromShortcut,
@@ -320,7 +321,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     )
       return;
     if (input.threadFindActive) {
-      if (getClientSettings().vimKeyset !== "off") return;
+      if (!embedded && getClientSettings().vimKeyset !== "off") return;
       if (!threadFindTakesEscape(input.getShortcutContext(event.target))) return;
       // The narrow right panel sheet closes on Escape and ignores defaultPrevented.
       event.preventDefault();
@@ -329,6 +330,14 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       return;
     }
     const owner = eventDocument(event);
+    if (
+      !embedded &&
+      getClientSettings().vimKeyset !== "off" &&
+      hasVimEscapeHandler(view, event.target)
+    ) {
+      pendingStops.current.delete(event);
+      return;
+    }
     if (!pendingStops.current.delete(event) || owner.querySelector(ESCAPE_LAYER_SELECTOR)) return;
     const run = input.commands["thread.stop"];
     const terminalFocusOwner = getTerminalFocusOwner(owner);

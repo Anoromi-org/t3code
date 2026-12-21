@@ -87,22 +87,22 @@ function ItemTimestamp(props: { readonly item: OrchestrationV2BotTriageItem }) {
     </span>
   );
 }
-interface BotTriagePreviewState {
-  readonly threadKey: string | null;
-  readonly item: OrchestrationV2BotTriageItem | null;
+interface BotTriagePreviewEntry {
+  readonly item: OrchestrationV2BotTriageItem;
   /** Whether it was picked in the open waiting list, which covers the end of the thread. */
   readonly fromList: boolean;
   /** Ended: it stays in place, fading, while the thread glides back to where it was. */
   readonly leaving: boolean;
 }
 
-// Only the timeline's preview slot subscribes, so hovering never re-renders the chat view or
-// its timeline rows.
+interface BotTriagePreviewState {
+  readonly byThreadKey: Readonly<Record<string, BotTriagePreviewEntry>>;
+}
+
+// Scoped per threadKey so concurrent main/pop-out windows never clobber each other, and only
+// the matching timeline's preview slot subscribes so hovering never re-renders ChatView.
 const useBotTriagePreviewStore = create<BotTriagePreviewState>(() => ({
-  threadKey: null,
-  item: null,
-  fromList: false,
-  leaving: false,
+  byThreadKey: {},
 }));
 
 function showBotTriagePreview(
@@ -110,33 +110,58 @@ function showBotTriagePreview(
   item: OrchestrationV2BotTriageItem,
   fromList: boolean,
 ): void {
-  const current = useBotTriagePreviewStore.getState();
+  const current = useBotTriagePreviewStore.getState().byThreadKey[threadKey];
   if (
-    current.threadKey === threadKey &&
-    current.item?.id === item.id &&
+    current !== undefined &&
+    current.item.id === item.id &&
     current.fromList === fromList &&
     !current.leaving
   ) {
     return;
   }
-  useBotTriagePreviewStore.setState({ threadKey, item, fromList, leaving: false });
+  useBotTriagePreviewStore.setState((state) => ({
+    byThreadKey: {
+      ...state.byThreadKey,
+      [threadKey]: { item, fromList, leaving: false },
+    },
+  }));
 }
 
 /** Ends the preview; with `restoreScroll` the thread first glides back to where it was. */
 function clearBotTriagePreview(threadKey: string, restoreScroll: boolean): void {
-  const current = useBotTriagePreviewStore.getState();
-  if (current.threadKey !== threadKey || current.item === null) return;
+  const current = useBotTriagePreviewStore.getState().byThreadKey[threadKey];
+  if (current === undefined) return;
   if (restoreScroll) {
-    if (!current.leaving) useBotTriagePreviewStore.setState({ leaving: true });
+    if (!current.leaving) {
+      useBotTriagePreviewStore.setState((state) => {
+        const latest = state.byThreadKey[threadKey];
+        if (latest === undefined || latest.leaving) return state;
+        return {
+          byThreadKey: {
+            ...state.byThreadKey,
+            [threadKey]: { ...latest, leaving: true },
+          },
+        };
+      });
+    }
     return;
   }
-  useBotTriagePreviewStore.setState({ item: null, fromList: false, leaving: false });
+  useBotTriagePreviewStore.setState((state) => {
+    if (!(threadKey in state.byThreadKey)) return state;
+    const { [threadKey]: _removed, ...rest } = state.byThreadKey;
+    return { byThreadKey: rest };
+  });
 }
 
 function finishBotTriagePreview(threadKey: string): void {
-  const current = useBotTriagePreviewStore.getState();
-  if (current.threadKey !== threadKey || !current.leaving) return;
-  useBotTriagePreviewStore.setState({ item: null, fromList: false, leaving: false });
+  const current = useBotTriagePreviewStore.getState().byThreadKey[threadKey];
+  if (current === undefined || !current.leaving) return;
+  useBotTriagePreviewStore.setState((state) => {
+    const latest = state.byThreadKey[threadKey];
+    if (latest === undefined || !latest.leaving) return state;
+    const { [threadKey]: _removed, ...rest } = state.byThreadKey;
+    return { byThreadKey: rest };
+  });
 }
 
 export interface BotTriageRevealRequest {
@@ -146,12 +171,12 @@ export interface BotTriageRevealRequest {
 }
 
 interface BotTriageRevealStoreState {
-  readonly request: BotTriageRevealRequest | null;
+  readonly byThreadKey: Readonly<Record<string, BotTriageRevealRequest>>;
   readonly nextRequestId: number;
 }
 
 const useBotTriageRevealStore = create<BotTriageRevealStoreState>(() => ({
-  request: null,
+  byThreadKey: {},
   nextRequestId: 1,
 }));
 
@@ -159,26 +184,33 @@ function requestBotTriageReveal(threadRef: ScopedThreadRef, itemId: string): voi
   const threadKey = scopedThreadKey(threadRef);
   useBotTriageRevealStore.setState((state) => ({
     nextRequestId: state.nextRequestId + 1,
-    request: {
-      requestId: state.nextRequestId,
-      threadKey,
-      itemId,
+    byThreadKey: {
+      ...state.byThreadKey,
+      [threadKey]: {
+        requestId: state.nextRequestId,
+        threadKey,
+        itemId,
+      },
     },
   }));
 }
 
 export function clearBotTriageReveal(requestId?: number): void {
   useBotTriageRevealStore.setState((state) => {
-    if (state.request === null) return state;
-    if (requestId !== undefined && state.request.requestId !== requestId) return state;
-    return { request: null };
+    if (requestId === undefined) {
+      return Object.keys(state.byThreadKey).length === 0 ? state : { byThreadKey: {} };
+    }
+    const matchingKey = Object.keys(state.byThreadKey).find(
+      (key) => state.byThreadKey[key]?.requestId === requestId,
+    );
+    if (matchingKey === undefined) return state;
+    const { [matchingKey]: _removed, ...rest } = state.byThreadKey;
+    return { byThreadKey: rest };
   });
 }
 
 export function useBotTriageRevealRequest(threadKey: string): BotTriageRevealRequest | null {
-  return useBotTriageRevealStore((state) =>
-    state.request !== null && state.request.threadKey === threadKey ? state.request : null,
-  );
+  return useBotTriageRevealStore((state) => state.byThreadKey[threadKey] ?? null);
 }
 
 const HOVER_INTENT_MS = 150;
@@ -213,24 +245,20 @@ export function BotTriagePreviewSlot(props: {
   readonly getScrollNode: () => HTMLElement | null;
 }) {
   const ctx = use(TimelineRowCtx);
-  const previewed = useBotTriagePreviewStore((state) =>
-    state.threadKey === props.threadKey ? state.item : null,
-  );
+  const previewEntry = useBotTriagePreviewStore((state) => state.byThreadKey[props.threadKey]);
+  const previewed = previewEntry?.item ?? null;
   // An item opened elsewhere, such as on another device, is in the feed now.
   const item =
     previewed !== null && ctx.botTriageWaitingItemIds?.has(previewed.id) === true
       ? previewed
       : null;
-  const fromList = useBotTriagePreviewStore(
-    (state) => state.threadKey === props.threadKey && state.fromList,
-  );
-  const leaving = useBotTriagePreviewStore(
-    (state) => state.threadKey === props.threadKey && state.leaving,
-  );
+  const fromList = previewEntry?.fromList === true;
+  const leaving = previewEntry?.leaving === true;
   const blockRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const spacerRef = useRef<HTMLDivElement>(null);
   const session = useRef<{
+    readonly scrollNode: HTMLElement;
     readonly savedScrollTop: number;
     userScrolled: boolean;
     /** The tallest the preview has been this session; it never shrinks, so neither does the
@@ -243,15 +271,20 @@ export function BotTriagePreviewSlot(props: {
   const { getScrollNode, threadKey } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- glides the thread's DOM viewport to the preview after it lays out, and back before it goes
   useLayoutEffect(() => {
-    const scrollNode = getScrollNode();
-    if (scrollNode === null) return;
     if (itemId === null) {
       session.current?.stop();
       session.current = null;
       clearBotTriagePreview(threadKey, false);
       return;
     }
+    const scrollNode = getScrollNode();
+    if (scrollNode === null) return;
+    if (session.current !== null && session.current.scrollNode !== scrollNode) {
+      session.current.stop();
+      session.current = null;
+    }
     if (session.current === null) {
+      const ownerDocument = scrollNode.ownerDocument;
       const markScrolled = () => {
         const current = session.current;
         if (current === null) return;
@@ -268,10 +301,10 @@ export function BotTriagePreviewSlot(props: {
       };
       const events = ["wheel", "touchmove", "pointerdown"] as const;
       for (const type of events) scrollNode.addEventListener(type, markScrolled, { passive: true });
-      const ownerDocument = scrollNode.ownerDocument;
       ownerDocument.addEventListener("keydown", markKeyScrolled);
       const spring = createScrollSpring(scrollNode);
       session.current = {
+        scrollNode,
         savedScrollTop: scrollNode.scrollTop,
         userScrolled: false,
         heightFloor: 0,
@@ -307,6 +340,7 @@ export function BotTriagePreviewSlot(props: {
     block.style.minHeight = `${current.heightFloor}px`;
     const delta = previewScrollDelta(scrollNode, preview);
     if (Math.abs(delta) > 1) current.spring.scrollTo(scrollNode.scrollTop + delta);
+    else current.spring.cancel();
   }, [itemId, fromList, leaving, getScrollNode, threadKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the glide and its listeners when the timeline unmounts mid-preview
   useEffect(() => () => session.current?.stop(), []);
@@ -384,9 +418,10 @@ export function BotTriageUpNext(props: {
   const edgeRef = useRef<HTMLDivElement>(null);
   const rowButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const openingTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [listOpen, setListOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [opening, setOpening] = useState(false);
+  const [activeItemId, setActiveItemId] = useState<string | null>(null);
+  const [openingItemId, setOpeningItemId] = useState<string | null>(null);
   const vimKeyset = useClientSettings((settings) => settings.vimKeyset);
   const vimEnabled = vimKeyset !== "off";
   const openItem = useOrchestrationCommand(threadEnvironment.openBotTriageItem, {
@@ -394,8 +429,26 @@ export function BotTriageUpNext(props: {
   });
   const waiting = orderBotTriageQueue(props.bot.triageItems ?? []);
   const next = waiting[0];
-  const resolvedActiveIndex =
-    waiting.length === 0 ? 0 : Math.max(0, Math.min(activeIndex, waiting.length - 1));
+  const effectiveListOpen = listOpen && waiting.length > 0;
+  if (listOpen && waiting.length === 0) {
+    setListOpen(false);
+    setActiveItemId(null);
+  }
+  const openingStillWaiting =
+    openingItemId !== null && waiting.some((candidate) => candidate.id === openingItemId);
+  if (openingItemId !== null && !openingStillWaiting) {
+    setOpeningItemId(null);
+  }
+  const opening = openingStillWaiting;
+  const resolvedActiveIndex = (() => {
+    if (waiting.length === 0) return 0;
+    if (activeItemId !== null) {
+      const idx = waiting.findIndex((candidate) => candidate.id === activeItemId);
+      if (idx !== -1) return idx;
+    }
+    return 0;
+  })();
+  const resolvedActiveItemId = waiting[resolvedActiveIndex]?.id ?? null;
 
   const focusTimelineAfterTriage = (ownerDocument: Document) => {
     const scroller =
@@ -412,35 +465,39 @@ export function BotTriageUpNext(props: {
     clearTimeout(hoverTimer.current);
     clearBotTriagePreview(threadKey, restoreScroll);
   };
-  const closeList = useStableCallback((restoreTimelineFocus = false) => {
-    setListOpen(false);
-    if (isForeground) getVimTriagePeekOpenStore(view).set(false);
-    endPreview(true);
-    if (restoreTimelineFocus) {
-      const ownerDocument = edgeRef.current?.ownerDocument ?? document;
-      focusTimelineAfterTriage(ownerDocument);
-    }
-  });
+  const closeList = useStableCallback(
+    (restoreTimelineFocus: boolean = false, restorePreviewScroll: boolean = true) => {
+      setListOpen(false);
+      setActiveItemId(null);
+      if (isForeground) getVimTriagePeekOpenStore(view).set(false);
+      endPreview(restorePreviewScroll);
+      if (restoreTimelineFocus) {
+        const ownerDocument = edgeRef.current?.ownerDocument ?? view.document;
+        focusTimelineAfterTriage(ownerDocument);
+      }
+    },
+  );
   const openList = useStableCallback(() => {
     if (waiting.length === 0) return;
-    setActiveIndex(0);
+    const first = waiting[0];
+    setActiveItemId(first?.id ?? null);
     setListOpen(true);
     if (isForeground) getVimTriagePeekOpenStore(view).set(true);
     clearTimeout(hoverTimer.current);
-    const first = waiting[0];
     if (first !== undefined) {
       showBotTriagePreview(threadKey, first, true);
     }
   });
   const stepUpToTimeline = useStableCallback(() => {
-    closeList(true);
+    // Stepping up into the timeline reveals the final block instead of restoring pre-preview scroll.
+    closeList(true, false);
     notifyVimTriageStepUp(view);
   });
   const focusWaitingRow = useStableCallback((nextIndex: number) => {
     if (waiting.length === 0) return;
     const clamped = Math.max(0, Math.min(nextIndex, waiting.length - 1));
-    setActiveIndex(clamped);
     const targetItem = waiting[clamped];
+    setActiveItemId(targetItem?.id ?? null);
     if (targetItem !== undefined) {
       showBotTriagePreview(threadKey, targetItem, true);
     }
@@ -449,35 +506,41 @@ export function BotTriageUpNext(props: {
     button?.scrollIntoView({ block: "nearest" });
   });
   const open = useStableCallback(async (item: OrchestrationV2BotTriageItem) => {
-    const ownerDocument = edgeRef.current?.ownerDocument ?? document;
+    const ownerDocument = edgeRef.current?.ownerDocument ?? view.document;
     setListOpen(false);
+    setActiveItemId(null);
     if (isForeground) getVimTriagePeekOpenStore(view).set(false);
     clearTimeout(hoverTimer.current);
-    const previewState = useBotTriagePreviewStore.getState();
+    const previewEntry = useBotTriagePreviewStore.getState().byThreadKey[threadKey];
     // Hold a matching bottom preview in place until the appended card swaps into the same spot.
-    if (previewState.threadKey === threadKey && previewState.item?.id === item.id) {
-      useBotTriagePreviewStore.setState({ fromList: false, leaving: false });
+    if (previewEntry?.item.id === item.id) {
+      showBotTriagePreview(threadKey, item, false);
     } else {
       clearBotTriagePreview(threadKey, false);
     }
     if (vimEnabled) {
       focusTimelineAfterTriage(ownerDocument);
     }
-    setOpening(true);
+    clearTimeout(openingTimeout.current);
+    setOpeningItemId(item.id);
     if (props.onOpenItem !== undefined) {
       await props.onOpenItem(item);
-      setOpening(false);
+      setOpeningItemId((current) => (current === item.id ? null : current));
       return;
     }
     const result = await openItem({
       environmentId: threadRef.environmentId,
       input: { threadId: threadRef.threadId, itemId: item.id },
     });
-    setOpening(false);
     if (result._tag === "Success") {
       requestBotTriageReveal(threadRef, item.id);
+      // Keep the item locked until the projection removes it from waiting (bounded reconciliation cap).
+      openingTimeout.current = setTimeout(() => {
+        setOpeningItemId((current) => (current === item.id ? null : current));
+      }, 5_000);
       return;
     }
+    setOpeningItemId((current) => (current === item.id ? null : current));
     clearBotTriagePreview(threadKey, false);
     if (isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
@@ -491,9 +554,9 @@ export function BotTriageUpNext(props: {
   });
 
   const isBridgeAvailableStable = useStableCallback(() => waiting.length > 0);
-  const isPeekOpenStable = useStableCallback(() => listOpen);
+  const isPeekOpenStable = useStableCallback(() => effectiveListOpen);
   const togglePeekStable = useStableCallback(() => {
-    if (listOpen) closeList(true);
+    if (effectiveListOpen) closeList(true);
     else openList();
   });
   const openNextStable = useStableCallback(() => {
@@ -533,22 +596,22 @@ export function BotTriageUpNext(props: {
   useEffect(() => {
     if (!isForeground) return;
     const peekStore = getVimTriagePeekOpenStore(view);
-    peekStore.set(listOpen && waiting.length > 0);
+    peekStore.set(effectiveListOpen);
     return () => {
       peekStore.set(false);
     };
-  }, [isForeground, listOpen, view, waiting.length]);
+  }, [isForeground, effectiveListOpen, view]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the active waiting row when the Peek list opens so keyboard navigation and preview sync immediately
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the active waiting row when the Peek list opens or its active item shifts
   useEffect(() => {
-    if (!isForeground || !listOpen || !vimEnabled || waiting.length === 0) return;
+    if (!isForeground || !effectiveListOpen || !vimEnabled || resolvedActiveItemId === null) return;
     const frame = requestAnimationFrame(() => {
       const button = rowButtonRefs.current[resolvedActiveIndex];
       button?.focus({ preventScroll: true });
       button?.scrollIntoView({ block: "nearest" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [isForeground, listOpen, vimEnabled, waiting.length, resolvedActiveIndex]);
+  }, [isForeground, effectiveListOpen, vimEnabled, resolvedActiveItemId, resolvedActiveIndex]);
 
   const triagePeekCommands: ReadonlyArray<VimCommand> = [
     {
@@ -611,13 +674,16 @@ export function BotTriageUpNext(props: {
       run: () => closeList(true),
     },
   ];
-  useVimCommands(triagePeekCommands, isForeground && vimEnabled && listOpen && waiting.length > 0);
+  useVimCommands(triagePeekCommands, isForeground && vimEnabled && effectiveListOpen);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the waiting list on a press outside it or Escape, which arrive as document events
   useEffect(() => {
-    if (!listOpen) return;
+    if (!effectiveListOpen) return;
+    // A pop-out window renders this in its own document.
+    const ownerDocument = edgeRef.current?.ownerDocument ?? view.document;
+    const OwnerNode = ownerDocument.defaultView?.Node ?? Node;
     const closeOnOutsidePress = (event: PointerEvent) => {
-      if (event.target instanceof Node && !edgeRef.current?.contains(event.target)) {
+      if (event.target instanceof OwnerNode && !edgeRef.current?.contains(event.target)) {
         closeList(false);
       }
     };
@@ -627,19 +693,18 @@ export function BotTriageUpNext(props: {
       event.stopPropagation();
       closeList(vimEnabled);
     };
-    // A pop-out window renders this in its own document.
-    const ownerDocument = edgeRef.current?.ownerDocument ?? document;
     ownerDocument.addEventListener("pointerdown", closeOnOutsidePress);
     ownerDocument.addEventListener("keydown", closeOnEscape);
     return () => {
       ownerDocument.removeEventListener("pointerdown", closeOnOutsidePress);
       ownerDocument.removeEventListener("keydown", closeOnEscape);
     };
-  }, [listOpen, closeList, vimEnabled]);
+  }, [effectiveListOpen, closeList, vimEnabled, view]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a preview of a thread left behind would otherwise stay in the shared preview store
   useEffect(
     () => () => {
       clearTimeout(hoverTimer.current);
+      clearTimeout(openingTimeout.current);
       clearBotTriagePreview(threadKey, false);
     },
     [threadKey],
@@ -659,11 +724,11 @@ export function BotTriageUpNext(props: {
       className="relative mx-4"
       onPointerLeave={() => {
         const active = edgeRef.current?.ownerDocument.activeElement ?? null;
-        if (listOpen && active !== null && edgeRef.current?.contains(active)) return;
+        if (effectiveListOpen && active !== null && edgeRef.current?.contains(active)) return;
         endPreview(true);
       }}
     >
-      {listOpen ? (
+      {effectiveListOpen ? (
         <ul
           data-testid="bot-triage-waiting-list"
           data-bot-triage-edge="list"
@@ -687,11 +752,11 @@ export function BotTriageUpNext(props: {
                 onPointerEnter={(event) => {
                   if (event.pointerType !== "mouse") return;
                   clearTimeout(hoverTimer.current);
-                  setActiveIndex(index);
+                  setActiveItemId(item.id);
                   showBotTriagePreview(threadKey, item, true);
                 }}
                 onFocus={() => {
-                  setActiveIndex(index);
+                  setActiveItemId(item.id);
                   showBotTriagePreview(threadKey, item, true);
                 }}
                 onClick={() => void open(item)}
@@ -716,7 +781,7 @@ export function BotTriageUpNext(props: {
           if (event.pointerType !== "mouse") return;
           clearTimeout(hoverTimer.current);
           hoverTimer.current = setTimeout(
-            () => showBotTriagePreview(threadKey, next, listOpen),
+            () => showBotTriagePreview(threadKey, next, effectiveListOpen),
             HOVER_INTENT_MS,
           );
         }}
@@ -724,18 +789,21 @@ export function BotTriageUpNext(props: {
         <button
           type="button"
           data-testid="bot-triage-peek"
-          aria-expanded={listOpen}
+          aria-expanded={effectiveListOpen}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
           onClick={() => {
-            if (listOpen) {
+            if (effectiveListOpen) {
               closeList(false);
               return;
             }
-            setActiveIndex(0);
+            setActiveItemId(next.id);
             setListOpen(true);
             clearTimeout(hoverTimer.current);
             // Keep a preview already showing clear of the list that now covers the thread's end.
-            if (useBotTriagePreviewStore.getState().item !== null || vimEnabled) {
+            if (
+              useBotTriagePreviewStore.getState().byThreadKey[threadKey] !== undefined ||
+              vimEnabled
+            ) {
               showBotTriagePreview(threadKey, next, true);
             }
           }}
@@ -749,7 +817,7 @@ export function BotTriageUpNext(props: {
           </span>
           {newCount > 0 ? <NewTag>{gt`+${{ count: newCount }} new`}</NewTag> : null}
           <span className="ms-auto inline-flex shrink-0 items-center gap-1 ps-2 text-muted-foreground">
-            {listOpen ? (
+            {effectiveListOpen ? (
               <>
                 <T>Close</T>
                 <ChevronDownIcon aria-hidden className="size-3.5" />

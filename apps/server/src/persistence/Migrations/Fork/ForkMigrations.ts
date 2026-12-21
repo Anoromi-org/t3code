@@ -16,6 +16,7 @@ import {
   forkSchemaBaseline,
   prepareForkMigrationPrerequisites,
 } from "./LegacyForkCompatibility.ts";
+import { ensureBotTriageIndexes } from "./BotTriageIndexes.ts";
 import { ensureProjectionProjectsHidden } from "./ProjectionProjectsHidden.ts";
 import { seedAttachmentCleanupCursor } from "./SeedAttachmentCleanupCursor.ts";
 
@@ -37,6 +38,7 @@ const forkMigrationEntries: ReadonlyArray<readonly [key: number, name: string, M
   [2, "EnsureForkSchemaColumns", ensureForkSchemaColumns],
   [3, "SeedAttachmentCleanupCursor", seedAttachmentCleanupCursor],
   [4, "ProjectionProjectsHidden", ensureProjectionProjectsHidden],
+  [5, "BotTriageIndexes", ensureBotTriageIndexes],
 ];
 
 /** Fork ledger names whose presence proves `ForkSchemaBaseline` already ran. */
@@ -242,6 +244,12 @@ const findPendingForkMigrations = Effect.fn("findPendingForkMigrations")(functio
 ) {
   const applied = yield* readForkLedgerKeys(sql, "fork");
   return forkMigrationEntries.filter(([key]) => !applied.has(key));
+});
+
+export const hasPendingForkMigrations = Effect.fn("hasPendingForkMigrations")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  return (yield* findPendingForkMigrations(sql)).length > 0;
 });
 
 const isConstraintConflict = (error: SqlError.SqlError) =>

@@ -24,6 +24,7 @@ export interface BotTriageSection {
 const MARKER_PATTERN = /<!--\s*t3:item\b([^>]*?)-->/g;
 const ATTRIBUTE_PATTERN = /([a-z]+)\s*=\s*"([^"]*)"/g;
 const TRAILING_RULE_PATTERN = /\n\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+const IMAGE_MARKDOWN_PATTERN = /!\[([^\]]*)\]\([^)]+\)/;
 
 function readAttributes(source: string): Map<string, string> {
   const attributes = new Map<string, string>();
@@ -58,8 +59,16 @@ function autoTitle(markdown: string): string {
   const heading = lines.find((line) => /^#{1,6}\s+\S/.test(line));
   const firstLine = heading ?? lines.find((line) => plainText(line).length > 0) ?? "";
   const text = plainText(firstLine);
-  const sentence = /^(.+?[.!?])(?:\s|$)/.exec(text)?.[1] ?? text;
-  return truncate(sentence, BOT_TRIAGE_TITLE_MAX_LENGTH);
+  if (text.length > 0) {
+    const sentence = /^(.+?[.!?])(?:\s|$)/.exec(text)?.[1] ?? text;
+    return truncate(sentence, BOT_TRIAGE_TITLE_MAX_LENGTH);
+  }
+  const imageMatch = IMAGE_MARKDOWN_PATTERN.exec(markdown);
+  if (imageMatch !== null) {
+    const alt = imageMatch[1]?.trim() ?? "";
+    return truncate(alt.length > 0 ? alt : "Image", BOT_TRIAGE_TITLE_MAX_LENGTH);
+  }
+  return "";
 }
 
 function section(
@@ -114,6 +123,17 @@ export function botTriageCardMessageId(itemId: string): MessageId {
   return MessageId.make(`triage-card:${itemId}`);
 }
 
+/** Extracts the source assistant message id from a revealed triage card message id. */
+export function botTriageCardSourceMessageId(messageId: string): MessageId | null {
+  if (!messageId.startsWith("triage-card:")) return null;
+  const rest = messageId.slice("triage-card:".length);
+  const hashIndex = rest.lastIndexOf("#");
+  if (hashIndex <= 0) return null;
+  const sectionIndex = rest.slice(hashIndex + 1);
+  if (!/^\d+$/.test(sectionIndex)) return null;
+  return MessageId.make(rest.slice(0, hashIndex));
+}
+
 /** Bounded markdown preview for bottom hover preview when the raw wake is suppressed or outside the window. */
 export function formatBotTriagePreview(markdown: string): string {
   const trimmed = markdown.trim();
@@ -140,6 +160,11 @@ export function resolveBotTriageSectionMarkdown(
   const target = split.sections.find((candidate) => candidate.sectionIndex === sectionIndex);
   if (target === undefined) return null;
   return includeLead && split.lead.length > 0 ? `${split.lead}\n\n${target.text}` : target.text;
+}
+
+/** True when the message contains at least one valid `<!-- t3:item ... -->` triage section. */
+export function hasBotTriageMarkers(text: string): boolean {
+  return splitBotTriageMessage(text).sections.length > 0;
 }
 
 /** The message split for rendering: a lead-in without a marker, then one part per section. */
@@ -224,11 +249,16 @@ export function botTriageFeedFilter(
   const hiddenRunIds = new Set([...queuedRunIds].filter((runId) => !shownRunIds.has(runId)));
   const userPrompts = new Set<MessageId>();
   const wakePrompts = new Set<MessageId>();
+  const humanInputRunIds = new Set<RunId>();
   const notificationRunIds = new Set<RunId>();
   for (const { item } of projection?.visibleTurnItems ?? []) {
-    if (item.type === "user_message" && item.messageId) {
-      if (item.createdBy === "user") userPrompts.add(item.messageId);
-      else wakePrompts.add(item.messageId);
+    if (item.type === "user_message") {
+      if (item.createdBy === "user") {
+        if (item.messageId) userPrompts.add(item.messageId);
+        if (item.runId != null) humanInputRunIds.add(item.runId);
+      } else if (item.messageId) {
+        wakePrompts.add(item.messageId);
+      }
     } else if (item.type === "notification" && item.runId != null) {
       notificationRunIds.add(item.runId);
     }
@@ -242,8 +272,9 @@ export function botTriageFeedFilter(
       continue;
     }
     const isWakeRun =
-      wakePrompts.has(run.userMessageId) ||
-      (notificationRunIds.has(run.id) && !userPrompts.has(run.userMessageId));
+      !humanInputRunIds.has(run.id) &&
+      (wakePrompts.has(run.userMessageId) ||
+        (notificationRunIds.has(run.id) && !userPrompts.has(run.userMessageId)));
     if (queuedRunIds.has(run.id) || !isWakeRun) continue;
     if (
       hasWaitingItems &&
