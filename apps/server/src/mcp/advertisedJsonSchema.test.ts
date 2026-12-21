@@ -149,3 +149,21 @@ it("advertises null for the nested model selection ids t3_thread_import accepts 
     required: ["model"],
   });
 });
+
+it("advertises flat union-free answerItems for t3_pending_request", () => {
+  const schema = advertisedJsonSchema(ThreadToolkit.tools.t3_pending_request) as {
+    properties: Record<string, unknown>;
+  };
+  expect(schema.properties.answerItems).toEqual({
+    type: "array",
+    items: {
+      type: "object",
+      properties: {
+        questionId: { type: "string" },
+        questionIndex: { type: "integer", minimum: 0 },
+        answer: { type: "string" },
+        answers: { type: "array", items: { type: "string" } },
+      },
+    },
+  });
+});

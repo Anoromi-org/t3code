@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  CommandId,
   EventId,
   MessageId,
   NodeId,
@@ -25,6 +26,7 @@ import * as BotWatchReactor from "./BotWatchReactor.ts";
 import { formatBotTurnContext } from "./botInstructions.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 
 const NOW = DateTime.makeUnsafe("2026-12-09T08:00:00.000Z");
 const PROJECT_A = ProjectId.make("project-a");
@@ -64,14 +66,58 @@ function makeThread(
   };
 }
 
+function makeThreadShell(
+  thread: OrchestrationV2AppThread,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell {
+  return {
+    createdBy: thread.createdBy,
+    creationSource: thread.creationSource,
+    id: thread.id,
+    projectId: thread.projectId,
+    title: thread.title,
+    providerInstanceId: thread.providerInstanceId,
+    modelSelection: thread.modelSelection,
+    runtimeMode: thread.runtimeMode,
+    interactionMode: thread.interactionMode,
+    branch: thread.branch,
+    worktreePath: thread.worktreePath,
+    lineage: thread.lineage,
+    forkedFrom: thread.forkedFrom,
+    activeProviderThreadId: thread.activeProviderThreadId,
+    latestRunId: null,
+    activeRunId: null,
+    status: "completed",
+    pendingRuntimeRequest: null,
+    latestVisibleMessage: null,
+    latestUserMessageAt: null,
+    hasActionableProposedPlan: false,
+    pendingBackgroundTasks: [],
+    providerInstanceHistory: [],
+    itemCount: 0,
+    visibleItemCount: 0,
+    createdAt: thread.createdAt,
+    updatedAt: thread.updatedAt,
+    archivedAt: thread.archivedAt,
+    deletedAt: thread.deletedAt,
+    settledOverride: thread.settledOverride,
+    settledAt: thread.settledAt,
+    ...(thread.bot === undefined ? {} : { bot: thread.bot }),
+    ...overrides,
+  };
+}
+
 function runScenario(input: {
   readonly threads: ReadonlyArray<OrchestrationV2AppThread>;
-  readonly event: OrchestrationV2DomainEvent;
+  readonly shells?: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
+  readonly event?: OrchestrationV2DomainEvent;
+  readonly events?: ReadonlyArray<OrchestrationV2DomainEvent>;
 }) {
   return Effect.gen(function* () {
     const dispatched = yield* Ref.make<Array<OrchestrationV2Command>>([]);
     const threadMap = new Map(input.threads.map((thread) => [thread.id, thread] as const));
     const bots = input.threads.filter((thread) => thread.bot !== undefined);
+    const events = input.events ?? (input.event === undefined ? [] : [input.event]);
 
     const layer = BotWatchReactor.layer.pipe(
       Layer.provide(
@@ -85,13 +131,17 @@ function runScenario(input: {
       Layer.provide(
         Layer.succeed(ProjectionStore.ProjectionStoreV2, {
           getThread: (threadId: ThreadId) => Effect.succeed(threadMap.get(threadId) ?? null),
+          getThreadShell: (threadId: ThreadId) =>
+            Effect.succeed(input.shells?.get(threadId) ?? null),
           listBotThreads: () => Effect.succeed(bots),
         } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
       ),
     );
 
     yield* BotWatchReactor.BotWatchReactor.pipe(
-      Effect.flatMap((reactor) => reactor.handle(input.event)),
+      Effect.flatMap((reactor) =>
+        Effect.forEach(events, (event) => reactor.handle(event), { discard: true }),
+      ),
       Effect.provide(layer),
     );
     return yield* Ref.get(dispatched);
@@ -513,6 +563,160 @@ describe("BotWatchReactor", () => {
         if (wake.type === "message.dispatch") {
           assert.equal(wake.threadId, activeProjectBotId);
         }
+      }),
+  );
+
+  it.effect(
+    "dispatches at most one bounded follow-up when a bot finishes without resolving a watched thread's pending request",
+    () =>
+      Effect.gen(function* () {
+        const botId = ThreadId.make("bot-bonsai");
+        const workerId = ThreadId.make("worker-blocked");
+        const reqId = RuntimeRequestId.make("req-ask-1");
+        const askedAt = DateTime.makeUnsafe("2026-12-09T07:55:00.000Z");
+        const runStart = DateTime.makeUnsafe("2026-12-09T07:56:00.000Z");
+        const runEnd = DateTime.makeUnsafe("2026-12-09T07:57:00.000Z");
+
+        const botThread = makeThread(botId, PROJECT_A, "Bonsai bot", {
+          instructions: "Manage Bonsai.",
+          subscription: { kind: "none" },
+          watchedThreadIds: [workerId],
+          ignoredThreadIds: [],
+        });
+        const workerThread = makeThread(workerId, PROJECT_A, "Migrate auth");
+        const shells = new Map<ThreadId, OrchestrationV2ThreadShell>([
+          [botId, makeThreadShell(botThread, { status: "completed", activeRunId: null })],
+          [
+            workerId,
+            makeThreadShell(workerThread, {
+              status: "waiting",
+              pendingRuntimeRequest: {
+                id: reqId,
+                kind: "user_input",
+                createdAt: askedAt,
+              },
+            }),
+          ],
+        ]);
+
+        const completedEvent = (
+          runId: string,
+          userMessageId: string,
+        ): OrchestrationV2DomainEvent => ({
+          id: EventId.make(`evt-${runId}`),
+          type: "run.updated",
+          threadId: botId,
+          runId: RunId.make(runId),
+          occurredAt: runEnd,
+          payload: {
+            id: RunId.make(runId),
+            threadId: botId,
+            ordinal: 1,
+            userMessageId: MessageId.make(userMessageId),
+            rootNodeId: NodeId.make(`node-${runId}`),
+            activeAttemptId: null,
+            providerInstanceId: PROVIDER_INSTANCE,
+            providerThreadId: null,
+            modelSelection: { instanceId: PROVIDER_INSTANCE, model: "gpt-5" },
+            status: "completed",
+            checkpointId: null,
+            contextHandoffId: null,
+            requestedAt: runStart,
+            startedAt: runStart,
+            completedAt: runEnd,
+          },
+        });
+
+        // Two completed bot runs in one reactor lifecycle produce strictly 1 follow-up.
+        const dispatched = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells,
+          events: [
+            completedEvent("run-wake-1", "msg-distracted"),
+            completedEvent("run-wake-2", "msg-second"),
+          ],
+        });
+        assert.equal(dispatched.length, 1);
+        const wake = dispatched[0]!;
+        assert.equal(wake.type, "message.dispatch");
+        if (wake.type === "message.dispatch") {
+          assert.equal(wake.threadId, botId);
+          assert.equal(
+            wake.commandId,
+            CommandId.make(`server:bot-watch:${botId}:request:${reqId}:unresolved-followup`),
+          );
+          assert.include(wake.text, "Follow-up");
+          assert.include(wake.text, "t3_bot_ask_user");
+          assert.include(wake.text, "answerItems");
+        }
+
+        // Fresh reactor instance (simulated restart) seeing the follow-up run itself complete does not loop.
+        const afterRestart = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells,
+          event: completedEvent(
+            "run-followup",
+            `message:bot-watch:${botId}:request:${reqId}:unresolved-followup`,
+          ),
+        });
+        assert.equal(afterRestart.length, 0);
+
+        // No follow-up when the bot already opened t3_bot_ask_user.
+        const botAlreadyAsked = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells: new Map([
+            [
+              botId,
+              makeThreadShell(botThread, {
+                status: "completed",
+                activeRunId: null,
+                pendingRuntimeRequest: {
+                  id: RuntimeRequestId.make("bot-ask:1"),
+                  kind: "user_input",
+                  createdAt: runEnd,
+                },
+              }),
+            ],
+            [workerId, shells.get(workerId)!],
+          ]),
+          event: completedEvent("run-asked", "msg-asked"),
+        });
+        assert.equal(botAlreadyAsked.length, 0);
+
+        // No follow-up when the watched request is already resolved.
+        const alreadyResolved = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells: new Map([
+            [botId, shells.get(botId)!],
+            [
+              workerId,
+              makeThreadShell(workerThread, { status: "running", pendingRuntimeRequest: null }),
+            ],
+          ]),
+          event: completedEvent("run-resolved", "msg-resolved"),
+        });
+        assert.equal(alreadyResolved.length, 0);
+
+        // No follow-up when the pending request arrived after the bot run began.
+        const newerRequest = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells: new Map([
+            [botId, shells.get(botId)!],
+            [
+              workerId,
+              makeThreadShell(workerThread, {
+                status: "waiting",
+                pendingRuntimeRequest: {
+                  id: RuntimeRequestId.make("req-newer"),
+                  kind: "user_input",
+                  createdAt: runEnd,
+                },
+              }),
+            ],
+          ]),
+          event: completedEvent("run-before-req", "msg-before-req"),
+        });
+        assert.equal(newerRequest.length, 0);
       }),
   );
 

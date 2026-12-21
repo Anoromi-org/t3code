@@ -191,6 +191,7 @@ interface WatchedThreadLineageRow {
     readonly thread: OrchestrationV2ThreadShell | null;
     readonly status: OrchestrationV2TurnItemStatus;
     readonly rowStatus: string;
+    readonly pendingRequestKind: "user_input" | "approval" | null;
     readonly startedAt: string | null;
     readonly completedAt: string | null;
     readonly active: boolean;
@@ -219,6 +220,7 @@ function deriveWatchedThreadRow(input: {
         thread: null,
         status: "idle",
         rowStatus: "idle",
+        pendingRequestKind: null,
         startedAt: null,
         completedAt: null,
         active: false,
@@ -226,10 +228,15 @@ function deriveWatchedThreadRow(input: {
     };
   }
   const isArchivedOrSettled = isThreadShellArchivedOrSettled(shell);
-  const hasPendingRequest =
+  const pendingRequestKind =
     !isArchivedOrSettled &&
     shell.pendingRuntimeRequest !== null &&
-    shell.pendingRuntimeRequest.kind !== "auth_refresh";
+    shell.pendingRuntimeRequest.kind !== "auth_refresh"
+      ? shell.pendingRuntimeRequest.kind === "user_input"
+        ? ("user_input" as const)
+        : ("approval" as const)
+      : null;
+  const hasPendingRequest = pendingRequestKind !== null;
   const liveRunStatus = resolveThreadShellLiveRunStatus(shell);
   const liveStatus = resolveThreadShellLiveStatus(shell);
   const active = currentlyWatched && !isArchivedOrSettled && liveStatus !== null;
@@ -258,6 +265,7 @@ function deriveWatchedThreadRow(input: {
       thread: shell,
       status,
       rowStatus,
+      pendingRequestKind,
       startedAt: startedAt ? DateTime.formatIso(startedAt) : null,
       completedAt: completedAt ? DateTime.formatIso(completedAt) : null,
       active,
@@ -1360,7 +1368,15 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const panelLabel = subagentsOpen ? gt`Close right panel` : gt`Open subagents in panel`;
 
   const renderWatchedRow = ({ watched }: WatchedThreadLineageRow) => {
-    const { threadId, thread: watchedThread, status, rowStatus, startedAt, completedAt } = watched;
+    const {
+      threadId,
+      thread: watchedThread,
+      status,
+      rowStatus,
+      pendingRequestKind,
+      startedAt,
+      completedAt,
+    } = watched;
     const threadTitle =
       (Object.hasOwn(resolvedThreadTitles, threadId)
         ? resolvedThreadTitles[threadId]
@@ -1373,9 +1389,24 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     const providerDriver = provider?.driver;
     const project = projects.find((entry) => entry.id === watchedThread?.projectId);
     const failed = rowStatus === "failed" || rowStatus === "error";
+    const iconStatus =
+      pendingRequestKind === "approval"
+        ? "approval"
+        : pendingRequestKind === "user_input"
+          ? "input"
+          : rowStatus;
+    const statusLabel =
+      pendingRequestKind === "approval"
+        ? gt({ context: "pending request type" })`Approval`
+        : pendingRequestKind === "user_input"
+          ? gt({ context: "pending request type" })`Input needed`
+          : threadRelationshipStatusLabel(rowStatus, m);
     const timing = { status, startedAt, completedAt };
     const showElapsed =
-      !failed && rowStatus !== "waiting" && deriveSubagentElapsedMs(timing, 0) !== null;
+      !failed &&
+      pendingRequestKind === null &&
+      rowStatus !== "waiting" &&
+      deriveSubagentElapsedMs(timing, 0) !== null;
     const openProps = trigger((intent) => openSideThreadRow(threadId, intent));
     const hasHoverCard = watchedThread !== null && providerInstanceId !== undefined;
     const Popup = hasHoverCard ? ThreadHoverCardPopup : TooltipPopup;
@@ -1391,7 +1422,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
               provider={provider}
               providerEntries={providerEntries}
               fallbackIcon={BotIcon}
-              status={rowStatus}
+              status={iconStatus}
             />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
@@ -1404,9 +1435,9 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
               </span>
             ) : (
               <span
-                className={`shrink-0 text-2xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
+                className={`shrink-0 text-2xs ${failed ? "text-destructive" : pendingRequestKind !== null ? "text-warning" : "text-muted-foreground"}`}
               >
-                {threadRelationshipStatusLabel(rowStatus, m)}
+                {statusLabel}
               </span>
             )}
           </TooltipTrigger>

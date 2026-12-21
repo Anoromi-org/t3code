@@ -40,6 +40,7 @@ import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOr
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
 import { effectiveThreadBot } from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
 
 function cutQueuedText(text: string, limit: number) {
   const kept = graphemePrefixByCodePoints(text, limit);
@@ -128,6 +129,172 @@ export function normalizeAnswerKeys(
     }),
   );
   return changed ? normalized : answers;
+}
+
+export interface PendingRequestAnswerItemInput {
+  readonly questionId?: string | undefined;
+  readonly questionIndex?: number | undefined;
+  readonly answer?: string | undefined;
+  readonly answers?: ReadonlyArray<string> | undefined;
+}
+
+function uniqueQuestionIdByText(
+  questions: ReadonlyArray<Pick<OrchestrationV2UserInputQuestion, "id" | "question">>,
+): ReadonlyMap<string, string> {
+  const counts = new Map<string, number>();
+  for (const q of questions) {
+    counts.set(q.question, (counts.get(q.question) ?? 0) + 1);
+  }
+  const byText = new Map<string, string>();
+  for (const q of questions) {
+    if (counts.get(q.question) === 1) {
+      byText.set(q.question, q.id);
+    }
+  }
+  return byText;
+}
+
+function matchQuestionId(
+  rawKey: string,
+  questionIds: ReadonlySet<string>,
+  byText: ReadonlyMap<string, string>,
+): string | undefined {
+  if (questionIds.has(rawKey)) return rawKey;
+  const unwrapped = unwrapQuotedQuestionId(rawKey, questionIds);
+  if (unwrapped !== undefined) return unwrapped;
+  const directTextMatch = byText.get(rawKey);
+  if (directTextMatch !== undefined) return directTextMatch;
+  if (rawKey.length >= 2 && rawKey.startsWith('"') && rawKey.endsWith('"')) {
+    const parsed = decodeQuotedQuestionId(rawKey);
+    if (Option.isSome(parsed)) {
+      const parsedTextMatch = byText.get(parsed.value);
+      if (parsedTextMatch !== undefined) return parsedTextMatch;
+    }
+    const strippedMatch = byText.get(rawKey.slice(1, -1));
+    if (strippedMatch !== undefined) return strippedMatch;
+  }
+  return undefined;
+}
+
+/**
+ * Resolves `t3_pending_request` respond inputs from the legacy `answers` map and/or flat
+ * `answerItems` array into canonical question-ID keys.
+ */
+export function resolvePendingRequestAnswers(
+  input: {
+    readonly answers?: ProviderUserInputAnswers | undefined;
+    readonly answerItems?: ReadonlyArray<PendingRequestAnswerItemInput> | undefined;
+  },
+  questions: ReadonlyArray<Pick<OrchestrationV2UserInputQuestion, "id" | "question">>,
+): Effect.Effect<ProviderUserInputAnswers, OrchestratorMcpFailure> {
+  if (input.answers === undefined && input.answerItems === undefined) {
+    return Effect.fail(
+      new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message: "This action needs `answers` or `answerItems`.",
+      }),
+    );
+  }
+  const questionIds = new Set(questions.map((question) => question.id));
+  const byText = uniqueQuestionIdByText(questions);
+  const resolved: Record<string, unknown> = {};
+
+  if (input.answers !== undefined) {
+    const normalizedMap = normalizeAnswerKeys(input.answers, questionIds);
+    const textMapped = new Map<string, string>();
+    const targetCounts = new Map<string, number>();
+    for (const key of Object.keys(normalizedMap)) {
+      if (questionIds.has(key)) continue;
+      const matched = matchQuestionId(key, questionIds, byText);
+      if (matched === undefined || Object.hasOwn(normalizedMap, matched)) continue;
+      textMapped.set(key, matched);
+      targetCounts.set(matched, (targetCounts.get(matched) ?? 0) + 1);
+    }
+    for (const [key, value] of Object.entries(normalizedMap)) {
+      const target = textMapped.get(key);
+      const finalKey = target !== undefined && targetCounts.get(target) === 1 ? target : key;
+      resolved[finalKey] = value;
+    }
+  }
+
+  if (input.answerItems !== undefined) {
+    if (input.answerItems.length === 0 && input.answers === undefined) {
+      return Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Provide at least one answer in `answers` or `answerItems`.",
+        }),
+      );
+    }
+    for (const entry of input.answerItems) {
+      if (entry.questionId === undefined && entry.questionIndex === undefined) {
+        return Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Each `answerItems` entry needs `questionId` or `questionIndex`.",
+          }),
+        );
+      }
+      if (entry.answer !== undefined && entry.answers !== undefined) {
+        return Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Specify either `answer` or `answers` in each `answerItems` entry, not both.",
+          }),
+        );
+      }
+      if (entry.answer === undefined && entry.answers === undefined) {
+        return Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Each `answerItems` entry needs `answer` or `answers`.",
+          }),
+        );
+      }
+      const idTarget =
+        entry.questionId === undefined
+          ? undefined
+          : matchQuestionId(entry.questionId, questionIds, byText);
+      if (entry.questionId !== undefined && idTarget === undefined) {
+        return Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `No question has the id "${entry.questionId}". Key each answer by a question id.`,
+          }),
+        );
+      }
+      const indexQuestion =
+        entry.questionIndex === undefined ? undefined : questions[entry.questionIndex];
+      if (entry.questionIndex !== undefined && indexQuestion === undefined) {
+        return Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `No question exists at index ${entry.questionIndex}.`,
+          }),
+        );
+      }
+      if (idTarget !== undefined && indexQuestion !== undefined && idTarget !== indexQuestion.id) {
+        return Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `questionId "${entry.questionId}" does not match questionIndex ${entry.questionIndex}.`,
+          }),
+        );
+      }
+      const targetId = idTarget ?? indexQuestion!.id;
+      if (Object.hasOwn(resolved, targetId)) {
+        return Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `Duplicate answer for question "${targetId}".`,
+          }),
+        );
+      }
+      resolved[targetId] = entry.answers !== undefined ? [...entry.answers] : entry.answer;
+    }
+  }
+
+  return Effect.succeed(resolved);
 }
 
 const readQuestion = Effect.fn("mcp.readQuestion")(function* (input: {
@@ -364,7 +531,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     writesThread((input) =>
       Effect.gen(function* () {
         const requestId = yield* required(input.requestId, "requestId");
-        const answers = yield* required(input.answers, "answers");
         const answeredBy = McpInvocationContext.callerThread(
           yield* McpInvocationContext.McpInvocationContext,
         );
@@ -372,14 +538,17 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           threadId: input.threadId,
           requestId,
         });
-        const questionIds = new Set(item.questions.map((question) => question.id));
+        const answers = yield* resolvePendingRequestAnswers(
+          { answers: input.answers, answerItems: input.answerItems },
+          item.questions,
+        );
         const result = yield* threads
           .dispatch({
             type: "runtime-request.respond",
             threadId: projection.thread.id,
             commandId: yield* newCommandId(),
             requestId,
-            answers: normalizeAnswerKeys(answers, questionIds),
+            answers,
             createdBy: "agent",
             creationSource: "mcp",
             ...(answeredBy === undefined ? {} : { answeredBy }),

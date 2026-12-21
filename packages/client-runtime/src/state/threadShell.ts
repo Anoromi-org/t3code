@@ -39,6 +39,7 @@ import {
   threadKey,
   threadRefsEqual,
 } from "./entities.ts";
+import { effectiveThreadBot } from "@t3tools/contracts/orchestrationV2";
 
 const EMPTY_THREADS: ReadonlyArray<OrchestrationV2ThreadShell> = Object.freeze([]);
 const EMPTY_SCOPED_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
@@ -296,6 +297,25 @@ export function pendingSubagentRequestsByThread(
     flag(parentId, request, new Set([child.id]));
   }
   for (const task of delegated) flag(task.parentThreadId, task.request, new Set());
+  // If a bot finishes idle while a watched thread is still blocked on input/approval, surface it
+  // on the bot thread so the sidebar and notifications never make the bot look idle/done.
+  for (const bot of threads) {
+    if (bot.archivedAt !== null) continue;
+    const botConfig = effectiveThreadBot(bot);
+    if (botConfig === undefined || botConfig.watchedThreadIds.length === 0) continue;
+    if (excludeMuted && bot.muted === true) continue;
+    if (isChildRunLive(bot)) continue;
+    for (const watchedId of botConfig.watchedThreadIds) {
+      const watched = threadOf(watchedId);
+      if (watched === undefined || watched.archivedAt !== null) continue;
+      if (excludeMuted && watched.muted === true) continue;
+      const pending = watched.pendingRuntimeRequest;
+      const request = requestOf(watched);
+      if (pending === null || request === null) continue;
+      if (wakeIsPending(bot, pending.createdAt)) continue;
+      requests.set(bot.id, stronger(requests.get(bot.id), request));
+    }
+  }
   return requests.size === 0 ? EMPTY_SUBAGENT_REQUESTS : requests;
 }
 

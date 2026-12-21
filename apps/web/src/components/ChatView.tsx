@@ -536,6 +536,12 @@ import { showBotPinsPanel } from "./chat/botPinJumpStore";
 import { Button } from "./ui/button";
 import { botTriageFeedFilter } from "@t3tools/shared/botTriage";
 import { BotTriageUpNext } from "./chat/BotTriageQueue";
+import { revealThreadPopout } from "~/threadPopoutStore";
+import { collectBlockedWatchedThreads, type BlockedWatchedThread } from "../lib/botWatchers";
+import {
+  botWatchedPendingRequestsBannerItem,
+  buildAskBotWatchedPendingPrompt,
+} from "./chat/botWatchedPendingRequests";
 
 const EMPTY_FEEDBACK_SUBMISSIONS: ReadonlyArray<CodexFeedbackSubmission> = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
@@ -3475,6 +3481,63 @@ export default function ChatView(props: ChatViewProps) {
             },
           ]
         : [];
+    const blockedWatchedThreads =
+      isServerThread &&
+      activeThread !== undefined &&
+      activeBotConfig !== undefined &&
+      phase !== "running" &&
+      !threadRuntimeIsActive(activeThreadShell?.runtime)
+        ? collectBlockedWatchedThreads(
+            { environmentId: activeThread.environmentId, bot: activeBotConfig },
+            allThreadShells,
+          )
+        : [];
+    const botWatchedPendingBanner =
+      activeThread === undefined
+        ? null
+        : botWatchedPendingRequestsBannerItem(
+            {
+              blocked: blockedWatchedThreads,
+              canOperate: canOperateThread,
+              onOpenThread: (entry: BlockedWatchedThread) => {
+                const targetRef = scopeThreadRef(entry.environmentId, entry.threadId);
+                if (revealThreadPopout(targetRef)) return;
+                void navigate({
+                  to: "/$environmentId/$threadId",
+                  params: {
+                    environmentId: entry.environmentId,
+                    threadId: entry.threadId,
+                  },
+                });
+              },
+              onAskBot: () => {
+                if (
+                  !canOperateThread ||
+                  activeThreadId === null ||
+                  blockedWatchedThreads.length === 0
+                )
+                  return;
+                void startThreadTurn({
+                  environmentId: activeThread.environmentId,
+                  input: {
+                    threadId: activeThreadId,
+                    message: {
+                      messageId: newMessageId(),
+                      role: "user",
+                      text: buildAskBotWatchedPendingPrompt(blockedWatchedThreads),
+                      attachments: [],
+                    },
+                    runtimeMode,
+                    interactionMode: DEFAULT_INTERACTION_MODE,
+                    dispatchMode: "queue",
+                  },
+                });
+              },
+            },
+            messages,
+          );
+    const botWatchedPendingItems: ComposerBannerStackItem[] =
+      botWatchedPendingBanner === null ? [] : [botWatchedPendingBanner];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
@@ -3485,6 +3548,7 @@ export default function ChatView(props: ChatViewProps) {
         ...projectCloneItems,
         ...freshSessionItems,
         ...heldSendItems,
+        ...botWatchedPendingItems,
         ...botManagedItems,
         ...manuallyMutedItems,
         ...systemComposerBannerItems,
@@ -3500,6 +3564,7 @@ export default function ChatView(props: ChatViewProps) {
       ...projectCloneItems,
       ...freshSessionItems,
       ...heldSendItems,
+      ...botWatchedPendingItems,
       ...botManagedItems,
       ...manuallyMutedItems,
       ...systemComposerBannerItems,

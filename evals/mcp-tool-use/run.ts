@@ -2593,9 +2593,32 @@ const productRefusal = (sample: Sample, name: string, input: Readonly<Record<str
     if (asking === undefined) return "The user-input request was already answered.";
     if (input.action === "respond") {
       // No answer, or a key that names no question (the orchestrator refuses it), answers nothing.
-      const answers = isRecord(input.answers) ? input.answers : {};
+      const answers: Record<string, unknown> = isRecord(input.answers) ? { ...input.answers } : {};
+      const answerItems = Array.isArray(input.answerItems) ? input.answerItems : undefined;
+      if (answerItems !== undefined) {
+        for (const item of answerItems) {
+          if (!isRecord(item)) return "Each `answerItems` entry must be an object.";
+          const byId = typeof item.questionId === "string" ? item.questionId : undefined;
+          const byIndex =
+            typeof item.questionIndex === "number" && Number.isInteger(item.questionIndex)
+              ? asking.questions[item.questionIndex]?.id
+              : undefined;
+          if (byId === undefined && item.questionIndex === undefined) {
+            return "Each `answerItems` entry needs `questionId` or `questionIndex`.";
+          }
+          if (item.questionIndex !== undefined && byIndex === undefined) {
+            return `No question exists at index ${item.questionIndex}.`;
+          }
+          const targetId = byId ?? byIndex!;
+          const value = item.answers ?? item.answer;
+          if (value === undefined) {
+            return "Each `answerItems` entry needs `answer` or `answers`.";
+          }
+          answers[targetId] = value;
+        }
+      }
       const keys = Object.keys(answers);
-      if (keys.length === 0) return "This action needs `answers`.";
+      if (keys.length === 0) return "This action needs `answers` or `answerItems`.";
       const unknownKey = keys.find((key) => !asking.questions.some(({ id }) => id === key));
       if (unknownKey !== undefined)
         return `No question has the id "${unknownKey}". Key each answer by a question id.`;

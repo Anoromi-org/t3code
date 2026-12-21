@@ -1957,7 +1957,8 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
           }
         }
 
-        const longQuestion = `Choose a deployment target: ${"region ".repeat(80)}`;
+        const longQuestion = `Choose a deployment target:\n\`prod\` or "staging" — ${"region ".repeat(80)}`;
+        const secondQuestion = "Should migrations run automatically?";
         const questionResult = yield* h.claude
           .requestToolPermission({
             toolName: "AskUserQuestion",
@@ -1972,15 +1973,38 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
                   ],
                   multiSelect: true,
                 },
+                {
+                  header: "Migrations",
+                  question: secondQuestion,
+                  options: [
+                    { label: "Yes", description: "Run migrations." },
+                    { label: "No", description: "Skip migrations." },
+                  ],
+                  multiSelect: false,
+                },
               ],
             },
             toolUseID: "tool-question-full-access",
           })
           .pipe(Effect.forkScoped);
         const questionReq = yield* h.harness.awaitRequest((r) => r.kind === "user_input");
+        const questionItemEvent = yield* h.harness.awaitEventOf(
+          "turn_item.updated",
+          (event) =>
+            event.turnItem.type === "user_input_request" &&
+            event.turnItem.requestId === questionReq.id,
+        );
+        const questionItem = questionItemEvent.turnItem;
+        assert.equal(questionItem.type, "user_input_request");
+        if (questionItem.type === "user_input_request") {
+          assert.deepEqual(
+            questionItem.questions.map((entry) => entry.id),
+            ["q0", "q1"],
+          );
+        }
         yield* h.runtime.respondToRuntimeRequest({
           requestId: questionReq.id,
-          answers: { [longQuestion]: ["Production", "Staging"] },
+          answers: { q0: ["Production", "Staging"], [secondQuestion]: "Yes" },
         });
         assert.deepEqual(yield* Fiber.join(questionResult), {
           behavior: "allow",
@@ -1995,8 +2019,17 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
                 ],
                 multiSelect: true,
               },
+              {
+                header: "Migrations",
+                question: secondQuestion,
+                options: [
+                  { label: "Yes", description: "Run migrations." },
+                  { label: "No", description: "Skip migrations." },
+                ],
+                multiSelect: false,
+              },
             ],
-            answers: { [longQuestion]: "Production, Staging" },
+            answers: { [longQuestion]: "Production, Staging", [secondQuestion]: "Yes" },
           },
           toolUseID: "tool-question-full-access",
         });
