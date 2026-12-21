@@ -327,6 +327,8 @@ interface MessagesTimelineProps {
   announcedRun?: { readonly runId: RunId; readonly status: TimelineLatestRun["status"] } | null;
   /** See isDetailBehindShell. */
   detailBehindShell?: boolean;
+  /** True for embedded side chats inside the right panel, which do not claim the window's Vim bridge. */
+  embedded?: boolean;
   runningRunId?: RunId | null;
   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
   routeThreadKey: string;
@@ -426,6 +428,7 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
 }
 
 const ConversationTimeline = memo(function ConversationTimeline({
+  embedded = false,
   pendingApprovals = EMPTY_PENDING_APPROVALS,
   heldApprovalRequestIds,
   respondingRequestIds = EMPTY_RESPONDING_REQUEST_IDS,
@@ -1136,7 +1139,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const getBottomInsetStable = useStableCallback(() => contentInsetEndAdjustment);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the foreground timeline viewport and fold controls with the Vim bridge
   useEffect(() => {
-    if (backgroundThread || !timelineViewportElement) return;
+    if (embedded || backgroundThread || !timelineViewportElement) return;
     return registerTimelineVimBridge(
       {
         getViewport: () => timelineViewportElement,
@@ -1152,6 +1155,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       view,
     );
   }, [
+    embedded,
     backgroundThread,
     timelineViewportElement,
     citationThreadRef,
@@ -2098,10 +2102,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
     };
     const scrollDownToCard = (cardElement: HTMLElement, viewport: HTMLElement) => {
       const viewportRect = viewport.getBoundingClientRect();
-      let bottomLimit = viewportRect.bottom;
-      for (const edge of viewport.ownerDocument.querySelectorAll("[data-bot-triage-edge]")) {
+      let bottomLimit = viewportRect.bottom - contentInsetEndAdjustment;
+      for (const edge of viewport.ownerDocument.querySelectorAll(
+        '[data-bot-triage-edge], [data-chat-composer-stack="true"]',
+      )) {
         const edgeRect = edge.getBoundingClientRect();
-        if (edgeRect.right > viewportRect.left && edgeRect.left < viewportRect.right) {
+        if (
+          edgeRect.height > 0 &&
+          edgeRect.right > viewportRect.left &&
+          edgeRect.left < viewportRect.right
+        ) {
           bottomLimit = Math.min(bottomLimit, edgeRect.top);
         }
       }
@@ -2147,6 +2157,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     finishReveal();
   }, [
     botTriageRevealRequest,
+    contentInsetEndAdjustment,
     findListReady,
     listRef,
     restoringThreadPosition,

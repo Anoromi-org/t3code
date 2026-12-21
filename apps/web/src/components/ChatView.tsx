@@ -342,6 +342,7 @@ import {
 } from "../state/environments";
 import {
   readResponseSubagents,
+  readAssistantMessageText,
   readThreadTurnItems,
   resolveThreadDetailRef,
   useEnvironmentSupportsServerBrowser,
@@ -3175,8 +3176,10 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  // Full `triageItems` live on the thread detail projection, not on shell rows.
+  const activeBotConfig = serverProjection?.thread.bot ?? activeThreadShell?.bot;
   const botTriageFeed = isServerThread
-    ? botTriageFeedFilter(activeThreadShell?.bot, serverProjection)
+    ? botTriageFeedFilter(activeBotConfig, serverProjection)
     : null;
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
@@ -3598,14 +3601,17 @@ export default function ChatView(props: ChatViewProps) {
     );
     if (!item || item.item.type !== "assistant_message") return false;
     const source = [
-      ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
+      ...view.document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
     ].find(
       (element) =>
         element.dataset.assistantCitationSource === messageId &&
         element.dataset.assistantCitationThread === activeThreadRef.threadId &&
         element.dataset.assistantCitationEnvironment === activeThreadRef.environmentId,
     );
-    const opening = captureAssistantMessageOpening(source ?? null, source?.textContent ?? "");
+    const opening = captureAssistantMessageOpening(
+      source ?? null,
+      source?.textContent || readAssistantMessageText(activeThreadRef, item.item.id) || "",
+    );
     if (!opening) return false;
     return replyToResponseStable(
       responseContextRecord({
@@ -3615,8 +3621,12 @@ export default function ChatView(props: ChatViewProps) {
       }),
     );
   });
+  const isThreadFindOpenForVimStable = useStableCallback(() => isThreadFindActive);
   const closeThreadFindForVimStable = useStableCallback(() => {
     if (activeThreadKey !== null) closeThreadFindIn(activeThreadKey);
+  });
+  const closeThreadFindFocusStable = useStableCallback(() => {
+    if (getClientSettings().vimKeyset === "off") focusComposerStable();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the active foreground chat actions with the Vim bridge
   useEffect(() => {
@@ -3626,7 +3636,7 @@ export default function ChatView(props: ChatViewProps) {
         focusComposer: focusComposerStable,
         openDetails: openDetailsForVimStable,
         openThreadFind: openThreadFindForVimStable,
-        isThreadFindOpen: () => isThreadFindActive,
+        isThreadFindOpen: isThreadFindOpenForVimStable,
         closeThreadFind: closeThreadFindForVimStable,
         citeAssistantText: citeAssistantTextStable,
         replyToMessage: replyToMessageForVimStable,
@@ -3640,7 +3650,7 @@ export default function ChatView(props: ChatViewProps) {
     focusComposerStable,
     openDetailsForVimStable,
     openThreadFindForVimStable,
-    isThreadFindActive,
+    isThreadFindOpenForVimStable,
     closeThreadFindForVimStable,
     citeAssistantTextStable,
     replyToMessageForVimStable,
@@ -4371,6 +4381,7 @@ export default function ChatView(props: ChatViewProps) {
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
+            embedded={embedded}
             findOptions={{
               skills: timelineSkills,
               progressive: serverConfig?.threadFindProgressive === true,
@@ -4391,11 +4402,7 @@ export default function ChatView(props: ChatViewProps) {
             onDragLeave={workspaceFileDropHandlers.onDragLeave}
             onDrop={workspaceFileDropHandlers.onDrop}
           >
-            <ThreadFind
-              onClose={() => {
-                if (getClientSettings().vimKeyset === "off") focusComposerStable();
-              }}
-            />
+            <ThreadFind onClose={closeThreadFindFocusStable} />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
             <ChatBannerLane
               environmentId={activeThread.environmentId}
@@ -4422,6 +4429,7 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  embedded={embedded}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
@@ -4606,12 +4614,12 @@ export default function ChatView(props: ChatViewProps) {
                     <div className="relative">
                       {botTriageFeed !== null &&
                       activeThreadRef !== null &&
-                      activeThreadShell?.bot !== undefined &&
+                      activeBotConfig !== undefined &&
                       !isDraftHeroState ? (
                         <BotTriageUpNext
                           key={activeThreadKey}
                           threadRef={activeThreadRef}
-                          bot={activeThreadShell.bot}
+                          bot={activeBotConfig}
                           canOperate={canOperateThread}
                           active={!embedded && !backgroundThread}
                         />

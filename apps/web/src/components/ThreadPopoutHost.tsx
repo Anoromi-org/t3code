@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { ComposerHandleContext } from "../composerHandleContext";
 import { OwnerWindowContext } from "../lib/ownerWindow";
 import { moveWorkspaceFocus, startWorkspaceFocusIn } from "../lib/workspaceFocus";
+import { useClientSettings } from "../hooks/useSettings";
 import { usePanelAnimationSettings } from "../panelAnimations";
 import type { AppRouter } from "../router";
 import {
@@ -143,6 +144,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the pop-out window's key scopes and area focus, and stops them when it closes
   useEffect(() => startPopoutWindow(popout.window), [popout.window]);
   const panelAnimations = usePanelAnimationSettings();
+  const vimEnabled = useClientSettings((settings) => settings.vimKeyset !== "off");
   const composerRef = useRef<ChatComposerHandle | null>(null);
 
   if (gone) return null;
@@ -150,6 +152,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
     <div
       className="flex h-dvh min-h-0 flex-col bg-background text-foreground"
       data-panel-animations={panelAnimations.active ? "true" : "false"}
+      data-vim-enabled={vimEnabled ? "true" : undefined}
       style={{ "--panel-animation-duration": `${panelAnimations.durationMs}ms` } as CSSProperties}
     >
       {/* React moves a title to the head of the document it is drawn in: the native window's name. */}

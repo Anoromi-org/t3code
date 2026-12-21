@@ -335,7 +335,12 @@ interface SubagentWait extends SubagentRequestAwareness {
 }
 
 const waitingUser = (thread: AgentAwarenessThread | null) =>
-  thread !== null && thread.archivedAt === null ? subagentUserWait(thread) : null;
+  thread !== null &&
+  thread.archivedAt === null &&
+  thread.mutedByBot !== true &&
+  thread.muted !== true
+    ? subagentUserWait(thread)
+    : null;
 
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly environmentId: EnvironmentId;

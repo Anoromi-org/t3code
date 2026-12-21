@@ -17,6 +17,7 @@ import {
 } from "./reconcileV2PreviewMigration.ts";
 import {
   FORK_REPLAY_MAX_ID,
+  hasPendingForkMigrations,
   readCanonicalReplayIds,
   replaySkippedCanonicalEffects,
   runForkMigrations,
@@ -443,11 +444,17 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
   const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
+  const sql = yield* SqlClient.SqlClient;
+  const pendingForkMigrations =
+    toMigrationInclusive === undefined ? yield* hasPendingForkMigrations(sql) : false;
+  const loggedStarted =
+    preview ||
+    latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD) ||
+    pendingForkMigrations;
   // The desktop waits past its readiness budget until the finished line follows this one.
-  if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
+  if (loggedStarted) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   }
-  const sql = yield* SqlClient.SqlClient;
   const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
   // Fork databases recorded fork migrations at canonical ids up to 49. Replay the
   // upstream effects those rows hid before the Migrator skips past them.
@@ -491,7 +498,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   );
   const forkMigrations = toMigrationInclusive === undefined ? yield* runForkMigrations(sql) : [];
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
-  yield* migrations.length === 0 && forkMigrations.length === 0
+  yield* !loggedStarted && migrations.length === 0 && forkMigrations.length === 0
     ? Effect.logDebug("Database schema is current")
     : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(
         Effect.annotateLogs({

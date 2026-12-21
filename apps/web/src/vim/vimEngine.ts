@@ -61,6 +61,7 @@ interface WindowVimState {
   readonly runtimeStore: VimStore<VimRuntimeState>;
   readonly pinnedRowIdsStore: VimStore<ReadonlyArray<string>>;
   readonly commandEntries: CommandEntry[];
+  hasPendingSequence: boolean;
 }
 
 const EMPTY_PINNED_ROW_IDS: ReadonlyArray<string> = [];
@@ -76,6 +77,7 @@ function windowVimState(view?: Window): WindowVimState {
     runtimeStore: createVimStore<VimRuntimeState>(INITIAL_VIM_RUNTIME_STATE),
     pinnedRowIdsStore: createVimStore<ReadonlyArray<string>>(EMPTY_PINNED_ROW_IDS),
     commandEntries: [],
+    hasPendingSequence: false,
   };
   stateByWindow.set(key, created);
   return created;
@@ -242,7 +244,7 @@ function eventTargetElement(event: KeyboardEvent): Element | null {
 
 export function isVimOverlayOpen(doc: Document = document): boolean {
   const view = doc.defaultView ?? undefined;
-  if (isAnyCommandSurfaceOpen()) return true;
+  if (isAnyCommandSurfaceOpen(undefined, view)) return true;
   if (windowVimState(view).runtimeStore.get().cheatsheetOpen) return true;
   const overlays = doc.querySelectorAll<HTMLElement>(VIM_BLOCKING_OVERLAY_SELECTOR);
   for (const overlay of overlays) {
@@ -253,6 +255,33 @@ export function isVimOverlayOpen(doc: Document = document): boolean {
     return true;
   }
   return false;
+}
+
+/**
+ * True when Vim owns the current Escape press (dismissing a pending sequence, visual selection,
+ * caret, find bar, peek list, details pane, or editable focus) so `thread.stop` yields regardless
+ * of window listener registration order.
+ */
+export function hasVimEscapeHandler(view?: Window, target?: EventTarget | null): boolean {
+  const doc = view?.document ?? (typeof document !== "undefined" ? document : undefined);
+  if (!doc) return false;
+  if (
+    (typeof HTMLElement !== "undefined" && (isTerminalFocused(doc) || isPreviewFocused(doc))) ||
+    isVimOverlayOpen(doc)
+  ) {
+    return false;
+  }
+  const state = windowVimState(view);
+  if (state.hasPendingSequence) return true;
+  const activeElement = isElementOfAnyWindow(target ?? null)
+    ? (target as Element)
+    : doc.activeElement;
+  if (activeElement?.closest("[data-keybinding-capture], [data-side-chat-pane]")) return false;
+  if (isEditableVimTarget(activeElement) !== null) return true;
+  const commands = activeVimCommands(view);
+  return commands.some(
+    (command) => (command.enabled?.() ?? true) && command.keys.includes("Escape"),
+  );
 }
 
 export interface VimKeyEngineOptions {
@@ -276,7 +305,10 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutMs = options.sequenceTimeoutMs ?? 1500;
   const ownerView = options.doc?.defaultView ?? undefined;
-  const setPending = options.onPendingKeysChange ?? (() => {});
+  const setPending = (pending: string) => {
+    windowVimState(ownerView).hasPendingSequence = pending.length > 0;
+    options.onPendingKeysChange?.(pending);
+  };
   const readCommands = options.getCommands ?? (() => activeVimCommands(ownerView));
 
   const reset = () => {
@@ -295,17 +327,9 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return false;
     if (MODIFIER_ONLY_KEYS.has(event.key)) return false;
 
-    const doc = options.doc ?? document;
+    const doc = options.doc ?? (typeof document !== "undefined" ? document : undefined);
     const element = eventTargetElement(event);
     if (element?.closest("[data-keybinding-capture]")) {
-      reset();
-      return false;
-    }
-
-    if (
-      (typeof document !== "undefined" && (isTerminalFocused() || isPreviewFocused())) ||
-      isVimOverlayOpen(doc)
-    ) {
       reset();
       return false;
     }
@@ -314,14 +338,31 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
     if (editable) {
       reset();
       if (
-        event.key === "Escape" &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.altKey &&
-        !event.shiftKey
+        event.key !== "Escape" ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey
       ) {
-        return options.onEscapeEditable?.(editable, event) ?? false;
+        return false;
       }
+      if (
+        doc !== undefined &&
+        ((typeof HTMLElement !== "undefined" &&
+          (isTerminalFocused(doc) || isPreviewFocused(doc))) ||
+          isVimOverlayOpen(doc))
+      ) {
+        return false;
+      }
+      return options.onEscapeEditable?.(editable, event) ?? false;
+    }
+
+    if (
+      doc !== undefined &&
+      ((typeof HTMLElement !== "undefined" && (isTerminalFocused(doc) || isPreviewFocused(doc))) ||
+        isVimOverlayOpen(doc))
+    ) {
+      reset();
       return false;
     }
 
@@ -360,6 +401,8 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
         count += pressed;
         setPending(count);
       }
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(reset, timeoutMs);
       return true;
     }
 
@@ -393,9 +436,13 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
     }
 
     if (sequence.length > 0 || count.length > 0) {
+      reset();
+      // Let modified system/app shortcuts (e.g. Ctrl+C, Cmd+R) through after cancelling the prefix.
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return false;
+      }
       event.preventDefault();
       event.stopPropagation();
-      reset();
       return true;
     }
 

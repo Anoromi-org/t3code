@@ -2980,21 +2980,20 @@ code {
   --vim-code-surface: color-mix(in oklab, var(--foreground) 3%, var(--code-background));
   --vim-sidebar-bg: color-mix(in oklab, var(--foreground) 5%, var(--sidebar-row-active));
   --vim-sidebar-border: color-mix(in oklab, var(--foreground) 14%, transparent);
-}
-
-.dark {
-  --vim-cursor-surface: color-mix(in oklab, var(--foreground) 7.5%, transparent);
-  --vim-visual-surface: color-mix(in oklab, var(--primary) 13%, transparent);
-  --vim-visual-cursor-surface: color-mix(in oklab, var(--primary) 9%, transparent);
-  --vim-rail-color: color-mix(in oklab, var(--primary) 90%, white);
-  --vim-rail-visual: color-mix(in oklab, var(--primary) 50%, transparent);
-  --vim-selection-bg: color-mix(in oklab, var(--primary) 34%, transparent);
-  --vim-caret-bg: color-mix(in oklab, var(--primary) 90%, white);
-  --vim-caret-fg: var(--primary-foreground);
-  --vim-code-border: color-mix(in oklab, var(--foreground) 20%, var(--border));
-  --vim-code-surface: color-mix(in oklab, var(--foreground) 4.5%, var(--code-background));
-  --vim-sidebar-bg: color-mix(in oklab, var(--foreground) 8%, var(--sidebar));
-  --vim-sidebar-border: color-mix(in oklab, var(--foreground) 16%, transparent);
+  @variant dark {
+    --vim-cursor-surface: color-mix(in oklab, var(--foreground) 7.5%, transparent);
+    --vim-visual-surface: color-mix(in oklab, var(--primary) 13%, transparent);
+    --vim-visual-cursor-surface: color-mix(in oklab, var(--primary) 9%, transparent);
+    --vim-rail-color: color-mix(in oklab, var(--primary) 90%, white);
+    --vim-rail-visual: color-mix(in oklab, var(--primary) 50%, transparent);
+    --vim-selection-bg: color-mix(in oklab, var(--primary) 34%, transparent);
+    --vim-caret-bg: color-mix(in oklab, var(--primary) 90%, white);
+    --vim-caret-fg: var(--primary-foreground);
+    --vim-code-border: color-mix(in oklab, var(--foreground) 20%, var(--border));
+    --vim-code-surface: color-mix(in oklab, var(--foreground) 4.5%, var(--code-background));
+    --vim-sidebar-bg: color-mix(in oklab, var(--foreground) 8%, var(--sidebar));
+    --vim-sidebar-border: color-mix(in oklab, var(--foreground) 16%, transparent);
+  }
 }
 
 ::highlight(t3-vim-selection) {

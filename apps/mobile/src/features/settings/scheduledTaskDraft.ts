@@ -198,7 +198,7 @@ export function scheduleFromDraft(draft: ScheduleDraft): ScheduledTaskUpsertSche
     type: "fixed_time",
     timeOfDay: draft.timeOfDay,
     ...(weekdays.length === 7 ? {} : { weekdays }),
-    ...(draft.catchUp ? { catchUp: true } : {}),
+    catchUp: draft.catchUp,
   };
 }
 

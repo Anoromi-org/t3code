@@ -70,6 +70,7 @@ export const layer = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const fail = (cause: unknown) => new McpAppModelContextError({ cause });
 
+    const TRIAGE_OUTPUT_PREFIX = "triage-card:output:";
     const set = Effect.fn("McpAppModelContext.set")(function* (input: {
       readonly threadId: ThreadId;
       readonly itemId: TurnItemId;
@@ -77,19 +78,44 @@ export const layer = Layer.effect(
       readonly tool: string;
       readonly text: string;
     }) {
+      const sourceItemId = input.itemId.startsWith(TRIAGE_OUTPUT_PREFIX)
+        ? input.itemId.slice(TRIAGE_OUTPUT_PREFIX.length)
+        : null;
       if (input.text.trim() === "") {
-        yield* sql`
-          DELETE FROM mcp_app_model_context
-          WHERE thread_id = ${input.threadId} AND item_id = ${input.itemId}
-        `.pipe(Effect.mapError(fail));
+        const deletes = [
+          sql`
+            DELETE FROM mcp_app_model_context
+            WHERE thread_id = ${input.threadId} AND item_id = ${input.itemId}
+          `,
+          ...(sourceItemId === null
+            ? []
+            : [
+                sql`
+                  DELETE FROM mcp_app_model_context
+                  WHERE thread_id = ${input.threadId} AND item_id = ${sourceItemId}
+                `,
+              ]),
+        ];
+        yield* sql.batch(deletes).pipe(Effect.mapError(fail));
         return;
       }
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
-      yield* sql`
-        INSERT INTO mcp_app_model_context (thread_id, item_id, server, tool, text, updated_at)
-        VALUES (${input.threadId}, ${input.itemId}, ${input.server}, ${input.tool}, ${input.text}, ${updatedAt})
-        ON CONFLICT(thread_id, item_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at
-      `.pipe(Effect.mapError(fail));
+      const writes = [
+        ...(sourceItemId === null
+          ? []
+          : [
+              sql`
+                DELETE FROM mcp_app_model_context
+                WHERE thread_id = ${input.threadId} AND item_id = ${sourceItemId}
+              `,
+            ]),
+        sql`
+          INSERT INTO mcp_app_model_context (thread_id, item_id, server, tool, text, updated_at)
+          VALUES (${input.threadId}, ${input.itemId}, ${input.server}, ${input.tool}, ${input.text}, ${updatedAt})
+          ON CONFLICT(thread_id, item_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at
+        `,
+      ];
+      yield* sql.batch(writes).pipe(Effect.mapError(fail));
     });
 
     const forThread = Effect.fn("McpAppModelContext.forThread")(function* (threadId: ThreadId) {
@@ -156,6 +182,22 @@ export const layer = Layer.effect(
             run.status IS NULL
             OR run.status <> 'rolled_back'
             OR run.thread_id <> context.thread_id
+          )
+          AND NOT (
+            item.run_id IS NULL
+            AND item.thread_id = context.thread_id
+            AND item.turn_item_id LIKE 'triage-card:output:%'
+            AND EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs AS source_run
+              WHERE source_run.thread_id = context.thread_id
+                AND source_run.run_id = json_extract(item.payload_json, '$.triageSourceRunId')
+                AND source_run.status = 'rolled_back'
+            )
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM mcp_app_model_context AS revealed
+            WHERE revealed.thread_id = context.thread_id
+              AND revealed.item_id = 'triage-card:output:' || context.item_id
           )
           AND (
             boundary.min_ordinal = 0

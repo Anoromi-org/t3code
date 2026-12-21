@@ -237,7 +237,15 @@ export function mergeOlderHistoryIntoProjection(
         row = { ...row, item: currentItem };
       }
       // A rollback can arrive before a history page for rows outside the loaded window.
-      if (row.item.runId !== null && rolledBackRuns.has(row.item.runId)) continue;
+      if (
+        (row.item.runId !== null && rolledBackRuns.has(row.item.runId)) ||
+        (row.item.runId === null &&
+          (row.item.type === "assistant_message" || row.item.type === "dynamic_tool") &&
+          row.item.triageSourceRunId != null &&
+          rolledBackRuns.has(row.item.triageSourceRunId))
+      ) {
+        continue;
+      }
     }
     pageKeys.add(key);
     if (currentByKey.has(key)) overlapsCurrent = true;
@@ -375,7 +383,15 @@ export function mergeRestoredHistoryMessagesIntoProjection(
   }> = [];
   for (const row of olderItems) {
     if (row.visibility !== "local" && row.sourceThreadId !== projection.thread.id) continue;
-    if (row.item.runId !== null && rolledBackRuns.has(row.item.runId)) continue;
+    if (
+      (row.item.runId !== null && rolledBackRuns.has(row.item.runId)) ||
+      (row.item.runId === null &&
+        (row.item.type === "assistant_message" || row.item.type === "dynamic_tool") &&
+        row.item.triageSourceRunId != null &&
+        rolledBackRuns.has(row.item.triageSourceRunId))
+    ) {
+      continue;
+    }
     const message = messageFromHistoryTurnItem(row.item);
     if (message === null || existingIds.has(message.id)) continue;
     existingIds.add(message.id);
@@ -395,7 +411,15 @@ export function mergeRestoredHistoryMessagesIntoProjection(
   const ordinalByMessageId = new Map<string, number>();
   const recordOrdinal = (item: OrchestrationV2TurnItem) => {
     if (item.type !== "user_message" && item.type !== "assistant_message") return;
-    if (item.runId !== null && rolledBackRuns.has(item.runId)) return;
+    if (
+      (item.runId !== null && rolledBackRuns.has(item.runId)) ||
+      (item.runId === null &&
+        item.type === "assistant_message" &&
+        item.triageSourceRunId != null &&
+        rolledBackRuns.has(item.triageSourceRunId))
+    ) {
+      return;
+    }
     const previous = ordinalByMessageId.get(item.messageId);
     if (previous === undefined || item.ordinal < previous) {
       ordinalByMessageId.set(item.messageId, item.ordinal);

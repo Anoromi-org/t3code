@@ -17025,6 +17025,50 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           ),
           retainedPlan.join("\n"),
         );
+        const suppressedQuery = statements.find(
+          ([text]) =>
+            text.includes("orchestration_v2_projection_runs_triage_suppressed_idx") &&
+            text.includes("triageSuppressed"),
+        );
+        assert.isDefined(suppressedQuery);
+        const suppressedPlan = copy
+          .prepare(`EXPLAIN QUERY PLAN ${suppressedQuery![0]}`)
+          .all(...(suppressedQuery![1] as ReadonlyArray<NodeSqlite.SQLInputValue>))
+          .map((row) => String(row.detail));
+        assert.isTrue(
+          suppressedPlan.some((detail) =>
+            detail.includes("orchestration_v2_projection_runs_triage_suppressed_idx"),
+          ),
+          suppressedPlan.join("\n"),
+        );
+
+        const triageCardBoundaryPlan = copy
+          .prepare(
+            `EXPLAIN QUERY PLAN
+             SELECT item.ordinal
+             FROM orchestration_v2_projection_turn_items AS item
+               INDEXED BY orchestration_v2_projection_turn_items_triage_card_idx
+             WHERE item.thread_id = ?
+               AND item.run_id IS NULL
+               AND item.type IN ('assistant_message', 'dynamic_tool')
+               AND item.turn_item_id LIKE 'triage-card:%'
+               AND item.ordinal < ?
+             ORDER BY item.ordinal DESC
+             LIMIT 1`,
+          )
+          .all(threadId, 3_000_000)
+          .map((row) => String(row.detail));
+        assert.isTrue(
+          triageCardBoundaryPlan.some((detail) =>
+            detail.includes("orchestration_v2_projection_turn_items_triage_card_idx"),
+          ),
+          triageCardBoundaryPlan.join("\n"),
+        );
+
+        // Thread shell subtracts suppressed wakes from visibleItemCount and omits triageItems previews.
+        const shell = yield* store.getThreadShell(threadId);
+        assert.equal(shell?.visibleItemCount, 3);
+        assert.equal(shell?.bot?.triageItems, undefined);
       }),
   );
 });

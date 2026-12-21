@@ -2087,7 +2087,18 @@ export const layer = Layer.effect(
             }
           : input.schedule.type === "once"
             ? { type: "once", runAt: iso(DateTime.makeUnsafe(input.schedule.runAt)) }
-            : input.schedule;
+            : input.schedule.type === "fixed_time"
+              ? (() => {
+                  const { catchUp, ...rest } = input.schedule;
+                  // Omitted keeps the stored catchUp flag so clients predating it don't clear it on edit.
+                  const resolvedCatchUp =
+                    catchUp === undefined
+                      ? existingTask?.schedule.type === "fixed_time" &&
+                        existingTask.schedule.catchUp === true
+                      : catchUp;
+                  return resolvedCatchUp ? { ...rest, catchUp: true as const } : rest;
+                })()
+              : input.schedule;
       let webhook;
       if (input.schedule.type === "webhook") {
         const existing = existingTask === null ? null : yield* findWebhookCredentials(id);

@@ -1,4 +1,5 @@
 import type { MessageId, RunAttemptId, RunId } from "@t3tools/contracts";
+import { botTriageCardSourceMessageId } from "@t3tools/shared/botTriage";
 import * as DateTime from "effect/DateTime";
 
 import type { TimelineEntry } from "../../session-logic";
@@ -40,6 +41,18 @@ function parseTimestampMs(value: string | null | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function timelineEntryTriageSourceRunId(entry: TimelineEntry): RunId | null {
+  if (entry.kind === "message") {
+    return entry.projectedItem?.item.type === "assistant_message"
+      ? (entry.projectedItem.item.triageSourceRunId ?? null)
+      : null;
+  }
+  if (entry.kind === "html-render" || entry.kind === "sent-message" || entry.kind === "mcp-app") {
+    return entry.triageSourceRunId ?? null;
+  }
+  return null;
+}
+
 function timelineRowRunId(
   row: MessagesTimelineRow,
   entryRunIdById: ReadonlyMap<string, RunId>,
@@ -47,7 +60,13 @@ function timelineRowRunId(
   switch (row.kind) {
     case "message":
       return (
-        row.message.runId ?? row.projectedItem?.item.runId ?? entryRunIdById.get(row.id) ?? null
+        row.message.runId ??
+        row.projectedItem?.item.runId ??
+        (row.projectedItem?.item.type === "assistant_message"
+          ? row.projectedItem.item.triageSourceRunId
+          : undefined) ??
+        entryRunIdById.get(row.id) ??
+        null
       );
     case "proposed-plan":
       return row.proposedPlan.runId;
@@ -62,7 +81,14 @@ function timelineRowRunId(
     case "event":
       return row.projectedItem.item.runId;
     case "assistant-meta":
-      return row.message.runId ?? row.projectedItem?.item.runId ?? null;
+      return (
+        row.message.runId ??
+        row.projectedItem?.item.runId ??
+        (row.projectedItem?.item.type === "assistant_message"
+          ? row.projectedItem.item.triageSourceRunId
+          : undefined) ??
+        null
+      );
     case "sent-message":
     case "html-render":
     case "mcp-app":
@@ -136,14 +162,14 @@ function findFoldedEntryForRun(
     if (
       entry.kind === "message" &&
       entry.message.role === "assistant" &&
-      timelineEntryRunId(entry) === runId
+      (timelineEntryRunId(entry) ?? timelineEntryTriageSourceRunId(entry)) === runId
     ) {
       return entry;
     }
   }
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index]!;
-    if (timelineEntryRunId(entry) === runId) {
+    if ((timelineEntryRunId(entry) ?? timelineEntryTriageSourceRunId(entry)) === runId) {
       return entry;
     }
   }
@@ -244,7 +270,7 @@ export function resolveBotPinJumpTarget(input: {
   const { request, entries, rows, canLoadMoreHistory } = input;
   const entryRunIdById = new Map<string, RunId>();
   for (const entry of entries) {
-    const runId = timelineEntryRunId(entry);
+    const runId = timelineEntryRunId(entry) ?? timelineEntryTriageSourceRunId(entry);
     if (runId !== null) {
       entryRunIdById.set(entry.id, runId);
     }
@@ -272,12 +298,30 @@ export function resolveBotPinJumpTarget(input: {
     if (rowIndex >= 0) {
       return { status: "found", rowIndex, rowId: rows[rowIndex]!.id };
     }
-    const foldedEntry = entries.find(
-      (entry) =>
-        (entry.kind === "message" && entry.message.id === request.messageId) ||
-        ((entry.kind === "sent-message" || entry.kind === "proposed-plan") &&
-          entry.id === request.messageId),
+    const triageCardRowIndex = rows.findIndex(
+      (row) =>
+        row.kind === "message" &&
+        botTriageCardSourceMessageId(row.message.id) === request.messageId,
     );
+    if (triageCardRowIndex >= 0) {
+      return {
+        status: "found",
+        rowIndex: triageCardRowIndex,
+        rowId: rows[triageCardRowIndex]!.id,
+      };
+    }
+    const foldedEntry =
+      entries.find(
+        (entry) =>
+          (entry.kind === "message" && entry.message.id === request.messageId) ||
+          ((entry.kind === "sent-message" || entry.kind === "proposed-plan") &&
+            entry.id === request.messageId),
+      ) ??
+      entries.find(
+        (entry) =>
+          entry.kind === "message" &&
+          botTriageCardSourceMessageId(entry.message.id) === request.messageId,
+      );
     if (foldedEntry !== undefined) {
       return { status: "folded", entryId: foldedEntry.id, attemptId: foldedEntry.attempt?.id };
     }

@@ -305,6 +305,12 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
     // An archived or deleted caller is not woken; loadCaller refuses a deleted one.
     const { caller } = yield* loadCaller();
     if (status === undefined || caller === undefined || caller.archivedAt !== null) return;
+    // BotWatchReactor already wakes local watching bots on completed/failed runs; keep
+    // launch-notice delivery for interrupted/cancelled runs, unwatched threads, and remote launches.
+    const watchedByCallerBot =
+      environmentId === undefined &&
+      effectiveThreadBot(caller)?.watchedThreadIds.includes(launched.threadId) === true;
+    if (watchedByCallerBot && (status === "completed" || status === "failed")) return;
     const key = `${environmentId ?? "here"}:${launched.threadId}:${launched.runId}`;
     const where = environmentId === undefined ? "" : ` environmentId ${environmentId}`;
     yield* threads.dispatch({

@@ -46,6 +46,7 @@ import {
   clampTextColumn,
   firstNonWhitespaceColumn,
   lastTextColumn,
+  stepGraphemeColumn,
   wordColumn,
   type VimTextPosition,
 } from "./vimText";
@@ -249,6 +250,10 @@ export function useVimTimelineController(enabled: boolean): {
       scrollAnimatorRef.current?.cancel();
       lastThreadKeyRef.current = threadKey;
       memoryRef.current = { ...INITIAL_CURSOR_MEMORY };
+      const currentMode = runtimeStore.get().mode;
+      if (currentMode === "visual" || currentMode === "visual-line") {
+        setVimMode("normal", view);
+      }
       setVimPinnedRowIds([], view);
     }
   };
@@ -536,6 +541,100 @@ export function useVimTimelineController(enabled: boolean): {
       return;
     }
 
+    // LegendList pins the first and last message rows even when intervening history is virtualized
+    // out. Materialize the nearest unmounted eligible row instead of jumping across a gap.
+    const clampedTargetIndex = Math.max(0, Math.min(targetIndex, blocks.length - 1));
+    const currentBlock = blocks[currentIndex]!;
+    const candidateBlock = blocks[clampedTargetIndex]!;
+    const rows = bridge?.getRows() ?? [];
+    const list = bridge?.getListRef() ?? null;
+    if (
+      delta !== 0 &&
+      list !== null &&
+      rows.length > 0 &&
+      currentBlock.rowId !== candidateBlock.rowId
+    ) {
+      const currentRowIdx = rows.findIndex((row) => row.id === currentBlock.rowId);
+      const candidateRowIdx = rows.findIndex((row) => row.id === candidateBlock.rowId);
+      const stepDir: 1 | -1 = delta > 0 ? 1 : -1;
+      if (
+        currentRowIdx !== -1 &&
+        candidateRowIdx !== -1 &&
+        Math.sign(candidateRowIdx - currentRowIdx) === stepDir
+      ) {
+        const mountedRowIds = new Set(blocks.map((block) => block.rowId));
+        for (const el of viewport.querySelectorAll<HTMLElement>("[data-timeline-row-id]")) {
+          const id = el.dataset.timelineRowId;
+          if (id) mountedRowIds.add(id);
+        }
+        let gapRowIdx = -1;
+        for (let i = currentRowIdx + stepDir; i !== candidateRowIdx; i += stepDir) {
+          const candidateRow = rows[i]!;
+          if (candidateRow.kind === "assistant-meta") continue;
+          if (!mountedRowIds.has(candidateRow.id)) {
+            gapRowIdx = i;
+            break;
+          }
+        }
+        if (gapRowIdx !== -1) {
+          const targetRowId = rows[gapRowIdx]!.id;
+          const opId = asyncOpIdRef.current;
+          scrollAnimatorRef.current?.cancel();
+          bridge?.notifyNavigate?.();
+          list.cancelScroll();
+          const settleGapRow = (attemptsLeft: number) => {
+            deferredFrameRef.current = requestAnimationFrame(() => {
+              deferredFrameRef.current = null;
+              if (opId !== asyncOpIdRef.current) return;
+              const refreshed = discoverTimelineBlocks(viewport);
+              const blockIdx =
+                stepDir === 1
+                  ? refreshed.findIndex((block) => block.rowId === targetRowId)
+                  : refreshed.findLastIndex((block) => block.rowId === targetRowId);
+              if (blockIdx !== -1) {
+                selectBlock(viewport, refreshed, blockIdx, {
+                  column: 0,
+                  showCaret: false,
+                  behavior: "auto",
+                });
+                return;
+              }
+              const targetDomMounted = Array.from(
+                viewport.querySelectorAll<HTMLElement>("[data-timeline-row-id]"),
+              ).some((el) => el.dataset.timelineRowId === targetRowId);
+              if (!targetDomMounted && attemptsLeft > 0) {
+                settleGapRow(attemptsLeft - 1);
+                return;
+              }
+              if (refreshed.length === 0) return;
+              const rowOrder = new Map(rows.map((row, idx) => [row.id, idx] as const));
+              const fallbackIdx =
+                stepDir === 1
+                  ? refreshed.findIndex((block) => (rowOrder.get(block.rowId) ?? -1) > gapRowIdx)
+                  : refreshed.findLastIndex((block) => {
+                      const idx = rowOrder.get(block.rowId);
+                      return idx !== undefined && idx < gapRowIdx;
+                    });
+              if (fallbackIdx !== -1) {
+                selectBlock(viewport, refreshed, fallbackIdx, {
+                  column: 0,
+                  showCaret: false,
+                  behavior: "auto",
+                });
+              }
+            });
+          };
+          void Promise.resolve(
+            list.scrollToIndex({ index: gapRowIdx, animated: false, viewOffset: 96 }),
+          ).finally(() => {
+            if (opId !== asyncOpIdRef.current) return;
+            settleGapRow(4);
+          });
+          return;
+        }
+      }
+    }
+
     selectBlock(viewport, blocks, targetIndex, { showCaret: false });
   };
 
@@ -555,8 +654,8 @@ export function useVimTimelineController(enabled: boolean): {
     const block = blocks[currentIndex]!;
     const text = blockVisibleText(block);
     let nextColumn = mem.column;
-    if (kind === "left") nextColumn = clampTextColumn(text, mem.column - times);
-    else if (kind === "right") nextColumn = clampTextColumn(text, mem.column + times);
+    if (kind === "left") nextColumn = stepGraphemeColumn(text, mem.column, -times);
+    else if (kind === "right") nextColumn = stepGraphemeColumn(text, mem.column, times);
     else if (kind === "start") nextColumn = firstNonWhitespaceColumn(text);
     else if (kind === "end") nextColumn = lastTextColumn(text);
     selectBlock(viewport, blocks, currentIndex, { column: nextColumn, showCaret: true });
@@ -805,93 +904,103 @@ export function useVimTimelineController(enabled: boolean): {
     const list = bridge?.getListRef();
     const canSearchRows = rows.length > 0 && list != null && currentRowId !== null;
 
-    if (direction === 1) {
-      const upcoming = turnStarts.filter(
-        (idx) => idx > currentIndex && blocks[idx]!.rowId !== currentRowId,
-      );
-      if (upcoming.length >= times) {
-        selectBlock(viewport, blocks, upcoming[times - 1]!, { column: 0, showCaret: false });
-        return;
-      }
-      if (!canSearchRows) {
-        const target = upcoming[upcoming.length - 1];
+    if (!canSearchRows) {
+      if (direction === 1) {
+        const upcoming = turnStarts.filter(
+          (idx) => idx > currentIndex && blocks[idx]!.rowId !== currentRowId,
+        );
+        const target = upcoming[Math.min(times, upcoming.length) - 1];
         if (target !== undefined) {
           selectBlock(viewport, blocks, target, { column: 0, showCaret: false });
         }
-        return;
-      }
-    } else {
-      const earlier = turnStarts.filter(
-        (idx) => idx < currentIndex && blocks[idx]!.rowId !== currentRowId,
-      );
-      if (earlier.length >= times) {
-        selectBlock(viewport, blocks, earlier[earlier.length - times]!, {
-          column: 0,
-          showCaret: false,
-        });
-        return;
-      }
-      if (!canSearchRows) {
-        const target = earlier[0];
+      } else {
+        const earlier = turnStarts.filter(
+          (idx) => idx < currentIndex && blocks[idx]!.rowId !== currentRowId,
+        );
+        const target = earlier[Math.max(0, earlier.length - times)];
         if (target !== undefined) {
           selectBlock(viewport, blocks, target, { column: 0, showCaret: false });
         }
-        return;
       }
+      return;
     }
 
-    // Fall back to the full virtualized rows list when fewer than `times` replies are mounted.
+    // Resolve against canonical rows so pinned first/last rows never skip virtualized turns.
     const currentRowIndex = rows.findIndex((row) => row.id === currentRowId);
     if (currentRowIndex < 0) return;
     const isAssistantRow = (row: (typeof rows)[number]) =>
       (row.kind === "message" && row.message.role === "assistant") ||
       row.kind === "sent-message" ||
       row.kind === "proposed-plan";
-    let remaining = times;
-    let targetRowIndex = -1;
-    for (let i = currentRowIndex + direction; i >= 0 && i < rows.length; i += direction) {
-      if (isAssistantRow(rows[i]!)) {
+    const opId = asyncOpIdRef.current;
+
+    const scanAssistantRow = (
+      startRowIndex: number,
+      remainingTurns: number,
+      currentBlocks: ReadonlyArray<TimelineBlock>,
+    ) => {
+      const mountedBlockRowIds = new Set(currentBlocks.map((block) => block.rowId));
+      const mountedDomRowIds = new Set<string>();
+      for (const el of viewport.querySelectorAll<HTMLElement>("[data-timeline-row-id]")) {
+        const id = el.dataset.timelineRowId;
+        if (id) mountedDomRowIds.add(id);
+      }
+      let remaining = remainingTurns;
+      let targetRowIndex = -1;
+      for (let i = startRowIndex; i >= 0 && i < rows.length; i += direction) {
+        const row = rows[i]!;
+        if (!isAssistantRow(row)) continue;
+        // Skip already-mounted textless rows (e.g. image-only replies) so navigation never stalls.
+        if (mountedDomRowIds.has(row.id) && !mountedBlockRowIds.has(row.id)) continue;
         targetRowIndex = i;
         remaining -= 1;
         if (remaining <= 0) break;
       }
-    }
-    if (targetRowIndex === -1) return;
-    const targetRowId = rows[targetRowIndex]!.id;
-    const mountedBlockIdx = blocks.findIndex((block) => block.rowId === targetRowId);
-    if (mountedBlockIdx !== -1) {
-      selectBlock(viewport, blocks, mountedBlockIdx, { column: 0, showCaret: false });
-      return;
-    }
-    const opId = asyncOpIdRef.current;
-    scrollAnimatorRef.current?.cancel();
-    bridge?.notifyNavigate?.();
-    list.cancelScroll();
+      if (targetRowIndex === -1) return;
+      const targetRowId = rows[targetRowIndex]!.id;
+      const mountedBlockIdx = currentBlocks.findIndex((block) => block.rowId === targetRowId);
+      if (mountedBlockIdx !== -1) {
+        selectBlock(viewport, currentBlocks, mountedBlockIdx, { column: 0, showCaret: false });
+        return;
+      }
+      scrollAnimatorRef.current?.cancel();
+      bridge?.notifyNavigate?.();
+      list.cancelScroll();
 
-    const settleRow = (attemptsLeft: number) => {
-      deferredFrameRef.current = requestAnimationFrame(() => {
-        deferredFrameRef.current = null;
+      const settleRow = (attemptsLeft: number) => {
+        deferredFrameRef.current = requestAnimationFrame(() => {
+          deferredFrameRef.current = null;
+          if (opId !== asyncOpIdRef.current) return;
+          const refreshed = discoverTimelineBlocks(viewport);
+          const blockIdx = refreshed.findIndex((block) => block.rowId === targetRowId);
+          if (blockIdx !== -1) {
+            selectBlock(viewport, refreshed, blockIdx, {
+              column: 0,
+              showCaret: false,
+              behavior: "auto",
+            });
+            return;
+          }
+          const targetDomMounted = Array.from(
+            viewport.querySelectorAll<HTMLElement>("[data-timeline-row-id]"),
+          ).some((el) => el.dataset.timelineRowId === targetRowId);
+          if (!targetDomMounted && attemptsLeft > 0) {
+            settleRow(attemptsLeft - 1);
+            return;
+          }
+          scanAssistantRow(targetRowIndex + direction, remaining + 1, refreshed);
+        });
+      };
+
+      void Promise.resolve(
+        list.scrollToIndex({ index: targetRowIndex, animated: false, viewOffset: 96 }),
+      ).finally(() => {
         if (opId !== asyncOpIdRef.current) return;
-        const refreshed = discoverTimelineBlocks(viewport);
-        const blockIdx = refreshed.findIndex((block) => block.rowId === targetRowId);
-        if (blockIdx !== -1) {
-          selectBlock(viewport, refreshed, blockIdx, {
-            column: 0,
-            showCaret: false,
-            behavior: "auto",
-          });
-          return;
-        }
-        if (attemptsLeft > 0) settleRow(attemptsLeft - 1);
+        settleRow(4);
       });
     };
 
-    void Promise.resolve(
-      list.scrollToIndex({ index: targetRowIndex, animated: false, viewOffset: 96 }),
-    ).finally(() => {
-      if (opId !== asyncOpIdRef.current) return;
-      settleRow(4);
-    });
+    scanAssistantRow(currentRowIndex + direction, times, blocks);
   };
 
   const jumpCodeOrFold = (direction: 1 | -1, times = 1) => {
@@ -911,23 +1020,53 @@ export function useVimTimelineController(enabled: boolean): {
     const currentRowId = blocks[currentIndex]?.rowId ?? null;
     const isTarget = (block: TimelineBlock) => block.kind === "code" || block.kind === "fold";
 
+    const rows = bridge?.getRows() ?? [];
+    const list = bridge?.getListRef();
+    const mountedRowIds = new Set(blocks.map((block) => block.rowId));
+    for (const el of viewport.querySelectorAll<HTMLElement>("[data-timeline-row-id]")) {
+      const id = el.dataset.timelineRowId;
+      if (id) mountedRowIds.add(id);
+    }
+    const currentRowIndex = currentRowId ? rows.findIndex((row) => row.id === currentRowId) : -1;
     let remaining = times;
     let found = -1;
+    let hitVirtualGap = false;
+    let lastContiguousRowIndex = currentRowIndex;
     for (let i = currentIndex + direction; i >= 0 && i < blocks.length; i += direction) {
-      if (isTarget(blocks[i]!)) {
+      const candidateBlock = blocks[i]!;
+      if (rows.length > 0 && list != null && lastContiguousRowIndex !== -1) {
+        const candidateRowIndex = rows.findIndex((row) => row.id === candidateBlock.rowId);
+        if (
+          candidateRowIndex !== -1 &&
+          candidateRowIndex !== lastContiguousRowIndex &&
+          Math.sign(candidateRowIndex - lastContiguousRowIndex) === direction
+        ) {
+          for (
+            let r = lastContiguousRowIndex + direction;
+            r !== candidateRowIndex;
+            r += direction
+          ) {
+            if (rows[r]!.kind !== "assistant-meta" && !mountedRowIds.has(rows[r]!.id)) {
+              hitVirtualGap = true;
+              break;
+            }
+          }
+          if (hitVirtualGap) break;
+          lastContiguousRowIndex = candidateRowIndex;
+        }
+      }
+      if (isTarget(candidateBlock)) {
         found = i;
         remaining -= 1;
         if (remaining <= 0) break;
       }
     }
-    if (found !== -1 && remaining <= 0) {
+    if (!hitVirtualGap && found !== -1 && remaining <= 0) {
       selectBlock(viewport, blocks, found, { column: 0, showCaret: false });
       return;
     }
 
-    // Fall back to virtualized rows when fewer than `times` folds/code blocks are mounted.
-    const rows = bridge?.getRows() ?? [];
-    const list = bridge?.getListRef();
+    // Fall back to virtualized rows when fewer than `times` folds/code blocks are mounted contiguously.
     if (rows.length === 0 || !list || !currentRowId) {
       if (found !== -1) {
         selectBlock(viewport, blocks, found, { column: 0, showCaret: false });
@@ -935,7 +1074,10 @@ export function useVimTimelineController(enabled: boolean): {
       return;
     }
     const edgeRowId = direction === 1 ? blocks[blocks.length - 1]!.rowId : blocks[0]!.rowId;
-    const startRowIndex = rows.findIndex((row) => row.id === edgeRowId);
+    const startRowIndex =
+      lastContiguousRowIndex !== -1
+        ? lastContiguousRowIndex
+        : rows.findIndex((row) => row.id === edgeRowId);
     if (startRowIndex < 0) {
       if (found !== -1) {
         selectBlock(viewport, blocks, found, { column: 0, showCaret: false });
@@ -978,9 +1120,17 @@ export function useVimTimelineController(enabled: boolean): {
           deferredFrameRef.current = null;
           if (opId !== asyncOpIdRef.current) return;
           const refreshed = discoverTimelineBlocks(viewport);
-          const rowMounted = refreshed.some((block) => block.rowId === candidateRowId);
+          const rowMounted =
+            refreshed.some((block) => block.rowId === candidateRowId) ||
+            Array.from(viewport.querySelectorAll<HTMLElement>("[data-timeline-row-id]")).some(
+              (el) => el.dataset.timelineRowId === candidateRowId,
+            );
           if (!rowMounted) {
-            if (attemptsLeft > 0) settleCandidate(attemptsLeft - 1);
+            if (attemptsLeft > 0) {
+              settleCandidate(attemptsLeft - 1);
+              return;
+            }
+            scanFrom(candidateRowIndex + direction, blocksRemaining);
             return;
           }
           const matches = refreshed
@@ -1208,179 +1358,210 @@ export function useVimTimelineController(enabled: boolean): {
     runtime.pane === "timeline" &&
     (runtime.mode === "normal" || runtime.mode === "visual" || runtime.mode === "visual-line");
 
+  const hasActiveViewport = () => getActiveViewport() !== null;
+
   const commands: ReadonlyArray<VimCommand> = [
     {
       id: "cursorDown",
       group: "move",
       keys: ["t", "j", "ArrowDown"],
+      enabled: hasActiveViewport,
       run: (times) => moveBlock(times ?? 1),
     },
     {
       id: "cursorUp",
       group: "move",
       keys: ["n", "k", "ArrowUp"],
+      enabled: hasActiveViewport,
       run: (times) => moveBlock(-(times ?? 1)),
     },
     {
       id: "cursorDownFast",
       group: "move",
       keys: ["T", "J"],
+      enabled: hasActiveViewport,
       run: (times) => moveBlock(VIM_FAST_STEP_MULTIPLIER * (times ?? 1)),
     },
     {
       id: "cursorUpFast",
       group: "move",
       keys: ["N", "K"],
+      enabled: hasActiveViewport,
       run: (times) => moveBlock(-VIM_FAST_STEP_MULTIPLIER * (times ?? 1)),
     },
     {
       id: "cursorLeft",
       group: "move",
       keys: ["h", "ArrowLeft"],
+      enabled: hasActiveViewport,
       run: (times) => moveColumn("left", times ?? 1),
     },
     {
       id: "cursorRight",
       group: "move",
       keys: ["s", "l", "ArrowRight"],
+      enabled: hasActiveViewport,
       run: (times) => moveColumn("right", times ?? 1),
     },
     {
       id: "wordNext",
       group: "move",
       keys: ["w"],
+      enabled: hasActiveViewport,
       run: (times) => moveWord(1, false, times ?? 1),
     },
     {
       id: "wordBack",
       group: "move",
       keys: ["b"],
+      enabled: hasActiveViewport,
       run: (times) => moveWord(-1, false, times ?? 1),
     },
     {
       id: "wordNextBig",
       group: "move",
       keys: ["W"],
+      enabled: hasActiveViewport,
       run: (times) => moveWord(1, true, times ?? 1),
     },
     {
       id: "wordBackBig",
       group: "move",
       keys: ["B"],
+      enabled: hasActiveViewport,
       run: (times) => moveWord(-1, true, times ?? 1),
     },
     {
       id: "lineStart",
       group: "move",
       keys: ["_", "^"],
+      enabled: hasActiveViewport,
       run: () => moveColumn("start"),
     },
     {
       id: "lineEnd",
       group: "move",
       keys: ["-", "$"],
+      enabled: hasActiveViewport,
       run: () => moveColumn("end"),
     },
     {
       id: "halfPageDown",
       group: "move",
       keys: ["Ctrl+d"],
+      enabled: hasActiveViewport,
       run: (times) => scrollHalfPage(1, times ?? 1),
     },
     {
       id: "halfPageUp",
       group: "move",
       keys: ["Ctrl+u"],
+      enabled: hasActiveViewport,
       run: (times) => scrollHalfPage(-1, times ?? 1),
     },
     {
       id: "top",
       group: "move",
       keys: ["g g"],
+      enabled: hasActiveViewport,
       run: () => jumpEdge("top"),
     },
     {
       id: "bottom",
       group: "move",
       keys: ["G"],
+      enabled: hasActiveViewport,
       run: () => jumpEdge("bottom"),
     },
     {
       id: "turnNext",
       group: "jump",
       keys: ["]"],
+      enabled: hasActiveViewport,
       run: (times) => jumpAssistantTurn(1, times ?? 1),
     },
     {
       id: "turnPrevious",
       group: "jump",
       keys: ["["],
+      enabled: hasActiveViewport,
       run: (times) => jumpAssistantTurn(-1, times ?? 1),
     },
     {
       id: "blockNext",
       group: "jump",
       keys: ["}"],
+      enabled: hasActiveViewport,
       run: (times) => jumpCodeOrFold(1, times ?? 1),
     },
     {
       id: "blockPrevious",
       group: "jump",
       keys: ["{"],
+      enabled: hasActiveViewport,
       run: (times) => jumpCodeOrFold(-1, times ?? 1),
     },
     {
       id: "visual",
       group: "select",
       keys: ["v"],
+      enabled: hasActiveViewport,
       run: () => toggleVisual("visual"),
     },
     {
       id: "visualLine",
       group: "select",
       keys: ["V"],
+      enabled: hasActiveViewport,
       run: () => toggleVisual("visual-line"),
     },
     {
       id: "cite",
       group: "select",
       keys: ["c"],
+      enabled: hasActiveViewport,
       run: citeCurrent,
     },
     {
       id: "yank",
       group: "select",
       keys: ["y"],
+      enabled: hasActiveViewport,
       run: yankCurrent,
     },
     {
       id: "reply",
       group: "select",
       keys: ["r"],
+      enabled: hasActiveViewport,
       run: replyCurrent,
     },
     {
       id: "foldToggle",
       group: "folds",
       keys: ["z a"],
+      enabled: hasActiveViewport,
       run: () => operateFold("toggle"),
     },
     {
       id: "foldCollapse",
       group: "folds",
       keys: ["z c"],
+      enabled: hasActiveViewport,
       run: () => operateFold("collapse"),
     },
     {
       id: "foldExpand",
       group: "folds",
       keys: ["z o"],
+      enabled: hasActiveViewport,
       run: () => operateFold("expand"),
     },
     {
       id: "foldCollapseAll",
       group: "folds",
       keys: ["z M"],
+      enabled: hasActiveViewport,
       run: () => {
         getTimelineVimBridge(view)?.collapseAllFolds();
         cancelDeferredFrame();
@@ -1394,6 +1575,7 @@ export function useVimTimelineController(enabled: boolean): {
       id: "foldExpandAll",
       group: "folds",
       keys: ["z R"],
+      enabled: hasActiveViewport,
       run: () => {
         getTimelineVimBridge(view)?.expandAllFolds();
         cancelDeferredFrame();
@@ -1407,6 +1589,7 @@ export function useVimTimelineController(enabled: boolean): {
       id: "search",
       group: "jump",
       keys: ["/"],
+      enabled: hasActiveViewport,
       run: () => {
         const opened = getChatVimBridge(view)?.openThreadFind() ?? false;
         if (opened) setVimMode("insert", view);
@@ -1416,21 +1599,21 @@ export function useVimTimelineController(enabled: boolean): {
       id: "searchNext",
       group: "jump",
       keys: [";"],
-      enabled: () => getThreadFindVimBridge(view)?.hasMatches() === true,
+      enabled: () => hasActiveViewport() && getThreadFindVimBridge(view)?.hasMatches() === true,
       run: () => getThreadFindVimBridge(view)?.nextMatch(),
     },
     {
       id: "searchPrevious",
       group: "jump",
       keys: [","],
-      enabled: () => getThreadFindVimBridge(view)?.hasMatches() === true,
+      enabled: () => hasActiveViewport() && getThreadFindVimBridge(view)?.hasMatches() === true,
       run: () => getThreadFindVimBridge(view)?.previousMatch(),
     },
     {
       id: "triagePeek",
       group: "panes",
       keys: ["g p"],
-      enabled: () => getBotTriageVimBridge(view)?.isAvailable() === true,
+      enabled: () => hasActiveViewport() && getBotTriageVimBridge(view)?.isAvailable() === true,
       run: () => {
         scrollAnimatorRef.current?.cancel();
         getBotTriageVimBridge(view)?.togglePeek();
@@ -1440,7 +1623,7 @@ export function useVimTimelineController(enabled: boolean): {
       id: "triageNext",
       group: "panes",
       keys: ["g n"],
-      enabled: () => getBotTriageVimBridge(view)?.isAvailable() === true,
+      enabled: () => hasActiveViewport() && getBotTriageVimBridge(view)?.isAvailable() === true,
       run: () => {
         scrollAnimatorRef.current?.cancel();
         getBotTriageVimBridge(view)?.openNext();
@@ -1450,6 +1633,16 @@ export function useVimTimelineController(enabled: boolean): {
       id: "cancel",
       group: "select",
       keys: ["Escape"],
+      enabled: () => {
+        if (!hasActiveViewport()) return false;
+        const mode = runtimeStore.get().mode;
+        return (
+          mode === "visual" ||
+          mode === "visual-line" ||
+          getThreadFindVimBridge(view)?.isOpen() === true ||
+          memoryRef.current.showCaret
+        );
+      },
       run: () => {
         const mode = runtimeStore.get().mode;
         if (mode === "visual" || mode === "visual-line") {
@@ -1521,7 +1714,7 @@ export function useVimTimelineController(enabled: boolean): {
     selectBlock(viewport, blocks, blocks.length - 1, {
       column: 0,
       showCaret: false,
-      scroll: false,
+      scroll: true,
     });
   });
 
@@ -1651,10 +1844,10 @@ export function useVimTimelineController(enabled: boolean): {
         .listen("totalSize", onResize);
       const mutationObserver =
         scroller && typeof MutationObserver !== "undefined" ? new MutationObserver(onResize) : null;
+      // Structural DOM changes only; streaming text height shifts are covered by ResizeObserver and totalSize.
       mutationObserver?.observe(scroller!, {
         childList: true,
         subtree: true,
-        characterData: true,
       });
       overlayCleanup = () => {
         scroller?.removeEventListener("scroll", onScroll);

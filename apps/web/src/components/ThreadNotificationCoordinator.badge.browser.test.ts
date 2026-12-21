@@ -61,6 +61,7 @@ vi.mock(import("../state/threads"), async (original) => {
     environmentThreadShells: {
       ...actual.environmentThreadShells,
       pendingSubagentRequestsAtom: (() => noRequestsAtom) as never,
+      notificationSubagentRequestsAtom: (() => noRequestsAtom) as never,
       get delegatedUnderParentAtom() {
         return noDelegatedAtom as never;
       },

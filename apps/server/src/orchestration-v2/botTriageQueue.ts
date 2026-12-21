@@ -8,7 +8,7 @@ import {
   type OrchestrationV2TurnItem,
   type RunId,
 } from "@t3tools/contracts";
-import { orderBotTriageQueue } from "@t3tools/shared/botTriage";
+import { hasBotTriageMarkers, orderBotTriageQueue } from "@t3tools/shared/botTriage";
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
@@ -149,7 +149,7 @@ export type BotTriageInlineVisualItem = Extract<
  * User-facing inline tool outputs that clients render directly in the timeline (HTML renders,
  * `send_to_user` messages, and MCP apps), excluding routine internal reads like `viewedImagePath`.
  */
-export function isBotTriageInlineVisualItem(
+function isBotTriageInlineVisualItem(
   item: OrchestrationV2TurnItem,
 ): item is BotTriageInlineVisualItem {
   if (item.type !== "dynamic_tool") return false;
@@ -183,7 +183,7 @@ export function partitionBotTriageRunVisuals(
     (item): item is Extract<OrchestrationV2TurnItem, { readonly type: "assistant_message" }> =>
       item.type === "assistant_message" && !item.streaming && item.text.trim() !== "",
   );
-  const marked = assistantItems.filter((item) => item.text.includes("<!-- t3:item"));
+  const marked = assistantItems.filter((item) => hasBotTriageMarkers(item.text));
   const targetMessages =
     marked.length > 0 ? marked : assistantItems.length > 0 ? [assistantItems.at(-1)!] : [];
 

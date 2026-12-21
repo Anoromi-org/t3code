@@ -133,6 +133,9 @@ function BotConfigForm({
     const nextDefaultProjectId = nextProjects[0]?.id ?? null;
     setWorkspaceProjectId(nextDefaultProjectId);
     setSelectedProjectIds(nextDefaultProjectId !== null ? [nextDefaultProjectId] : []);
+    if (subscriptionKind === "projects" && nextProjects.length === 0) {
+      setSubscriptionKind("all_projects");
+    }
   };
 
   const handleWorkspaceProjectChange = (nextProjectId: ProjectId) => {
@@ -161,9 +164,12 @@ function BotConfigForm({
     return { kind: "none" };
   };
 
+  const missingProjectSelection =
+    subscriptionKind === "projects" && selectedProjectIds.length === 0;
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (isSaving || !canOperate) return;
+    if (isSaving || !canOperate || missingProjectSelection) return;
 
     const trimmedName = name.trim() || gt`New Bot`;
     const subscription = buildSubscription();
@@ -614,7 +620,7 @@ function BotConfigForm({
         <Button
           type="submit"
           form={formId}
-          disabled={isSaving || !canOperate}
+          disabled={isSaving || !canOperate || missingProjectSelection}
           data-testid="bot-config-submit-button"
           data-slot="dialog-action"
         >

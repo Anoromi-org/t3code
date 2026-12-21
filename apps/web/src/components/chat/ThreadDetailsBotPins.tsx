@@ -293,7 +293,9 @@ export function ThreadDetailsBotPins(props: ThreadDetailsBotPinsProps) {
   const { pins: removedPins, busy } = useRemovedBotPinsState(threadKey);
 
   const pins = thread?.bot?.pins ?? [];
-  const latestRemovedPin = removedPins.at(-1) ?? null;
+  const activePinIds = new Set(pins.map((pin) => pin.id));
+  // Drop stale undo snapshots if the same pin id was recreated by the bot or another client.
+  const latestRemovedPin = removedPins.findLast((pin) => !activePinIds.has(pin.id)) ?? null;
   const canUndo = canUpdatePins && latestRemovedPin !== null;
   if (thread?.bot === undefined || (pins.length === 0 && !canUndo)) {
     return null;

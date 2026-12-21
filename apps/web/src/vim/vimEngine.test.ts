@@ -6,6 +6,7 @@ import {
   lastTextColumn,
   orderedTextPositions,
   selectedBlockCharacters,
+  stepGraphemeColumn,
   wordColumn,
 } from "./vimText";
 
@@ -270,6 +271,47 @@ describe("createVimKeyEngine", () => {
     const event = fakeKeyEvent("t");
     expect(engine.handleKeyDown(event)).toBe(false);
     expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("times out numeric counts and lets modified shortcuts pass through on mismatch", () => {
+    vi.useFakeTimers();
+    try {
+      const pendingHistory: string[] = [];
+      const down = vi.fn();
+      const engine = createVimKeyEngine({
+        getKeyset: () => "vim",
+        isMac: () => false,
+        getCommands: () => [{ id: "cursorDown", group: "move", keys: ["j"], run: down }],
+        sequenceTimeoutMs: 500,
+        onPendingKeysChange: (pending) => pendingHistory.push(pending),
+        doc: fakeDocument(),
+      });
+
+      expect(engine.handleKeyDown(fakeKeyEvent("4"))).toBe(true);
+      expect(pendingHistory.at(-1)).toBe("4");
+      vi.advanceTimersByTime(600);
+      expect(pendingHistory.at(-1)).toBe("");
+
+      expect(engine.handleKeyDown(fakeKeyEvent("3"))).toBe(true);
+      const ctrlC = fakeKeyEvent("c", { ctrlKey: true });
+      expect(engine.handleKeyDown(ctrlC)).toBe(false);
+      expect(ctrlC.prevented).toBe(false);
+      expect(pendingHistory.at(-1)).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps surrogate-pair emoji and combining marks intact when stepping and moving by word", () => {
+    const text = "😊 test";
+    expect(stepGraphemeColumn(text, 0, 1)).toBe(2);
+    expect(stepGraphemeColumn(text, 2, -1)).toBe(0);
+    expect(selectedBlockCharacters([text], { block: 0, column: 0 }, { block: 0, column: 0 })).toBe(
+      "😊",
+    );
+    const nfd = "cafe\u0301 world";
+    expect(wordColumn(nfd, 0, 1, false)).toBe(6);
+    expect(wordColumn(nfd, 6, -1, false)).toBe(0);
   });
 
   it("formats Shift only on named keys so uppercase letters stay distinct", () => {

@@ -11,6 +11,7 @@ import {
 } from "~/lib/assistantTextSelection";
 import {
   clampTextColumn,
+  graphemeEnd,
   orderedTextPositions,
   selectedBlockCharacters,
   type VimTextPosition,
@@ -418,8 +419,16 @@ function getOrCreateOverlayLayer(viewport: HTMLElement): VimOverlayElements {
   return { layer, visualBand, cursorBand, visualRail, gutterRail };
 }
 
+function setStyleIfChanged(
+  style: CSSStyleDeclaration,
+  prop: "display" | "left" | "top" | "width" | "height",
+  value: string,
+): void {
+  if (style[prop] !== value) style[prop] = value;
+}
+
 function hideBox(el: HTMLDivElement): void {
-  el.style.display = "none";
+  setStyleIfChanged(el.style, "display", "none");
 }
 
 function positionBox(
@@ -429,18 +438,18 @@ function positionBox(
   width: number,
   height: number,
 ): void {
-  el.style.display = "block";
-  el.style.left = `${Math.round(left)}px`;
-  el.style.top = `${Math.round(top)}px`;
-  el.style.width = `${Math.max(0, Math.round(width))}px`;
-  el.style.height = `${Math.max(0, Math.round(height))}px`;
+  setStyleIfChanged(el.style, "display", "block");
+  setStyleIfChanged(el.style, "left", `${Math.round(left)}px`);
+  setStyleIfChanged(el.style, "top", `${Math.round(top)}px`);
+  setStyleIfChanged(el.style, "width", `${Math.max(0, Math.round(width))}px`);
+  setStyleIfChanged(el.style, "height", `${Math.max(0, Math.round(height))}px`);
 }
 
 function positionRail(el: HTMLDivElement, left: number, top: number, height: number): void {
-  el.style.display = "block";
-  el.style.left = `${Math.round(left)}px`;
-  el.style.top = `${Math.round(top)}px`;
-  el.style.height = `${Math.max(12, Math.round(height))}px`;
+  setStyleIfChanged(el.style, "display", "block");
+  setStyleIfChanged(el.style, "left", `${Math.round(left)}px`);
+  setStyleIfChanged(el.style, "top", `${Math.round(top)}px`);
+  setStyleIfChanged(el.style, "height", `${Math.max(12, Math.round(height))}px`);
 }
 
 /**
@@ -619,7 +628,8 @@ export function paintTimelineVimHighlights(input: {
     const startText = blockVisibleText(startBlock);
     const endText = blockVisibleText(endBlock);
     const startCol = clampTextColumn(startText, start.column);
-    const endCol = Math.min(clampTextColumn(endText, end.column) + 1, endText.length);
+    const endCol =
+      endText.length === 0 ? 0 : graphemeEnd(endText, clampTextColumn(endText, end.column));
     const range = createTextRange(startBlock.textElement, startCol, endBlock.textElement, endCol);
     if (range) {
       const selectionHighlight = new HighlightCtor(range);
@@ -636,7 +646,7 @@ export function paintTimelineVimHighlights(input: {
         activeBlock.textElement,
         col,
         activeBlock.textElement,
-        Math.min(col + 1, text.length),
+        graphemeEnd(text, col),
       );
       if (caretRange) {
         const caretHighlight = new HighlightCtor(caretRange);
@@ -871,7 +881,9 @@ export function buildCitationFromTimelineSelection(input: {
       const startCol = rangeStartIdx === firstIdx ? clampTextColumn(startText, start.column) : 0;
       const endCol =
         rangeEndIdx === lastIdx
-          ? Math.min(clampTextColumn(endText, end.column) + 1, endText.length)
+          ? endText.length === 0
+            ? 0
+            : graphemeEnd(endText, clampTextColumn(endText, end.column))
           : endText.length;
       range = createTextRange(startBlock.textElement, startCol, endBlock.textElement, endCol);
     } else {

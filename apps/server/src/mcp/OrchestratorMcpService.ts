@@ -3824,12 +3824,11 @@ const make = Effect.gen(function* () {
                     targetThreadId: threadId,
                   })
                   .pipe(
-                    Effect.catchCause((cause) =>
-                      Effect.logWarning("orchestrator-mcp.create-threads.auto-watch-failed", {
-                        botThreadId: parent.thread.id,
-                        launchedThreadId: threadId,
-                        cause,
-                      }),
+                    Effect.mapError((error) =>
+                      failure(
+                        "orchestration_error",
+                        `Unable to watch thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      ),
                     ),
                   );
               }

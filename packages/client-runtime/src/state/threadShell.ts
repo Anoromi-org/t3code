@@ -237,7 +237,23 @@ export function pendingSubagentRequestsByThread(
     readonly parentThreadId: ThreadId;
     readonly request: RolledUpRequest;
   }> = [],
+  options?: { readonly excludeMuted?: boolean },
 ): ReadonlyMap<ThreadId, RolledUpRequest> {
+  const excludeMuted = options?.excludeMuted === true;
+  const botWatchedThreadIds = excludeMuted
+    ? (() => {
+        const watched = new Set<ThreadId>();
+        for (const thread of threads) {
+          if (thread.archivedAt !== null || thread.bot === undefined) continue;
+          for (const watchedId of thread.bot.watchedThreadIds) watched.add(watchedId);
+        }
+        return watched;
+      })()
+    : null;
+  const isMuted = (thread: OrchestrationV2ThreadShell | undefined) =>
+    excludeMuted &&
+    thread !== undefined &&
+    (thread.muted === true || botWatchedThreadIds?.has(thread.id) === true);
   const requests = new Map<ThreadId, RolledUpRequest>();
   let byId: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell> | undefined;
   const threadOf = (threadId: ThreadId) =>
@@ -247,6 +263,7 @@ export function pendingSubagentRequestsByThread(
     while (parentId !== null && !seen.has(parentId)) {
       seen.add(parentId);
       const parent = threadOf(parentId);
+      if (isMuted(parent)) return;
       // A live coordinator can answer child questions; an idle one needs the user.
       if (request === "user_input" && (parent === undefined || isChildRunLive(parent))) return;
       requests.set(parentId, stronger(requests.get(parentId), request));
@@ -257,6 +274,7 @@ export function pendingSubagentRequestsByThread(
     }
   };
   for (const child of threads) {
+    if (isMuted(child)) continue;
     const parentId = child.lineage.parentThreadId;
     if (child.lineage.sideChat === true) {
       const request = sideChatRequest(child);
@@ -660,6 +678,90 @@ export function createEnvironmentThreadShellAtoms(input: {
       previous = next;
       return next;
     }).pipe(Atom.withLabel(`environment-pending-subagent-requests:${environmentId}`));
+  });
+
+  // Notification-specific child request roll-up excluding muted children and bot-watched threads.
+  const localNotificationSubagentRequestsAtom = Atom.family((environmentId: EnvironmentId) => {
+    let previous: ReadonlyMap<ThreadId, RolledUpRequest> = EMPTY_SUBAGENT_REQUESTS;
+    return Atom.make((get) => {
+      const next = pendingSubagentRequestsByThread(get(environmentThreadsAtom(environmentId)), [], {
+        excludeMuted: true,
+      });
+      if (sameRequests(previous, next)) return previous;
+      previous = next;
+      return next;
+    }).pipe(Atom.withLabel(`environment-local-notification-subagent-requests:${environmentId}`));
+  });
+
+  const delegatedNotificationSubagentRequestsAtom = Atom.make((get) => {
+    const tasksByDelegator = new Map<
+      EnvironmentId,
+      Array<{
+        readonly runsIn: EnvironmentId;
+        readonly thread: OrchestrationV2ThreadShell;
+        readonly parentThreadId: ThreadId;
+      }>
+    >();
+    for (const runsIn of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      const threadsInEnv = get(environmentThreadsAtom(runsIn));
+      const watchedInEnv = new Set<ThreadId>();
+      for (const candidate of threadsInEnv) {
+        if (candidate.archivedAt !== null || candidate.bot === undefined) continue;
+        for (const watchedId of candidate.bot.watchedThreadIds) watchedInEnv.add(watchedId);
+      }
+      for (const thread of threadsInEnv) {
+        if (thread.muted === true || watchedInEnv.has(thread.id)) continue;
+        const from = thread.delegatedFrom;
+        if (from === undefined || from.environmentId === runsIn) continue;
+        const task = { runsIn, thread, parentThreadId: from.threadId };
+        const tasks = tasksByDelegator.get(from.environmentId);
+        if (tasks === undefined) tasksByDelegator.set(from.environmentId, [task]);
+        else tasks.push(task);
+      }
+    }
+    let flags = new Map<EnvironmentId, ReadonlyMap<ThreadId, RolledUpRequest>>();
+    const requestsOf = (environmentId: EnvironmentId) =>
+      flags.get(environmentId) ?? get(localNotificationSubagentRequestsAtom(environmentId));
+    for (let changed = tasksByDelegator.size > 0; changed;) {
+      changed = false;
+      const next = new Map(flags);
+      for (const [environmentId, tasks] of tasksByDelegator) {
+        const delegated = tasks.flatMap(({ runsIn, thread, parentThreadId }) => {
+          const request = stronger(
+            requestsOf(runsIn).get(thread.id),
+            rolledUpRequest(thread, subagentRequest(thread)),
+          );
+          return request === null ? [] : [{ parentThreadId, request }];
+        });
+        if (delegated.length === 0) continue;
+        const requests = pendingSubagentRequestsByThread(
+          get(environmentThreadsAtom(environmentId)),
+          delegated,
+          { excludeMuted: true },
+        );
+        if (sameRequests(requestsOf(environmentId), requests)) continue;
+        next.set(environmentId, requests);
+        changed = true;
+      }
+      flags = next;
+    }
+    return flags;
+  }).pipe(Atom.withLabel("environment-delegated-notification-subagent-requests"));
+
+  const notificationSubagentRequestsAtom = Atom.family((environmentId: EnvironmentId) => {
+    let previous: ReadonlyMap<ThreadId, PendingSubagentRequest> = EMPTY_SUBAGENT_REQUESTS;
+    return Atom.make((get) => {
+      const rolledUp =
+        get(delegatedNotificationSubagentRequestsAtom).get(environmentId) ??
+        get(localNotificationSubagentRequestsAtom(environmentId));
+      const next = new Map<ThreadId, PendingSubagentRequest>();
+      for (const [threadId, request] of rolledUp) {
+        next.set(threadId, request === "user_only_input" ? "user_input" : request);
+      }
+      if (sameRequests(previous, next)) return previous;
+      previous = next;
+      return next;
+    }).pipe(Atom.withLabel(`environment-notification-subagent-requests:${environmentId}`));
   });
 
   const environmentThreadRefsAtom = Atom.family((environmentId: EnvironmentId) => {
@@ -1216,6 +1318,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     navigationThreadShellsAtom,
     delegatedUnderParentAtom,
     pendingSubagentRequestsAtom,
+    notificationSubagentRequestsAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),
     threadShellAtom: (ref: ScopedThreadRef) => threadShellAtomFamily(threadKey(ref)),
