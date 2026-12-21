@@ -109,11 +109,17 @@ import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCi
 import {
   botTriageCardMessageId,
   botTriageCardTurnItemId,
+  botTriageOutputTurnItemId,
   orderBotTriageQueue,
   resolveBotTriageSectionMarkdown,
 } from "@t3tools/shared/botTriage";
 import { modelSwitchSince } from "./modelSwitch.ts";
-import { ingestBotTriageItems, openBotTriageItem } from "./botTriageQueue.ts";
+import {
+  ingestBotTriageItems,
+  openBotTriageItem,
+  partitionBotTriageRunVisuals,
+  type BotTriageInlineVisualItem,
+} from "./botTriageQueue.ts";
 import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
@@ -5607,11 +5613,98 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       readonly item: OrchestrationV2BotTriageItem;
       readonly text: string;
       readonly preserveRunOrdinal?: number;
+      readonly beforeVisuals?: ReadonlyArray<BotTriageInlineVisualItem>;
+      readonly afterVisuals?: ReadonlyArray<BotTriageInlineVisualItem>;
     };
     type BotTriagePlan = {
       readonly bot?: OrchestrationV2ThreadBotConfig;
       readonly updatedRuns: ReadonlyArray<OrchestrationV2Run>;
       readonly revealedCards: ReadonlyArray<RevealedTriageCard>;
+    };
+    type BotTriageVisualContext = {
+      readonly byRunAndMessage: ReadonlyMap<
+        string,
+        {
+          readonly before: ReadonlyArray<BotTriageInlineVisualItem>;
+          readonly after: ReadonlyArray<BotTriageInlineVisualItem>;
+        }
+      >;
+      readonly existingOutputIds: Set<TurnItemId>;
+    };
+    const loadBotTriageVisualContext = Effect.fnUntraced(function* (
+      runIds: ReadonlyArray<RunId>,
+    ): Effect.fn.Return<BotTriageVisualContext, OrchestratorDispatchError> {
+      const byRunAndMessage = new Map<
+        string,
+        {
+          readonly before: ReadonlyArray<BotTriageInlineVisualItem>;
+          readonly after: ReadonlyArray<BotTriageInlineVisualItem>;
+        }
+      >();
+      const existingOutputIds = new Set<TurnItemId>();
+      if (runIds.length === 0) {
+        return { byRunAndMessage, existingOutputIds };
+      }
+      const { turnItems } = yield* projectionStore
+        .getThreadRecords(command.threadId, ["turnItems"], {
+          turnItemRunIds: runIds,
+          turnItemTypes: ["dynamic_tool", "assistant_message"],
+        })
+        .pipe(mapDispatchError(command));
+      const byRunId = new Map<RunId, Array<OrchestrationV2TurnItem>>();
+      for (const item of turnItems) {
+        if (item.runId === null) continue;
+        const list = byRunId.get(item.runId);
+        if (list) list.push(item);
+        else byRunId.set(item.runId, [item]);
+      }
+      const candidateOutputIds: Array<TurnItemId> = [];
+      for (const [runId, items] of byRunId) {
+        const partitioned = partitionBotTriageRunVisuals(items);
+        for (const [messageKey, group] of partitioned) {
+          byRunAndMessage.set(`${runId}:${messageKey}`, group);
+          for (const visual of group.before) {
+            candidateOutputIds.push(botTriageOutputTurnItemId(visual.id));
+          }
+          for (const visual of group.after) {
+            candidateOutputIds.push(botTriageOutputTurnItemId(visual.id));
+          }
+        }
+      }
+      for (const outputId of candidateOutputIds) {
+        const existing = yield* projectionStore
+          .getTurnItem({ threadId: command.threadId, itemId: outputId })
+          .pipe(mapDispatchError(command));
+        if (existing !== null) existingOutputIds.add(outputId);
+      }
+      return { byRunAndMessage, existingOutputIds };
+    });
+    const takeVisualsForCard = (
+      item: OrchestrationV2BotTriageItem,
+      visualContext: BotTriageVisualContext,
+    ): {
+      readonly beforeVisuals: ReadonlyArray<BotTriageInlineVisualItem>;
+      readonly afterVisuals: ReadonlyArray<BotTriageInlineVisualItem>;
+    } => {
+      if (item.runId === undefined) return { beforeVisuals: [], afterVisuals: [] };
+      const group =
+        visualContext.byRunAndMessage.get(`${item.runId}:${item.messageId}`) ??
+        visualContext.byRunAndMessage.get(`${item.runId}:`);
+      if (group === undefined) return { beforeVisuals: [], afterVisuals: [] };
+      const takeUnrevealed = (visuals: ReadonlyArray<BotTriageInlineVisualItem>) => {
+        const kept: Array<BotTriageInlineVisualItem> = [];
+        for (const visual of visuals) {
+          const outputId = botTriageOutputTurnItemId(visual.id);
+          if (visualContext.existingOutputIds.has(outputId)) continue;
+          visualContext.existingOutputIds.add(outputId);
+          kept.push(visual);
+        }
+        return kept;
+      };
+      return {
+        beforeVisuals: takeUnrevealed(group.before),
+        afterVisuals: takeUnrevealed(group.after),
+      };
     };
     const resolveTriageCardText = (
       item: OrchestrationV2BotTriageItem,
@@ -5632,6 +5725,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       messages: ReadonlyMap<MessageId, OrchestrationV2ConversationMessage>,
       updatedRunsById: Map<RunId, OrchestrationV2Run>,
       consumedLeadMessageIds: Set<MessageId>,
+      visualContext: BotTriageVisualContext,
       revealedCards: Array<RevealedTriageCard>,
     ): boolean => {
       if (sourceRun === undefined || sourceRun.triageSuppressed === true) return false;
@@ -5642,10 +5736,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       for (const shown of legacyShown) {
         const includeLead = !consumedLeadMessageIds.has(shown.messageId);
         if (includeLead) consumedLeadMessageIds.add(shown.messageId);
+        const { beforeVisuals, afterVisuals } = takeVisualsForCard(shown, visualContext);
         revealedCards.push({
           item: shown,
           text: resolveTriageCardText(shown, messages.get(shown.messageId), includeLead),
           preserveRunOrdinal: sourceRun.ordinal,
+          beforeVisuals,
+          afterVisuals,
         });
       }
       return legacyShown.length === 0;
@@ -5659,17 +5756,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const sourceRun = yield* projectionStore
         .getRun(command.threadId, command.runId)
         .pipe(mapDispatchError(command));
-      if (sourceRun?.triageSuppressed === true) {
+      if (sourceRun?.triageSuppressed === true || currentBot.triageLastRunId === command.runId) {
         return;
       }
-      const { state, autoReveal, evicted } = ingestBotTriageItems(
+      const { state, autoReveal, evicted, suppressRun } = ingestBotTriageItems(
         currentBot,
         command.runId,
         command.items,
         now,
       );
       const updatedRunsById = new Map<RunId, OrchestrationV2Run>();
-      if (command.items.length > 0 && sourceRun !== undefined) {
+      if (suppressRun && sourceRun !== undefined) {
         updatedRunsById.set(sourceRun.id, { ...sourceRun, triageSuppressed: true as const });
       }
       const toReveal: ReadonlyArray<OrchestrationV2BotTriageItem> = [
@@ -5679,6 +5776,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const revealedCards: Array<RevealedTriageCard> = [];
       if (toReveal.length > 0) {
         const allCurrentItems = currentBot.triageItems ?? [];
+        const revealRunIds = [
+          ...new Set(toReveal.flatMap((item) => (item.runId === undefined ? [] : [item.runId]))),
+        ];
         const evictedRunIds = [
           ...new Set(
             evicted.flatMap((item) =>
@@ -5702,6 +5802,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const messages = yield* projectionStore
           .getMessagesById(command.threadId, uniqueMessageIds)
           .pipe(mapDispatchError(command));
+        const visualContext = yield* loadBotTriageVisualContext(revealRunIds);
         const runsById = new Map<RunId, OrchestrationV2Run>();
         if (evictedRunIds.length > 0) {
           const { runs } = yield* projectionStore
@@ -5721,15 +5822,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             messages,
             updatedRunsById,
             consumedLeadMessageIds,
+            visualContext,
             revealedCards,
           );
           const includeLead =
             (item.leadPending === true || needsLegacyLead) &&
             !consumedLeadMessageIds.has(item.messageId);
           if (includeLead) consumedLeadMessageIds.add(item.messageId);
+          const { beforeVisuals, afterVisuals } = takeVisualsForCard(item, visualContext);
           revealedCards.push({
             item,
             text: resolveTriageCardText(item, messages.get(item.messageId), includeLead),
+            beforeVisuals,
+            afterVisuals,
           });
         }
       }
@@ -5766,6 +5871,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...new Set([target.messageId, ...legacyShownMessageIds]),
         ])
         .pipe(mapDispatchError(command));
+      const visualContext = yield* loadBotTriageVisualContext(
+        target.runId === undefined ? [] : [target.runId],
+      );
       const updatedRunsById = new Map<RunId, OrchestrationV2Run>();
       const consumedLeadMessageIds = new Set<MessageId>();
       const revealedCards: Array<RevealedTriageCard> = [];
@@ -5775,14 +5883,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messages,
         updatedRunsById,
         consumedLeadMessageIds,
+        visualContext,
         revealedCards,
       );
       const includeLead =
         (target.leadPending === true || needsLegacyLead) &&
         !consumedLeadMessageIds.has(target.messageId);
+      const { beforeVisuals, afterVisuals } = takeVisualsForCard(target, visualContext);
       revealedCards.push({
         item: target,
         text: resolveTriageCardText(target, messages.get(target.messageId), includeLead),
+        beforeVisuals,
+        afterVisuals,
       });
       botTriagePlan = {
         bot: { ...currentBot, ...openBotTriageItem(currentBot, command.itemId, now) },
@@ -5818,6 +5930,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const messages = yield* projectionStore
           .getMessagesById(command.threadId, uniqueMessageIds)
           .pipe(mapDispatchError(command));
+        const visualContext = yield* loadBotTriageVisualContext(uniqueRunIds);
         const runsById = new Map<RunId, OrchestrationV2Run>();
         if (uniqueRunIds.length > 0) {
           const { runs } = yield* projectionStore
@@ -5839,15 +5952,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             messages,
             updatedRunsById,
             consumedLeadMessageIds,
+            visualContext,
             revealedCards,
           );
           const includeLead =
             (item.leadPending === true || needsLegacyLead) &&
             !consumedLeadMessageIds.has(item.messageId);
           if (includeLead) consumedLeadMessageIds.add(item.messageId);
+          const { beforeVisuals, afterVisuals } = takeVisualsForCard(item, visualContext);
           revealedCards.push({
             item,
             text: resolveTriageCardText(item, messages.get(item.messageId), includeLead),
+            beforeVisuals,
+            afterVisuals,
           });
         }
         botTriagePlan = {
@@ -6956,7 +7073,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           payload: updatedRun,
         });
       }
+      const emitRevealedVisual = (visual: BotTriageInlineVisualItem, card: RevealedTriageCard) =>
+        emitEvent({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          providerInstanceId: updatedThread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...visual,
+            id: botTriageOutputTurnItemId(visual.id),
+            threadId: command.threadId,
+            runId: null,
+            nodeId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal:
+              card.preserveRunOrdinal === undefined ? 0 : card.preserveRunOrdinal * 1_000_000,
+            startedAt: now,
+            completedAt: visual.completedAt ?? now,
+            updatedAt: now,
+            triageItemId: card.item.id,
+          },
+        });
       for (const card of botTriagePlan.revealedCards) {
+        for (const visual of card.beforeVisuals ?? []) {
+          yield* emitRevealedVisual(visual, card);
+        }
         yield* emitEvent({
           type: "turn-item.updated",
           threadId: command.threadId,
@@ -6985,6 +7128,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             triageItemId: card.item.id,
           },
         });
+        for (const visual of card.afterVisuals ?? []) {
+          yield* emitRevealedVisual(visual, card);
+        }
       }
     }
     yield* emit(
@@ -19523,6 +19669,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          // Duplicate or post-disable bot triage ingests are idempotent no-ops.
+          command.type === "thread.bot.triage.ingest" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

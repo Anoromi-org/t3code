@@ -151,7 +151,11 @@ export function visibleConversationItems(
   });
   return items.filter(
     (item) =>
-      visible(item) && !(item.type === "assistant_message" && item.triageItemId !== undefined),
+      visible(item) &&
+      !(
+        (item.type === "assistant_message" || item.type === "dynamic_tool") &&
+        item.triageItemId !== undefined
+      ),
   );
 }
 

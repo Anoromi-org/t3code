@@ -108,6 +108,10 @@ export function botTriageCardTurnItemId(itemId: string): TurnItemId {
   return TurnItemId.make(`triage-card:${itemId}`);
 }
 
+export function botTriageOutputTurnItemId(sourceItemId: TurnItemId): TurnItemId {
+  return TurnItemId.make(`triage-card:output:${sourceItemId}`);
+}
+
 export function botTriageCardMessageId(itemId: string): MessageId {
   return MessageId.make(`triage-card:${itemId}`);
 }
@@ -203,6 +207,7 @@ export function botTriageFeedFilter(
     readonly visibleTurnItems: ReadonlyArray<{
       readonly item: {
         readonly type: string;
+        readonly runId?: RunId | null;
         readonly createdBy?: OrchestrationV2Actor;
         readonly messageId?: MessageId;
       };
@@ -219,13 +224,18 @@ export function botTriageFeedFilter(
     items.flatMap((item) => (item.status === "shown" && item.runId ? [item.runId] : [])),
   );
   const hiddenRunIds = new Set([...queuedRunIds].filter((runId) => !shownRunIds.has(runId)));
-  const wakePrompts = new Set(
-    (projection?.visibleTurnItems ?? []).flatMap(({ item }) =>
-      item.type === "user_message" && item.createdBy !== "user" && item.messageId
-        ? [item.messageId]
-        : [],
-    ),
-  );
+  const userPrompts = new Set<MessageId>();
+  const wakePrompts = new Set<MessageId>();
+  const notificationRunIds = new Set<RunId>();
+  for (const { item } of projection?.visibleTurnItems ?? []) {
+    if (item.type === "user_message" && item.messageId) {
+      if (item.createdBy === "user") userPrompts.add(item.messageId);
+      else wakePrompts.add(item.messageId);
+    } else if (item.type === "notification" && item.runId != null) {
+      notificationRunIds.add(item.runId);
+    }
+  }
+  const hasWaitingItems = waitingItemIds.size > 0;
   const runs = projection?.runs ?? [];
   const lastIngestedOrdinal = runs.find((run) => run.id === bot.triageLastRunId)?.ordinal;
   for (const run of runs) {
@@ -233,12 +243,16 @@ export function botTriageFeedFilter(
       hiddenRunIds.add(run.id);
       continue;
     }
-    if (queuedRunIds.has(run.id) || !wakePrompts.has(run.userMessageId)) continue;
+    const isWakeRun =
+      wakePrompts.has(run.userMessageId) ||
+      (notificationRunIds.has(run.id) && !userPrompts.has(run.userMessageId));
+    if (queuedRunIds.has(run.id) || !isWakeRun) continue;
     if (
-      OPEN_RUN_STATUSES.has(run.status) ||
-      (run.status === "completed" &&
-        lastIngestedOrdinal !== undefined &&
-        run.ordinal > lastIngestedOrdinal)
+      hasWaitingItems &&
+      (OPEN_RUN_STATUSES.has(run.status) ||
+        (run.status === "completed" &&
+          lastIngestedOrdinal !== undefined &&
+          run.ordinal > lastIngestedOrdinal))
     ) {
       hiddenRunIds.add(run.id);
     }

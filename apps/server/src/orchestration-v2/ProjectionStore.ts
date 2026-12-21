@@ -1997,7 +1997,10 @@ function isTurnItemAtOrBeforeRun(input: {
   readonly sourceRunOrdinal: number;
 }): boolean {
   if (input.item.runId === null) {
-    if (input.item.type === "assistant_message" && input.item.id.startsWith("triage-card:")) {
+    if (
+      (input.item.type === "assistant_message" || input.item.type === "dynamic_tool") &&
+      input.item.id.startsWith("triage-card:")
+    ) {
       return input.item.ordinal < (input.sourceRunOrdinal + 1) * 1_000_000;
     }
     return input.historyOrigin === "v1_import";
@@ -4091,6 +4094,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           : sql`AND (
               item.run_id IS NULL
               OR item.run_id NOT IN (SELECT value FROM json_each(${encodeIdList(triageSuppressedRunIds)}))
+              OR (item.type = 'user_input_request' AND item.status = 'running')
             )`;
       const runCanFold = (runId: Statement.Fragment) => sql`(
         EXISTS (
@@ -4176,7 +4180,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                               AND json_extract(source_thread.payload_json, '$.historyOrigin') = 'v1_import'
                           )
                           OR (
-                            item.type = 'assistant_message'
+                            item.type IN ('assistant_message', 'dynamic_tool')
                             AND item.turn_item_id LIKE 'triage-card:%'
                             AND item.ordinal < (
                               SELECT (required_run.ordinal + 1) * 1000000
@@ -6446,7 +6450,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     FROM orchestration_v2_projection_turn_items AS item
                     WHERE item.thread_id = ${forkedFrom.threadId}
                       AND item.run_id IS NULL
-                      AND item.type = 'assistant_message'
+                      AND item.type IN ('assistant_message', 'dynamic_tool')
                       AND item.turn_item_id LIKE 'triage-card:%'
                       AND item.ordinal < ((SELECT ordinal FROM fork_run) + 1) * 1000000
                     ORDER BY item.ordinal DESC

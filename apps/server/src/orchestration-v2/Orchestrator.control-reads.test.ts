@@ -11,6 +11,7 @@ import {
   OrchestrationV2BotPinJson,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
   PlanId,
   ProjectId,
   ProviderDriverKind,
@@ -46,7 +47,11 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import { historicalMessage } from "@t3tools/provider-core/server/handoffBudget";
-import { botTriageCardMessageId, botTriageCardTurnItemId } from "@t3tools/shared/botTriage";
+import {
+  botTriageCardMessageId,
+  botTriageCardTurnItemId,
+  botTriageOutputTurnItemId,
+} from "@t3tools/shared/botTriage";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import * as BotTriageReactor from "./BotTriageReactor.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -4783,6 +4788,617 @@ it.effect(
         })
         .pipe(Effect.result);
       assert.ok(Result.isFailure(unknownItem));
+    }).pipe(
+      Effect.provide(
+        Layer.merge(BotTriageReactor.layer, ThreadSearch.layer).pipe(Layer.provideMerge(layerTest)),
+      ),
+    ),
+);
+
+it.effect(
+  "preserves html_render and user-facing inline visuals on caught-up single-card wakes and suppressed wakes opened via triage",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const reactor = yield* BotTriageReactor.BotTriageReactor;
+      const botId = ThreadId.make("thread:bot-triage-visuals");
+      const projectId = ProjectId.make("project:bot-triage-visuals");
+      const now = DateTime.makeUnsafe("2026-12-21T01:00:00.000Z");
+
+      yield* sql`
+        INSERT INTO projection_projects (
+          project_id,
+          title,
+          workspace_root,
+          default_model_selection_json,
+          scripts_json,
+          created_at,
+          updated_at,
+          deleted_at
+        ) VALUES (
+          ${projectId},
+          'Visual Triage Project',
+          '/tmp/bot-triage-visuals-project',
+          NULL,
+          '[]',
+          ${DateTime.formatIso(now)},
+          ${DateTime.formatIso(now)},
+          NULL
+        )
+      `;
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-bot-triage-visuals"),
+        threadId: botId,
+        projectId,
+        title: "Visual Bot",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        bot: {
+          instructions: "Monitor with charts.",
+          subscription: { kind: "none" },
+          watchedThreadIds: [],
+          ignoredThreadIds: [],
+          triageQueueEnabled: true,
+        },
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      let nextRunOrdinal = 1;
+      let nextEventSeq = 1;
+      const htmlRenderOutput = (attachmentId: string, title: string) => ({
+        htmlRender: { attachmentId, title, height: 240 },
+      });
+
+      const commitVisualWake = (input: {
+        readonly runId: RunId;
+        readonly promptId: MessageId;
+        readonly replyId: MessageId;
+        readonly replyText: string;
+        readonly minuteOffset: number;
+        readonly extraTurnItems: ReadonlyArray<
+          (baseOrdinal: number, at: DateTime.Utc) => OrchestrationV2TurnItem
+        >;
+        readonly pendingAskRequestId?: RuntimeRequestId;
+      }) =>
+        Effect.gen(function* () {
+          const ordinal = nextRunOrdinal++;
+          const base = ordinal * 1_000_000;
+          const at = DateTime.makeUnsafe(DateTime.toEpochMillis(now) + input.minuteOffset * 60_000);
+          const runPayload = {
+            id: input.runId,
+            threadId: botId,
+            ordinal,
+            providerInstanceId: modelSelection.instanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: input.promptId,
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed" as const,
+            requestedAt: at,
+            startedAt: at,
+            completedAt: at,
+            checkpointId: null,
+            contextHandoffId: null,
+          };
+          const events: Array<OrchestrationV2DomainEvent> = [
+            {
+              id: EventId.make(`evt:vis:${nextEventSeq++}`),
+              type: "run.updated",
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: runPayload,
+            },
+            {
+              id: EventId.make(`evt:vis:${nextEventSeq++}`),
+              type: "message.updated",
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                id: input.promptId,
+                threadId: botId,
+                runId: input.runId,
+                nodeId: null,
+                role: "user",
+                createdBy: "agent",
+                creationSource: "server",
+                text: `[Bot watch] wake ${input.runId}`,
+                notification: {
+                  source: { kind: "monitor" },
+                  outcome: "updated",
+                  summary: `Wake ${input.runId}`,
+                },
+                attachments: [],
+                streaming: false,
+                createdAt: at,
+                updatedAt: at,
+              },
+            },
+            {
+              id: EventId.make(`evt:vis:${nextEventSeq++}`),
+              type: "turn-item.updated",
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                type: "notification",
+                id: TurnItemId.make(`item:notif:${input.runId}`),
+                threadId: botId,
+                runId: input.runId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: base,
+                status: "completed",
+                title: null,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+                source: { kind: "monitor" },
+                outcome: "updated",
+                summary: `Wake ${input.runId}`,
+              },
+            },
+            ...input.extraTurnItems.map((build, idx) => ({
+              id: EventId.make(`evt:vis:${nextEventSeq++}`),
+              type: "turn-item.updated" as const,
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: build(base + 1 + idx, at),
+            })),
+            {
+              id: EventId.make(`evt:vis:${nextEventSeq++}`),
+              type: "message.updated",
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                id: input.replyId,
+                threadId: botId,
+                runId: input.runId,
+                nodeId: null,
+                role: "assistant",
+                createdBy: "agent",
+                creationSource: "server",
+                text: input.replyText,
+                attachments: [],
+                streaming: false,
+                createdAt: at,
+                updatedAt: at,
+              },
+            },
+            {
+              id: EventId.make(`evt:vis:${nextEventSeq++}`),
+              type: "turn-item.updated",
+              threadId: botId,
+              runId: input.runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: at,
+              payload: {
+                type: "assistant_message",
+                id: TurnItemId.make(`item:reply:${input.runId}`),
+                threadId: botId,
+                runId: input.runId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: base + 1 + input.extraTurnItems.length,
+                status: "completed",
+                title: null,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+                messageId: input.replyId,
+                text: input.replyText,
+                streaming: false,
+              },
+            },
+          ];
+          if (input.pendingAskRequestId !== undefined) {
+            const askNodeId = NodeId.make(`bot-input:${input.pendingAskRequestId}`);
+            events.push(
+              {
+                id: EventId.make(`evt:vis:${nextEventSeq++}`),
+                type: "turn-item.updated",
+                threadId: botId,
+                runId: input.runId,
+                nodeId: askNodeId,
+                providerInstanceId: modelSelection.instanceId,
+                occurredAt: at,
+                payload: {
+                  type: "user_input_request",
+                  id: TurnItemId.make(`bot-input:${input.pendingAskRequestId}`),
+                  threadId: botId,
+                  runId: input.runId,
+                  nodeId: askNodeId,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: base + 2 + input.extraTurnItems.length,
+                  status: "running",
+                  title: "Confirm",
+                  startedAt: at,
+                  completedAt: null,
+                  updatedAt: at,
+                  requestId: input.pendingAskRequestId,
+                  questions: [
+                    {
+                      id: "bot_question",
+                      header: "Confirm",
+                      question: "Ship chart?",
+                      options: [{ label: "Yes", description: "Yes" }],
+                      allowCustomAnswer: true,
+                    },
+                  ],
+                  responseMode: "message",
+                },
+              },
+              {
+                id: EventId.make(`evt:vis:${nextEventSeq++}`),
+                type: "runtime-request.updated",
+                threadId: botId,
+                runId: input.runId,
+                nodeId: askNodeId,
+                providerInstanceId: modelSelection.instanceId,
+                occurredAt: at,
+                payload: {
+                  id: input.pendingAskRequestId,
+                  nodeId: askNodeId,
+                  providerTurnId: null,
+                  nativeRequestRef: null,
+                  kind: "user_input",
+                  status: "pending",
+                  responseCapability: { type: "message" },
+                  createdAt: at,
+                  resolvedAt: null,
+                },
+              },
+            );
+          }
+          yield* sink.write({ events });
+          yield* reactor.handle(events[0]!);
+        });
+
+      // 1. Caught-up single-card wake with html_render stays unsuppressed (zero flash or duplication).
+      const singleRun = RunId.make("run:vis-single");
+      const singleMsg = MessageId.make("msg:vis-single");
+      const singleHtmlId = TurnItemId.make("tool:html-single");
+      yield* commitVisualWake({
+        runId: singleRun,
+        promptId: MessageId.make("prompt:vis-single"),
+        replyId: singleMsg,
+        replyText: "SingleCaughtUpVisualReply with chart.",
+        minuteOffset: 1,
+        extraTurnItems: [
+          (ordinal, at) => ({
+            type: "dynamic_tool",
+            id: singleHtmlId,
+            threadId: botId,
+            runId: singleRun,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal,
+            status: "completed",
+            title: "HTML Render",
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+            toolName: "t3-code.html_render",
+            input: { title: "Chart 1" },
+            output: htmlRenderOutput("att-html-single", "Chart 1"),
+          }),
+        ],
+      });
+      // Re-ingesting the same caught-up single-card wake is idempotent.
+      yield* orchestrator.dispatch({
+        type: "thread.bot.triage.ingest",
+        commandId: CommandId.make("duplicate-ingest-single"),
+        threadId: botId,
+        runId: singleRun,
+        items: [
+          {
+            messageId: singleMsg,
+            runId: singleRun,
+            sectionIndex: 0,
+            priority: "medium",
+            title: "Single",
+            excerpt: "Single",
+          },
+        ],
+      });
+
+      const afterSingle = yield* projections.getThreadSnapshotWindow(botId, { rowLimit: 50 });
+      assert.equal(
+        afterSingle.projection.runs.find((run) => run.id === singleRun)?.triageSuppressed,
+        undefined,
+      );
+      assert.deepEqual(afterSingle.projection.thread.bot?.triageItems ?? [], []);
+      assert.deepEqual(
+        afterSingle.projection.visibleTurnItems.map((row) => row.item.id),
+        [
+          TurnItemId.make(`item:notif:${singleRun}`),
+          singleHtmlId,
+          TurnItemId.make(`item:reply:${singleRun}`),
+        ],
+      );
+
+      // 2. Caught-up 2-card wake with html_render + send_to_user + routine Read(viewedImagePath):
+      //    suppresses wake, materializes html_render + send_to_user (NOT Read) alongside auto-revealed #1,
+      //    and opening #0 later does NOT duplicate the visuals.
+      const multiRun = RunId.make("run:vis-multi");
+      const multiMsg = MessageId.make("msg:vis-multi");
+      const multiReadId = TurnItemId.make("tool:read-img-multi");
+      const multiHtmlId = TurnItemId.make("tool:html-multi");
+      const multiSentId = TurnItemId.make("tool:sent-multi");
+      yield* commitVisualWake({
+        runId: multiRun,
+        promptId: MessageId.make("prompt:vis-multi"),
+        replyId: multiMsg,
+        replyText: [
+          '<!-- t3:item priority="low" title="Multi Low" -->',
+          "MultiLowVisualToken body.",
+          '<!-- t3:item priority="high" title="Multi High" -->',
+          "MultiHighVisualToken body.",
+        ].join("\n"),
+        minuteOffset: 2,
+        extraTurnItems: [
+          (ordinal, at) => ({
+            type: "dynamic_tool",
+            id: multiReadId,
+            threadId: botId,
+            runId: multiRun,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal,
+            status: "completed",
+            title: "Read",
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+            toolName: "Read",
+            viewedImagePath: "/tmp/internal-screenshot.png",
+            input: { file_path: "/tmp/internal-screenshot.png" },
+            output: "image read",
+          }),
+          (ordinal, at) => ({
+            type: "dynamic_tool",
+            id: multiHtmlId,
+            threadId: botId,
+            runId: multiRun,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal,
+            status: "completed",
+            title: "HTML Render",
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+            toolName: "t3-code.html_render",
+            input: { title: "Multi Chart" },
+            output: htmlRenderOutput("att-html-multi", "Multi Chart"),
+          }),
+          (ordinal, at) => ({
+            type: "dynamic_tool",
+            id: multiSentId,
+            threadId: botId,
+            runId: multiRun,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal,
+            status: "completed",
+            title: "Send to user",
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+            toolName: "t3-code.send_to_user",
+            input: { message: "Heads up!" },
+            output: { sentMessage: "Heads up!" },
+          }),
+        ],
+      });
+
+      const afterMulti = yield* projections.getThreadSnapshotWindow(botId, { rowLimit: 50 });
+      assert.equal(
+        afterMulti.projection.runs.find((run) => run.id === multiRun)?.triageSuppressed,
+        true,
+      );
+      assert.deepEqual(
+        afterMulti.projection.visibleTurnItems.slice(3).map((row) => row.item.id),
+        [
+          botTriageOutputTurnItemId(multiHtmlId),
+          botTriageOutputTurnItemId(multiSentId),
+          botTriageCardTurnItemId(`${multiMsg}#1`),
+        ],
+      );
+      // Routine Read with viewedImagePath was NOT materialized.
+      assert.isFalse(
+        afterMulti.projection.visibleTurnItems.some(
+          (row) => row.item.id === botTriageOutputTurnItemId(multiReadId),
+        ),
+      );
+
+      // 3. Queued single-card wake with html_render + pending t3_bot_ask_user (while multi#0 waits):
+      //    hidden from visibleTurnItems while waiting, pending user_input_request still present in
+      //    projection.turnItems for composer, then html_render reveals alongside opened card at thread_end.
+      const queuedRun = RunId.make("run:vis-queued");
+      const queuedMsg = MessageId.make("msg:vis-queued");
+      const queuedHtmlId = TurnItemId.make("tool:html-queued");
+      const queuedAskId = RuntimeRequestId.make("bot-ask:queued-visual");
+      yield* commitVisualWake({
+        runId: queuedRun,
+        promptId: MessageId.make("prompt:vis-queued"),
+        replyId: queuedMsg,
+        replyText: "QueuedVisualUniqueToken summary.",
+        minuteOffset: 3,
+        pendingAskRequestId: queuedAskId,
+        extraTurnItems: [
+          (ordinal, at) => ({
+            type: "dynamic_tool",
+            id: queuedHtmlId,
+            threadId: botId,
+            runId: queuedRun,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal,
+            status: "completed",
+            title: "HTML Render",
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+            toolName: "t3-code.html_render",
+            input: { title: "Queued Chart" },
+            output: htmlRenderOutput("att-html-queued", "Queued Chart"),
+          }),
+        ],
+      });
+
+      const whileQueued = yield* projections.getThreadSnapshotWindow(botId, { rowLimit: 50 });
+      assert.equal(
+        whileQueued.projection.runs.find((run) => run.id === queuedRun)?.triageSuppressed,
+        true,
+      );
+      // Queued wake's html_render and message stay hidden while waiting.
+      assert.isFalse(
+        whileQueued.projection.visibleTurnItems.some(
+          (row) =>
+            row.item.runId === queuedRun || row.item.id === botTriageOutputTurnItemId(queuedHtmlId),
+        ),
+      );
+      // Pending t3_bot_ask_user item remains in projection.turnItems across reload so composer renders it.
+      assert.isTrue(
+        whileQueued.projection.turnItems.some(
+          (item) => item.type === "user_input_request" && item.requestId === queuedAskId,
+        ),
+      );
+
+      // Open queued wake's card, then open multi#0: queued html_render appears once; multi visuals don't duplicate.
+      yield* orchestrator.dispatch({
+        type: "thread.bot.triage.open",
+        commandId: CommandId.make("open-vis-queued"),
+        threadId: botId,
+        itemId: `${queuedMsg}#0`,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.bot.triage.open",
+        commandId: CommandId.make("open-vis-multi-low"),
+        threadId: botId,
+        itemId: `${multiMsg}#0`,
+      });
+
+      const afterOpens = yield* projections.getThreadSnapshotWindow(botId, { rowLimit: 50 });
+      assert.deepEqual(
+        afterOpens.projection.visibleTurnItems.map((row) => row.item.id),
+        [
+          TurnItemId.make(`item:notif:${singleRun}`),
+          singleHtmlId,
+          TurnItemId.make(`item:reply:${singleRun}`),
+          botTriageOutputTurnItemId(multiHtmlId),
+          botTriageOutputTurnItemId(multiSentId),
+          botTriageCardTurnItemId(`${multiMsg}#1`),
+          botTriageOutputTurnItemId(queuedHtmlId),
+          botTriageCardTurnItemId(`${queuedMsg}#0`),
+          botTriageCardTurnItemId(`${multiMsg}#0`),
+        ],
+      );
+      // Strictly monotonic ordinals.
+      const ordinals = afterOpens.projection.visibleTurnItems.map((row) => row.item.ordinal);
+      for (let i = 1; i < ordinals.length; i += 1) {
+        assert.isAbove(ordinals[i]!, ordinals[i - 1]!);
+      }
+
+      // Dedup checks: ThreadFind, ThreadSearch, getTimelinePage (activity), and LLM handoff.
+      const findRes = yield* projections.searchThread({
+        threadId: botId,
+        query: "QueuedVisualUniqueToken",
+      });
+      assert.equal(findRes.totalMatches, 1);
+      const searchRes = yield* search.search({
+        query: "QueuedVisualUniqueToken",
+        projectIds: [projectId],
+      });
+      assert.equal(searchRes.matches.length, 1);
+      assert.equal(searchRes.matches[0]?.hits, 1);
+
+      const activityPage = yield* projections.getTimelinePage(botId, {
+        view: "activity",
+        limit: 50,
+      });
+      assert.deepEqual(
+        activityPage.items.map((row) => row.item.id),
+        afterOpens.projection.visibleTurnItems.map((row) => row.item.id),
+      );
+
+      const allRecords = yield* projections.getThreadRecords(botId, [
+        "runs",
+        "attempts",
+        "turnItems",
+      ]);
+      const llmItems = ContextHandoffService.visibleConversationItems(
+        allRecords,
+        allRecords.turnItems,
+      );
+      // LLM sees each html_render once (from the raw wake), never duplicated by revealed outputs.
+      const llmHtmlIds = llmItems
+        .filter((item) => item.type === "dynamic_tool" && item.toolName === "t3-code.html_render")
+        .map((item) => item.id);
+      assert.deepEqual(llmHtmlIds, [singleHtmlId, multiHtmlId, queuedHtmlId]);
+
+      // Fork inheritance at queuedRun includes revealed html_render outputs alongside revealed cards.
+      const forkId = ThreadId.make("thread:bot-triage-visuals-fork");
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("fork-visual-bot"),
+        sourceThreadId: botId,
+        targetThreadId: forkId,
+        sourcePoint: { type: "run", runId: queuedRun },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const forkWindow = yield* projections.getThreadSnapshotWindow(forkId, { rowLimit: 50 });
+      assert.deepEqual(
+        forkWindow.projection.visibleTurnItems
+          .filter((row) => row.item.type !== "fork")
+          .map((row) => row.item.id),
+        afterOpens.projection.visibleTurnItems.map((row) => row.item.id),
+      );
     }).pipe(
       Effect.provide(
         Layer.merge(BotTriageReactor.layer, ThreadSearch.layer).pipe(Layer.provideMerge(layerTest)),

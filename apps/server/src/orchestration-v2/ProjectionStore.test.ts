@@ -16701,4 +16701,330 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         );
       }),
   );
+
+  it.effect(
+    "keeps covering window-ordinal index plans on bot threads with triageSuppressed runs, revealed triage visuals, and running user_input_request",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const now = DateTime.makeUnsafe("2026-12-21T01:00:00.000Z");
+        const projectId = ProjectId.make("project:bot-triage-plan");
+        const threadId = ThreadId.make("thread:bot-triage-plan");
+        const instanceId = providerInstanceId;
+        const suppressedRunId = RunId.make("run:bot-suppressed");
+        const normalRunId = RunId.make("run:bot-normal");
+
+        const events: Array<OrchestrationV2DomainEvent> = [
+          {
+            id: EventId.make("evt-btp-1"),
+            type: "thread.created",
+            threadId,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              id: threadId,
+              projectId,
+              title: "Bot Plan Thread",
+              providerInstanceId: instanceId,
+              modelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              activeProviderThreadId: null,
+              forkedFrom: null,
+              lineage: {
+                rootThreadId: threadId,
+                parentThreadId: null,
+                relationshipToParent: null,
+                sideChat: false,
+              },
+              lastVisitedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              pinnedAt: null,
+              pinOrderKey: null,
+              snoozedUntil: null,
+              snoozedAt: null,
+              autoSettleDisabledAt: null,
+              bot: {
+                instructions: "Monitor",
+                subscription: { kind: "none" },
+                watchedThreadIds: [],
+                ignoredThreadIds: [],
+                triageQueueEnabled: true,
+              },
+              createdBy: "user",
+              creationSource: "web",
+              createdAt: now,
+              updatedAt: now,
+              archivedAt: null,
+              deletedAt: null,
+            },
+          },
+          {
+            id: EventId.make("evt-btp-2"),
+            type: "run.updated",
+            threadId,
+            runId: suppressedRunId,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              id: suppressedRunId,
+              threadId,
+              ordinal: 1,
+              providerInstanceId: instanceId,
+              modelSelection,
+              providerThreadId: null,
+              userMessageId: MessageId.make("msg-btp-wake"),
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "completed",
+              triageSuppressed: true,
+              requestedAt: now,
+              startedAt: now,
+              completedAt: now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          },
+          {
+            id: EventId.make("evt-btp-3"),
+            type: "turn-item.updated",
+            threadId,
+            runId: suppressedRunId,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              type: "assistant_message",
+              id: TurnItemId.make("item-btp-suppressed-reply"),
+              threadId,
+              runId: suppressedRunId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1_000_001,
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              messageId: MessageId.make("msg-btp-suppressed-reply"),
+              text: "Suppressed reply",
+              streaming: false,
+            },
+          },
+          {
+            id: EventId.make("evt-btp-4"),
+            type: "turn-item.updated",
+            threadId,
+            runId: suppressedRunId,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              type: "user_input_request",
+              id: TurnItemId.make("bot-input:bot-ask:plan"),
+              threadId,
+              runId: suppressedRunId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1_000_002,
+              status: "running",
+              title: "Need decision",
+              startedAt: now,
+              completedAt: null,
+              updatedAt: now,
+              requestId: RuntimeRequestId.make("bot-ask:plan"),
+              questions: [
+                {
+                  id: "q1",
+                  header: "Decision",
+                  question: "Proceed?",
+                  options: [{ label: "Yes", description: "Yes" }],
+                  allowCustomAnswer: true,
+                },
+              ],
+              responseMode: "message",
+            },
+          },
+          {
+            id: EventId.make("evt-btp-5"),
+            type: "run.updated",
+            threadId,
+            runId: normalRunId,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              id: normalRunId,
+              threadId,
+              ordinal: 2,
+              providerInstanceId: instanceId,
+              modelSelection,
+              providerThreadId: null,
+              userMessageId: MessageId.make("msg-btp-user"),
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "completed",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          },
+          {
+            id: EventId.make("evt-btp-6"),
+            type: "turn-item.updated",
+            threadId,
+            runId: normalRunId,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              type: "user_message",
+              id: TurnItemId.make("item-btp-user"),
+              threadId,
+              runId: normalRunId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 2_000_000,
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              createdBy: "user",
+              creationSource: "web",
+              messageId: MessageId.make("msg-btp-user"),
+              inputIntent: "turn_start",
+              text: "Hello",
+              attachments: [],
+            },
+          },
+          {
+            id: EventId.make("evt-btp-7"),
+            type: "turn-item.updated",
+            threadId,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              type: "dynamic_tool",
+              id: TurnItemId.make("triage-card:output:tool-html"),
+              threadId,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 2_000_001,
+              status: "completed",
+              title: "HTML Render",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              toolName: "t3-code.html_render",
+              input: { title: "Chart" },
+              output: { htmlRender: { attachmentId: "att-plan", title: "Chart", height: 180 } },
+              triageItemId: "msg-btp-suppressed-reply#0",
+            },
+          },
+          {
+            id: EventId.make("evt-btp-8"),
+            type: "turn-item.updated",
+            threadId,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              type: "assistant_message",
+              id: TurnItemId.make("triage-card:msg-btp-suppressed-reply#0"),
+              threadId,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 2_000_002,
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              messageId: MessageId.make("triage-card:msg-btp-suppressed-reply#0"),
+              text: "Revealed card",
+              streaming: false,
+              triageItemId: "msg-btp-suppressed-reply#0",
+            },
+          },
+        ];
+        yield* Effect.forEach(events, store.apply);
+
+        const statements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+        const snapshot = yield* store
+          .getThreadSnapshotWindow(threadId, {
+            rowLimit: 50,
+            userTurnLimit: 1,
+            deferWork: "turn",
+          })
+          .pipe(
+            Effect.provideService(Statement.CurrentTransformer, (statement) => {
+              statements.push(statement.compile());
+              return Effect.succeed(statement);
+            }),
+          );
+
+        assert.deepEqual(
+          snapshot.projection.visibleTurnItems.map((row) => row.item.id),
+          [
+            TurnItemId.make("item-btp-user"),
+            TurnItemId.make("triage-card:output:tool-html"),
+            TurnItemId.make("triage-card:msg-btp-suppressed-reply#0"),
+          ],
+        );
+        assert.isTrue(
+          snapshot.projection.turnItems.some(
+            (item) =>
+              item.type === "user_input_request" &&
+              item.id === TurnItemId.make("bot-input:bot-ask:plan"),
+          ),
+        );
+
+        const planDbPath = "file:/bot-triage-covering-index-plan?vfs=memdb";
+        using copy = new NodeSqlite.DatabaseSync(planDbPath);
+        yield* sql`VACUUM INTO ${planDbPath}`;
+        const retainedQuery = statements.find(
+          ([text]) =>
+            text.includes("orchestration_v2_projection_turn_items_window_ordinal_idx") &&
+            text.includes("FROM retained"),
+        );
+        assert.isDefined(retainedQuery);
+        const retainedPlan = copy
+          .prepare(`EXPLAIN QUERY PLAN ${retainedQuery![0]}`)
+          .all(...(retainedQuery![1] as ReadonlyArray<NodeSqlite.SQLInputValue>))
+          .map((row) => String(row.detail));
+        assert.isTrue(
+          retainedPlan.some((detail) =>
+            detail.includes(
+              "USING COVERING INDEX orchestration_v2_projection_turn_items_window_ordinal_idx",
+            ),
+          ),
+          retainedPlan.join("\n"),
+        );
+        assert.isFalse(
+          retainedPlan.some((detail) =>
+            detail.includes("turn_items_thread_ordinal_idx (thread_id=? AND ordinal>"),
+          ),
+          retainedPlan.join("\n"),
+        );
+      }),
+  );
 });

@@ -2536,6 +2536,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       output: Schema.optional(Schema.Unknown),
       /** Set on the wire when output was withheld; fetch it with getTurnItem. */
       outputOmitted: Schema.optional(Schema.Boolean),
+      /** Present on bottom-appended bot triage visual outputs so positioning and LLM context recognize them. */
+      triageItemId: Schema.optional(TrimmedNonEmptyString),
     }),
   ]);
 }

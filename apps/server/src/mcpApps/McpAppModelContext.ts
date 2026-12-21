@@ -160,6 +160,12 @@ export const layer = Layer.effect(
           AND (
             boundary.min_ordinal = 0
             OR (run.thread_id = context.thread_id AND run.ordinal >= boundary.min_ordinal)
+            OR (
+              item.run_id IS NULL
+              AND item.thread_id = context.thread_id
+              AND item.turn_item_id LIKE 'triage-card:output:%'
+              AND item.ordinal >= boundary.min_ordinal * 1000000
+            )
           )
         ORDER BY context.updated_at, context.item_id
       `.pipe(NodeSqliteClient.readOnly, Effect.mapError(fail));
