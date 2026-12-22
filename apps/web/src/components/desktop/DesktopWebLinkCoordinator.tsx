@@ -194,12 +194,15 @@ export function DesktopWebLinkCoordinator() {
         isFile ? primaryEnvironmentId : (activeThreadRef?.environmentId ?? null),
       ));
     if (threadRef === null) return;
+    const parsedFileUrl = isFile ? new URL(url) : null;
     const result = isFile
-      ? httpBaseUrl === null
+      ? httpBaseUrl === null || parsedFileUrl === null
         ? null
         : await openFileInPreview({
             threadRef,
-            filePath: decodeURIComponent(new URL(url).pathname),
+            filePath: decodeURIComponent(parsedFileUrl.pathname),
+            ...(parsedFileUrl.search ? { search: parsedFileUrl.search } : {}),
+            ...(parsedFileUrl.hash ? { hash: parsedFileUrl.hash } : {}),
             workspaceRoot: undefined,
             httpBaseUrl,
             createAssetUrl,

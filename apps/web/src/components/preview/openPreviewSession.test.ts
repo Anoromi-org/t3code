@@ -249,6 +249,8 @@ describe("openFileInSystemBrowser", () => {
       environmentId: threadRef.environmentId,
       threadRef,
       filePath: "/tmp/catalog/index.html",
+      search: "?tab=metrics",
+      hash: "#charts",
       workspaceRoot: "/repo",
       httpBaseUrl: "http://127.0.0.1:3773",
       createAssetUrl,
@@ -266,7 +268,29 @@ describe("openFileInSystemBrowser", () => {
       },
     });
     expect(openExternal).toHaveBeenLastCalledWith(
-      "http://127.0.0.1:3773/api/assets/token-1/index.html",
+      "http://127.0.0.1:3773/api/assets/token-1/index.html?tab=metrics#charts",
+    );
+
+    vi.spyOn(previewRuntime, "isPreviewAvailableFor").mockReturnValue(true);
+    const openPreview = vi.fn(async () => AsyncResult.success(snapshot));
+    const integratedHostResult = await openFileInPreview({
+      threadRef,
+      filePath: async () => "/tmp/catalog/index.html",
+      search: "?view=raw",
+      hash: "#section-2",
+      workspaceRoot: "/repo",
+      httpBaseUrl: "https://remote.example.ts.net",
+      createAssetUrl,
+      openPreview,
+    });
+    expect(integratedHostResult._tag).toBe("Success");
+    expect(openPreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environmentId: threadRef.environmentId,
+        input: expect.objectContaining({
+          url: "https://remote.example.ts.net/api/assets/token-1/index.html?view=raw#section-2",
+        }),
+      }),
     );
 
     const draftResult = await openFileInSystemBrowser({

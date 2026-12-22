@@ -117,16 +117,19 @@ const PREVIEW_ASSET_EXTENSIONS = new Set([
   ".css",
   ".js",
   ".mjs",
+  ".json",
   ".otf",
   ".ttf",
   ".woff",
   ".woff2",
 ]);
 
+const ENCODED_PATH_SEPARATOR_PATTERN = /%(?:2f|5c)/i;
+
 const isPreviewDependencyPath = (filePath: string, path: Path.Path) =>
   filePath.length > 0 &&
   !filePath.includes("\0") &&
-  !filePath.split(/[\\/]/).some((segment) => segment.startsWith(".")) &&
+  !filePath.split(/[\\/]/).some((segment) => segment.length === 0 || segment.startsWith(".")) &&
   PREVIEW_ASSET_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
 const AssetClaimsSchema = Schema.Union([
@@ -153,6 +156,13 @@ const AssetClaimsSchema = Schema.Union([
     download: Schema.optionalKey(Schema.Boolean),
     device: Schema.String,
     inode: Schema.String,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("media-file-html"),
+    baseDir: Schema.String,
+    entryFileName: Schema.String,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -410,6 +420,64 @@ const resolveCanonicalWorkspaceFileForRequest = (input: {
     Effect.orElseSucceed(() => null),
   );
 
+const resolveCanonicalHtmlBundleFile = Effect.fn("AssetAccess.resolveCanonicalHtmlBundleFile")(
+  function* (input: { readonly baseDir: string; readonly relativePath: string }) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
+    const resolved = yield* workspacePaths
+      .resolveRelativePathWithinRoot({
+        workspaceRoot: input.baseDir,
+        relativePath: input.relativePath,
+      })
+      .pipe(
+        Effect.asSome,
+        Effect.catchTags({
+          WorkspacePathOutsideRootError: () => Effect.succeedNone,
+        }),
+      );
+    if (Option.isNone(resolved)) return null;
+
+    const [canonicalBase, canonicalFile] = yield* Effect.all([
+      ProjectFaviconResolver.optionOnNotFound(canonicalPath(input.baseDir)),
+      ProjectFaviconResolver.optionOnNotFound(canonicalPath(resolved.value.absolutePath)),
+    ]);
+    if (
+      Option.isNone(canonicalBase) ||
+      Option.isNone(canonicalFile) ||
+      canonicalBase.value !== input.baseDir
+    ) {
+      return null;
+    }
+
+    const path = yield* Path.Path;
+    const relative = path.relative(canonicalBase.value, canonicalFile.value);
+    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return null;
+    if (!isPreviewDependencyPath(relative, path)) return null;
+
+    const info = yield* ProjectFaviconResolver.optionOnNotFound(
+      fileSystem.stat(canonicalFile.value),
+    );
+    if (Option.isNone(info) || info.value.type !== "File") return null;
+    const isServerInternalPath = yield* makeIsServerInternalPath;
+    return (yield* isServerInternalPath(canonicalFile.value)) ? null : canonicalFile.value;
+  },
+);
+
+const resolveCanonicalHtmlBundleFileForRequest = (input: {
+  readonly baseDir: string;
+  readonly relativePath: string;
+}) =>
+  resolveCanonicalHtmlBundleFile(input).pipe(
+    Effect.tapError((cause) =>
+      Effect.logError("Failed to resolve canonical HTML bundle asset path.", {
+        baseDir: input.baseDir,
+        relativePath: input.relativePath,
+        cause,
+      }),
+    ),
+    Effect.orElseSucceed(() => null),
+  );
+
 const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMediaFileAsset")(
   function* (input: {
     readonly requestedPath: string;
@@ -482,6 +550,26 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         resource: input.resource,
         checkedPath: input.requestedPath,
       });
+    }
+    if (!download && /\.html?$/i.test(canonicalFile)) {
+      const baseDir = path.dirname(canonicalFile);
+      const entryFileName = path.basename(canonicalFile);
+      const revisions = yield* WorkspacePreviewRevisions.WorkspacePreviewRevisions;
+      return {
+        claims: {
+          version: 1 as const,
+          kind: "media-file-html" as const,
+          baseDir,
+          entryFileName,
+          expiresAt: input.expiresAt,
+        },
+        fileName: entryFileName,
+        fileRevision: yield* revisions.revision({
+          workspaceRoot: baseDir,
+          entryRelativePath: entryFileName,
+        }),
+        imageDimensions: null,
+      };
     }
     return {
       claims: {
@@ -1173,7 +1261,27 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ? ({ kind: "file", path: exactWorkspaceFile } satisfies ResolvedAsset)
       : null;
   }
-  if (!isPreviewDependencyPath(decodedPath, path)) return null;
+  if (
+    ENCODED_PATH_SEPARATOR_PATTERN.test(relativePath) ||
+    decodedPath.includes("\\") ||
+    !isPreviewDependencyPath(decodedPath, path)
+  ) {
+    return null;
+  }
+  if (claims.kind === "media-file-html") {
+    const revisions = yield* WorkspacePreviewRevisions.WorkspacePreviewRevisions;
+    yield* revisions.observe(
+      { workspaceRoot: claims.baseDir, entryRelativePath: claims.entryFileName },
+      decodedPath,
+    );
+    const bundleFile = yield* resolveCanonicalHtmlBundleFileForRequest({
+      baseDir: claims.baseDir,
+      relativePath: decodedPath,
+    });
+    return bundleFile
+      ? ({ kind: "file", path: bundleFile, renderIntent: "file-preview" } satisfies ResolvedAsset)
+      : null;
+  }
   const joinedRelativePath =
     claims.baseRelativePath === "." ? decodedPath : path.join(claims.baseRelativePath, decodedPath);
   if (claims.entryFileName !== undefined) {
