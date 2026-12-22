@@ -19,9 +19,32 @@ export interface MarkdownFileLinkMeta {
   displayPath: string;
   workspaceRelativePath: string | null;
   basename: string;
+  search?: string;
+  hash?: string;
   line?: number;
   column?: number;
   endLine?: number;
+}
+
+function extractLinkSearchAndHash(href: string): {
+  readonly search: string;
+  readonly hash: string;
+} {
+  const normalized = normalizeMarkdownLinkDestination(href);
+  if (normalized.toLowerCase().startsWith("file:")) {
+    try {
+      const parsed = new URL(normalized);
+      return { search: parsed.search, hash: parsed.hash };
+    } catch {
+      return { search: "", hash: "" };
+    }
+  }
+  const hashIndex = normalized.indexOf("#");
+  const withoutHash = hashIndex >= 0 ? normalized.slice(0, hashIndex) : normalized;
+  const hash = hashIndex >= 0 ? normalized.slice(hashIndex) : "";
+  const queryIndex = withoutHash.indexOf("?");
+  const search = queryIndex >= 0 ? withoutHash.slice(queryIndex) : "";
+  return { search, hash };
 }
 
 export function shouldOpenMarkdownFileLinkInEditor(
@@ -36,7 +59,8 @@ export function rewriteMarkdownFileUriHref(href: string | undefined): string | n
   const normalized = normalizeMarkdownLinkDestination(href);
   const target = parseFileUrlHref(normalized);
   if (!target) return null;
-  const rewritten = `${target.path}${target.hash}`;
+  const { search } = extractLinkSearchAndHash(normalized);
+  const rewritten = `${target.path}${search}${target.hash}`;
   // Only the scheme marks some host paths, like `/nix/store/x/bin/tool`, as files.
   return parseMarkdownFileLink(rewritten) || !parseMarkdownFileLink(normalized)
     ? rewritten
@@ -147,12 +171,15 @@ function resolveMarkdownFileLinkMetaUncached(
     targetPath,
     position: { path, ...lines },
   } = resolved;
+  const { search, hash } = href ? extractLinkSearchAndHash(href) : { search: "", hash: "" };
   return {
     filePath: path,
     targetPath,
     displayPath: formatWorkspaceRelativePath(targetPath, cwd),
     workspaceRelativePath: workspaceRelativeFilePath(path, cwd),
     basename: fileBasename(path),
+    ...(search.length > 0 ? { search } : {}),
+    ...(hash.length > 0 && lines.line === undefined ? { hash } : {}),
     ...lines,
     workspaceLookupPath:
       !isAbsolutePath(sourcePath) &&

@@ -125,6 +125,8 @@ export async function resolveBrowserPreviewFileAssetUrl<AssetError>(input: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly draft?: boolean | undefined;
   readonly filePath: string;
+  readonly search?: string | undefined;
+  readonly hash?: string | undefined;
   readonly workspaceRoot: string | undefined;
   readonly httpBaseUrl: string;
   readonly createAssetUrl: CreateAssetUrlQuery<AssetError>;
@@ -166,12 +168,21 @@ export async function resolveBrowserPreviewFileAssetUrl<AssetError>(input: {
       Cause.die(new Error("The environment returned an invalid asset URL.")),
     );
   }
-  return AsyncResult.success(assetUrl);
+  if (!input.search && !input.hash) {
+    return AsyncResult.success(assetUrl);
+  }
+  const parsed = new URL(assetUrl);
+  if (input.search) parsed.search = input.search;
+  if (input.hash) parsed.hash = input.hash;
+  return AsyncResult.success(parsed.toString());
 }
 
 export async function openFileInPreview<AssetError, PreviewError>(input: {
   readonly threadRef: ScopedThreadRef;
-  readonly filePath: string;
+  readonly draft?: boolean | undefined;
+  readonly filePath: string | (() => Promise<string>);
+  readonly search?: string | undefined;
+  readonly hash?: string | undefined;
   readonly workspaceRoot: string | undefined;
   readonly httpBaseUrl: string;
   readonly createAssetUrl: CreateAssetUrlQuery<AssetError>;
@@ -195,10 +206,14 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
   }
   const hostRef = rightPanelHostRef(input.threadRef);
   const openPanel = startPanelOpen();
+  const filePath = typeof input.filePath === "function" ? await input.filePath() : input.filePath;
   const assetUrlResult = await resolveBrowserPreviewFileAssetUrl({
     environmentId: input.threadRef.environmentId,
     threadRef: input.threadRef,
-    filePath: input.filePath,
+    draft: input.draft,
+    filePath,
+    search: input.search,
+    hash: input.hash,
     workspaceRoot: input.workspaceRoot,
     httpBaseUrl: input.httpBaseUrl,
     createAssetUrl: input.createAssetUrl,
@@ -219,6 +234,8 @@ export async function openFileInSystemBrowser<AssetError>(input: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly draft?: boolean | undefined;
   readonly filePath: string | (() => Promise<string>);
+  readonly search?: string | undefined;
+  readonly hash?: string | undefined;
   readonly workspaceRoot: string | undefined;
   readonly httpBaseUrl: string;
   readonly createAssetUrl: CreateAssetUrlQuery<AssetError>;
@@ -234,6 +251,8 @@ export async function openFileInSystemBrowser<AssetError>(input: {
       threadRef: input.threadRef,
       draft: input.draft,
       filePath,
+      search: input.search,
+      hash: input.hash,
       workspaceRoot: input.workspaceRoot,
       httpBaseUrl: input.httpBaseUrl,
       createAssetUrl: input.createAssetUrl,

@@ -668,7 +668,8 @@ export const layerBrowserApiCors = Layer.unwrap(
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
           const path = request.url.split("?", 1)[0];
           if (path === MCP_HTTP_PATH || path?.startsWith(`${MCP_HTTP_PATH}/up/`)) return httpEffect;
-          if (!withDevCors) return withWildcardCors;
+          // Signed asset URLs are bearer-token routes; opaque-origin HTML previews need wildcard CORS in dev too.
+          if (!withDevCors || path?.startsWith(`${ASSET_ROUTE_PREFIX}/`)) return withWildcardCors;
           if (request.headers.origin !== undefined) return withDevCors;
           if (request.method === "OPTIONS") {
             return Effect.map(withWildcardCors, withVaryOrigin);

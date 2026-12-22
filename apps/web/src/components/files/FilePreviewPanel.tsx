@@ -1991,6 +1991,7 @@ function FilePreviewPanelContent({
     void (async () => {
       const result = await openFileInPreview({
         threadRef,
+        draft,
         filePath: absolutePath,
         workspaceRoot: cwd,
         httpBaseUrl: environmentHttpBaseUrl,

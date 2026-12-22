@@ -1084,7 +1084,10 @@ function useChatMarkdownState(
       return result;
     });
   };
-  const openMarkdownFileInPreview = (path: string) => {
+  const openMarkdownFileInPreview = (
+    filePath: string | (() => Promise<string>),
+    suffix?: { readonly search?: string; readonly hash?: string },
+  ) => {
     const preparedConnection = threadRef ? readPreparedConnection(threadRef.environmentId) : null;
     if (!threadRef || !canOperatePreview || preparedConnection === null) {
       return Promise.resolve(
@@ -1099,14 +1102,19 @@ function useChatMarkdownState(
     }
     return openFileInPreview({
       threadRef,
-      filePath: path,
+      filePath,
+      search: suffix?.search,
+      hash: suffix?.hash,
       workspaceRoot: cwd,
       httpBaseUrl: preparedConnection.httpBaseUrl,
       createAssetUrl,
       openPreview,
     });
   };
-  const openMarkdownFileInSystemBrowser = (filePath: string | (() => Promise<string>)) => {
+  const openMarkdownFileInSystemBrowser = (
+    filePath: string | (() => Promise<string>),
+    suffix?: { readonly search?: string; readonly hash?: string },
+  ) => {
     const preparedConnection =
       environmentId !== null ? readPreparedConnection(environmentId) : null;
     if (
@@ -1128,6 +1136,8 @@ function useChatMarkdownState(
       environmentId,
       threadRef,
       filePath,
+      search: suffix?.search,
+      hash: suffix?.hash,
       workspaceRoot: cwd,
       httpBaseUrl: preparedConnection.httpBaseUrl,
       createAssetUrl,
@@ -1394,14 +1404,25 @@ function useChatMarkdownState(
         }
         onOpenInBrowser={
           canPreviewFiles && isBrowserPreviewFile(fileLinkMeta.filePath)
-            ? () => openMarkdownFileInPreview(fileLinkMeta.filePath)
+            ? () =>
+                openMarkdownFileInPreview(
+                  () => resolveHostPath().then((resolved) => resolved.absolutePath),
+                  {
+                    ...(fileLinkMeta.search !== undefined ? { search: fileLinkMeta.search } : {}),
+                    ...(fileLinkMeta.hash !== undefined ? { hash: fileLinkMeta.hash } : {}),
+                  },
+                )
             : undefined
         }
         onOpenInSystemBrowser={
           canOpenFilesInSystemBrowser && isBrowserPreviewFile(fileLinkMeta.filePath)
             ? () =>
-                openMarkdownFileInSystemBrowser(() =>
-                  resolveHostPath().then((resolved) => resolved.absolutePath),
+                openMarkdownFileInSystemBrowser(
+                  () => resolveHostPath().then((resolved) => resolved.absolutePath),
+                  {
+                    ...(fileLinkMeta.search !== undefined ? { search: fileLinkMeta.search } : {}),
+                    ...(fileLinkMeta.hash !== undefined ? { hash: fileLinkMeta.hash } : {}),
+                  },
                 )
             : undefined
         }

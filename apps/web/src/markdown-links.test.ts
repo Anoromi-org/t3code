@@ -4,6 +4,7 @@ import {
   isLocalEditorFileHref,
   resolveInlineCodeFileLinkMeta,
   resolveMarkdownFileLinkMeta,
+  rewriteMarkdownFileUriHref,
 } from "./markdown-links";
 import {
   markdownFileCopyPaths,
@@ -103,5 +104,23 @@ describe("chat file chip paths", () => {
       fullPath: String.raw`C:\Users\alice\project\src\discord\events\user.ts:261:7`,
       relativePath: "src/discord/events/user.ts:261:7",
     });
+  });
+
+  it("preserves query strings and non-line fragments on HTML file links", () => {
+    const rewritten = rewriteMarkdownFileUriHref(
+      "file:///home/anoromi/Artifacts/report/index.html?tab=metrics#charts",
+    );
+    expect(rewritten).toBe("/home/anoromi/Artifacts/report/index.html?tab=metrics#charts");
+    expect(resolveMarkdownFileLinkMeta(rewritten ?? undefined, "/repo")).toMatchObject({
+      filePath: "/home/anoromi/Artifacts/report/index.html",
+      search: "?tab=metrics",
+      hash: "#charts",
+    });
+    expect(resolveMarkdownFileLinkMeta("reports/index.html?v=2#overview", "/repo")).toMatchObject({
+      filePath: "/repo/reports/index.html",
+      search: "?v=2",
+      hash: "#overview",
+    });
+    expect(resolveMarkdownFileLinkMeta("src/app.ts#L12", "/repo")).not.toHaveProperty("hash");
   });
 });

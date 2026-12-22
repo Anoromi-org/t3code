@@ -212,7 +212,7 @@ describe("ChatMarkdown file links", () => {
       .mockResolvedValueOnce("open-in-system-browser")
       .mockResolvedValueOnce("open-in-system-browser");
     await using _screen = await renderMarkdown(
-      "[index.html](index.html) and [report.html](/tmp/catalog/report.html)",
+      "[index.html](index.html) and [report.html](file:///tmp/catalog/report.html?tab=metrics#charts)",
       { integratedBrowser: false },
     );
 
@@ -253,7 +253,7 @@ describe("ChatMarkdown file links", () => {
       },
     });
     expect(mocks.openExternal).toHaveBeenLastCalledWith(
-      "http://localhost:3773/api/assets/signed-media-file/index.html",
+      "http://localhost:3773/api/assets/signed-media-file/index.html?tab=metrics#charts",
     );
   });
 

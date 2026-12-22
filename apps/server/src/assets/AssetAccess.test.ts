@@ -295,7 +295,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect("issues exact URLs for media and browser documents outside the workspace", () =>
+  it.effect("issues exact URLs for non-HTML media and documents outside the workspace", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -305,7 +305,6 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         ["screenshot.png", "image/png"],
         ["recording.mp4", "video/mp4"],
         ["recording.webm", "video/webm"],
-        ["report.html", "text/html"],
         ["report.pdf", "application/pdf"],
         ["notes.odt", "application/vnd.oasis.opendocument.text"],
         ["budget.ods", "application/vnd.oasis.opendocument.spreadsheet"],
@@ -345,6 +344,211 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         expect(yield* resolveAsset(`${token}tampered`, name)).toBeNull();
       }
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "serves sibling preview assets for outside-workspace HTML while enforcing strict parent containment",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
+          );
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const config = yield* ServerConfig.ServerConfig.pipe(Effect.provide(shared));
+          const container = yield* fs.makeTempDirectoryScoped({ prefix: "t3-host-html-" });
+          const root = path.join(container, "workspace");
+          const outside = path.join(container, "artifacts");
+          const bundle = path.join(outside, "aeon-validation-report");
+          const siblingOutside = path.join(outside, "other-bundle");
+          yield* fs.makeDirectory(root, { recursive: true });
+          yield* fs.makeDirectory(path.join(bundle, "assets"), { recursive: true });
+          yield* fs.makeDirectory(path.join(bundle, "sub"), { recursive: true });
+          yield* fs.makeDirectory(path.join(bundle, ".hidden"), { recursive: true });
+          yield* fs.makeDirectory(siblingOutside, { recursive: true });
+
+          const htmlPath = path.join(bundle, "index.html");
+          const htmPath = path.join(bundle, "alt.htm");
+          const cssPath = path.join(bundle, "styles.css");
+          const jsPath = path.join(bundle, "script.js");
+          const mjsPath = path.join(bundle, "module.mjs");
+          const jsonPath = path.join(bundle, "data.json");
+          const svgPath = path.join(bundle, "icon.svg");
+          const fontPath = path.join(bundle, "font.woff2");
+          const chartPath = path.join(bundle, "assets", "chart.png");
+          const subHtmlPath = path.join(bundle, "sub", "details.html");
+
+          yield* fs.writeFileString(
+            htmlPath,
+            '<!doctype html><link rel="stylesheet" href="styles.css">',
+          );
+          yield* fs.writeFileString(htmPath, "<!doctype html><p>alt</p>");
+          yield* fs.writeFileString(cssPath, "body { color: teal; }");
+          yield* fs.writeFileString(jsPath, "window.__ok = true;");
+          yield* fs.writeFileString(mjsPath, "export const ok = true;");
+          yield* fs.writeFileString(jsonPath, '{"status":"ok"}');
+          yield* fs.writeFileString(svgPath, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+          yield* fs.writeFileString(fontPath, "woff2 bytes");
+          yield* fs.writeFileString(chartPath, "png bytes");
+          yield* fs.writeFileString(subHtmlPath, "<!doctype html><p>sub</p>");
+
+          // Sensitive / disallowed / outside files that must never be served.
+          yield* fs.writeFileString(path.join(outside, "parent.css"), "body { color: red; }");
+          yield* fs.writeFileString(path.join(siblingOutside, "secret.css"), "body {}");
+          yield* fs.writeFileString(path.join(bundle, ".env"), "SECRET=1");
+          yield* fs.writeFileString(path.join(bundle, ".secret.css"), "body {}");
+          yield* fs.writeFileString(path.join(bundle, ".hidden", "hidden.css"), "body {}");
+          yield* fs.writeFileString(path.join(bundle, "assets", ".dot.png"), "hidden");
+          yield* fs.writeFileString(path.join(bundle, "notes.txt"), "private");
+          yield* fs.writeFileString(path.join(bundle, "archive.zip"), "zip");
+          yield* fs.writeFileString(path.join(bundle, "data.sqlite"), "sqlite");
+          yield* fs.writeFileString(path.join(bundle, "source.ts"), "export const secret = 1;");
+
+          // Symlinks attempting to escape bundle or disguise disallowed/hidden/internal files.
+          yield* fs.symlink(path.join(outside, "parent.css"), path.join(bundle, "escape.css"));
+          yield* fs.symlink(siblingOutside, path.join(bundle, "escape-dir"));
+          yield* fs.symlink(
+            path.join(bundle, ".secret.css"),
+            path.join(bundle, "hidden-alias.css"),
+          );
+          yield* fs.symlink(path.join(bundle, "notes.txt"), path.join(bundle, "disguised.css"));
+          const stateFile = path.join(config.secretsDir, "token.css");
+          yield* fs.makeDirectory(config.secretsDir, { recursive: true });
+          yield* fs.writeFileString(stateFile, "secret");
+          yield* fs.symlink(stateFile, path.join(bundle, "internal.css"));
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          for (const resource of [
+            { _tag: "media-file" as const, threadId: ThreadId.make("thread-1"), path: htmlPath },
+            { _tag: "draft-workspace-file" as const, cwd: root, path: htmlPath },
+            { _tag: "media-file" as const, threadId: ThreadId.make("thread-1"), path: htmPath },
+          ]) {
+            const issued = yield* issueAssetUrl({ resource, workspaceRoot: root }).pipe(
+              Effect.provide(shared),
+            );
+            expect(issued.fileRevision).toEqual(expect.any(String));
+            const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+            const token = suffix.slice(0, suffix.indexOf("/"));
+
+            for (const [relativePath, expectedPath, expectedContentType] of [
+              [path.basename(resource.path), resource.path, "text/html; charset=utf-8"],
+              ["styles.css", cssPath, "text/css"],
+              ["script.js", jsPath, "text/javascript"],
+              ["module.mjs", mjsPath, "text/javascript"],
+              ["data.json", jsonPath, "application/json"],
+              ["icon.svg", svgPath, "image/svg+xml"],
+              ["font.woff2", fontPath, "font/woff2"],
+              ["assets/chart.png", chartPath, "image/png"],
+              ["sub/details.html", subHtmlPath, "text/html; charset=utf-8"],
+            ] as const) {
+              expect(
+                yield* resolveAsset(token, relativePath).pipe(Effect.provide(shared)),
+                relativePath,
+              ).toEqual({
+                kind: "file",
+                path: yield* fs.realPath(expectedPath),
+                renderIntent: "file-preview",
+              });
+
+              const url = new URL(
+                `${relativePath}?v=1`,
+                `http://localhost${issued.relativeUrl}`,
+              ).toString();
+              const response = yield* Effect.promise(() => handler(new Request(url)));
+              expect(response.status, relativePath).toBe(200);
+              expect(response.headers.get("content-type"), relativePath).toBe(expectedContentType);
+              expect(response.headers.get("x-content-type-options"), relativePath).toBe("nosniff");
+              expect(response.headers.get("cache-control"), relativePath).toBe("private, no-cache");
+              if (expectedContentType === "text/html; charset=utf-8") {
+                expect(response.headers.get("content-security-policy")).toBe(
+                  "sandbox allow-scripts allow-forms allow-popups allow-downloads",
+                );
+              }
+            }
+
+            for (const rejectedPath of [
+              "../parent.css",
+              "sub/../../parent.css",
+              "%2e%2e/parent.css",
+              "%2e%2e%2fparent.css",
+              "..%2fparent.css",
+              "..%5cparent.css",
+              "%2e%2e%5cparent.css",
+              "assets%2fchart.png",
+              "assets\\chart.png",
+              "styles.css%00.png",
+              "/etc/passwd",
+              "//styles.css",
+              ".env",
+              ".secret.css",
+              ".hidden/hidden.css",
+              "assets/.dot.png",
+              "notes.txt",
+              "archive.zip",
+              "data.sqlite",
+              "source.ts",
+              "escape.css",
+              "escape-dir/secret.css",
+              "hidden-alias.css",
+              "disguised.css",
+              "internal.css",
+            ]) {
+              expect(
+                yield* resolveAsset(token, rejectedPath).pipe(Effect.provide(shared)),
+                rejectedPath,
+              ).toBeNull();
+            }
+            expect(
+              yield* resolveAsset(`${token}tampered`, "styles.css").pipe(Effect.provide(shared)),
+            ).toBeNull();
+          }
+
+          // Download disposition on HTML must stay single-file exact and never grant siblings.
+          const downloadIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "media-file",
+              threadId: ThreadId.make("thread-1"),
+              path: htmlPath,
+              disposition: "attachment",
+            },
+            workspaceRoot: root,
+          }).pipe(Effect.provide(shared));
+          const downloadSuffix = downloadIssued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+          const downloadToken = downloadSuffix.slice(0, downloadSuffix.indexOf("/"));
+          expect(
+            yield* resolveAsset(downloadToken, "index.html").pipe(Effect.provide(shared)),
+          ).toMatchObject({
+            kind: "file",
+            download: true,
+            fileName: "index.html",
+          });
+          expect(
+            yield* resolveAsset(downloadToken, "styles.css").pipe(Effect.provide(shared)),
+          ).toBeNull();
+
+          // Replacing the bundle directory with a symlink to another folder must invalidate the token.
+          const mintedBeforeSwap = yield* issueAssetUrl({
+            resource: { _tag: "media-file", threadId: ThreadId.make("thread-1"), path: htmlPath },
+            workspaceRoot: root,
+          }).pipe(Effect.provide(shared));
+          const swapToken = mintedBeforeSwap.relativeUrl
+            .slice(`${ASSET_ROUTE_PREFIX}/`.length)
+            .split("/")[0]!;
+          const movedBundle = path.join(outside, "moved-bundle");
+          yield* fs.rename(bundle, movedBundle);
+          yield* fs.symlink(siblingOutside, bundle);
+          expect(
+            yield* resolveAsset(swapToken, "secret.css").pipe(Effect.provide(shared)),
+          ).toBeNull();
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("downloads any linked file with the same exact-file identity checks as media", () =>
@@ -526,7 +730,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
   );
 
   it.effect.skipIf(!symlinksSupported)(
-    "serves only the target file through a folder linked in from outside the workspace",
+    "serves exact single files for non-HTML and scoped sibling assets for HTML through a folder linked in from outside the workspace",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -536,9 +740,11 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         const outside = path.join(directory, "files");
         yield* fs.makeDirectory(root);
         yield* fs.makeDirectory(path.join(outside, "specs"), { recursive: true });
+        yield* fs.writeFileString(path.join(outside, "outside.css"), "body {}");
         yield* fs.writeFileString(path.join(outside, "specs", "diagram.png"), "png bytes");
         yield* fs.writeFileString(path.join(outside, "specs", "page.html"), "<p>page</p>");
         yield* fs.writeFileString(path.join(outside, "specs", "style.css"), "p {}");
+        yield* fs.writeFileString(path.join(outside, "specs", "notes.txt"), "private");
         yield* fs.symlink(outside, path.join(root, "_files"));
 
         for (const resource of [
@@ -548,11 +754,6 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
             path: "_files/specs/diagram.png",
           },
           { _tag: "draft-workspace-file", cwd: root, path: "_files/specs/diagram.png" },
-          {
-            _tag: "workspace-file",
-            threadId: ThreadId.make("thread-1"),
-            path: "_files/specs/page.html",
-          },
         ] as const) {
           const result = yield* issueAssetUrl({ resource, workspaceRoot: root });
           const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
@@ -563,9 +764,32 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
             kind: "file",
             path: yield* fs.realPath(path.join(outside, "specs", fileName)),
           });
-          // The grant covers the one file, never its neighbours.
+          // Non-HTML grants cover the one file, never its neighbours.
           expect(yield* resolveAsset(token, "style.css")).toBeNull();
         }
+
+        const htmlResult = yield* issueAssetUrl({
+          resource: {
+            _tag: "workspace-file",
+            threadId: ThreadId.make("thread-1"),
+            path: "_files/specs/page.html",
+          },
+          workspaceRoot: root,
+        });
+        const htmlSuffix = htmlResult.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+        const htmlToken = htmlSuffix.slice(0, htmlSuffix.indexOf("/"));
+        expect(yield* resolveAsset(htmlToken, "page.html")).toEqual({
+          kind: "file",
+          path: yield* fs.realPath(path.join(outside, "specs", "page.html")),
+          renderIntent: "file-preview",
+        });
+        expect(yield* resolveAsset(htmlToken, "style.css")).toEqual({
+          kind: "file",
+          path: yield* fs.realPath(path.join(outside, "specs", "style.css")),
+          renderIntent: "file-preview",
+        });
+        expect(yield* resolveAsset(htmlToken, "../outside.css")).toBeNull();
+        expect(yield* resolveAsset(htmlToken, "notes.txt")).toBeNull();
       }).pipe(Effect.provide(layerTest)),
   );
 
@@ -1015,11 +1239,14 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       });
       const htmlPath = path.join(root, "report.html");
       const cssPath = path.join(root, "report.css");
+      const jsonPath = path.join(root, "data.json");
       yield* fileSystem.writeFileString(htmlPath, '<link rel="stylesheet" href="report.css">');
       yield* fileSystem.writeFileString(cssPath, "body { color: red; }");
+      yield* fileSystem.writeFileString(jsonPath, '{"ok":true}');
       yield* fileSystem.writeFileString(path.join(root, ".env"), "SECRET=value");
       const canonicalHtmlPath = yield* fileSystem.realPath(htmlPath);
       const canonicalCssPath = yield* fileSystem.realPath(cssPath);
+      const canonicalJsonPath = yield* fileSystem.realPath(jsonPath);
 
       const result = yield* issueAssetUrl({
         resource: {
@@ -1041,6 +1268,11 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       expect(yield* resolveAsset(token, "report.css")).toEqual({
         kind: "file",
         path: canonicalCssPath,
+        renderIntent: "file-preview",
+      });
+      expect(yield* resolveAsset(token, "data.json")).toEqual({
+        kind: "file",
+        path: canonicalJsonPath,
         renderIntent: "file-preview",
       });
       yield* fileSystem.makeDirectory(path.join(root, "clips"));

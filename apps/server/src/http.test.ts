@@ -232,6 +232,7 @@ describe("browser API CORS", () => {
           "/api/environment",
           HttpServerResponse.empty({ headers: { vary: "Accept-Encoding" } }),
         );
+        yield* router.add("GET", "/api/assets/*", HttpServerResponse.text('{"ok":true}'));
       }),
     );
     const layerDevConfig = Layer.effect(
@@ -278,6 +279,16 @@ describe("browser API CORS", () => {
         }),
       );
       expect(disallowed.headers.get("access-control-allow-origin")).toBeNull();
+
+      // Sandboxed HTML previews run in an opaque (`null`) origin and fetch sibling assets in dev too.
+      const opaqueAsset = await handler(
+        new Request("https://dev.example/api/assets/tok/data.json", {
+          method: "GET",
+          headers: { origin: "null" },
+        }),
+      );
+      expect(opaqueAsset.headers.get("access-control-allow-origin")).toBe("*");
+      expect(opaqueAsset.headers.get("access-control-allow-credentials")).toBeNull();
     } finally {
       await dispose();
     }
