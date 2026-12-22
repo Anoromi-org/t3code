@@ -667,4 +667,50 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       });
     }),
   );
+
+  it.effect(
+    "parses optional agent slice memory limit env overrides and rejects invalid syntax",
+    () =>
+      Effect.gen(function* () {
+        const { join } = yield* Path.Path;
+        const baseDir = join(NodeOS.tmpdir(), "t3-cli-config-agent-memory");
+        const resolveWithEnv = (env: Record<string, string>) =>
+          resolveServerConfig(minimalWebFlags(baseDir), Option.none()).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
+                NetService.layer,
+              ),
+            ),
+          );
+
+        const resolved = yield* resolveWithEnv({
+          T3CODE_AGENT_MEMORY_HIGH: "55.25%",
+          T3CODE_AGENT_MEMORY_MAX: "64G",
+        });
+        expect(resolved.agentMemoryHigh).toBe("55.25%");
+        expect(resolved.agentMemoryMax).toBe("64G");
+
+        for (const bad of [
+          "--bad",
+          "0%",
+          "00%",
+          "08%",
+          "060%",
+          "101%",
+          "12.345%",
+          "0.001%",
+          "0",
+          "08G",
+          "16E",
+          "18446744073709551615",
+          "18446744073709551616",
+        ]) {
+          const invalid = yield* resolveWithEnv({
+            T3CODE_AGENT_MEMORY_MAX: bad,
+          }).pipe(Effect.result);
+          expect(Result.isFailure(invalid)).toBe(true);
+        }
+      }),
+  );
 });

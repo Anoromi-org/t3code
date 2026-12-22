@@ -16,7 +16,12 @@ import * as ServerConfig from "../config.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { make, ownedAgentSlice } from "./agentScope.ts";
+import {
+  agentSliceMemoryLimits,
+  make,
+  ownedAgentSlice,
+  ownedIsolatedAgentSlice,
+} from "./agentScope.ts";
 
 const GiB = 1024 ** 3;
 
@@ -36,16 +41,30 @@ const withFakeSystemd = <A, E>(
     readonly stateDir: string;
     readonly cgroupRoot: string;
     readonly memory: { total: number; swapKb: number };
+    readonly procSelf: { cgroup: string; oomScoreAdj: string };
+    readonly ownership: { otherLiveOwner: boolean };
   }) => Effect.Effect<A, E>,
   // A user manager older than systemd 253 rejects OOMPolicy on scopes.
   {
-    oomPolicy = true,
+    oomPolicy = "kill",
+    managedOom = true,
+    swapMax = true,
     leftovers = false,
     liveOwner = false,
+    selfCgroup = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-t3code-desktop.scope\n",
+    selfOomScoreAdj = "200\n",
+    serverConfigOverrides = {},
+    ownedMemoryFailsOnce = false,
   }: {
-    readonly oomPolicy?: boolean;
+    readonly oomPolicy?: "kill" | "stop" | false;
+    readonly managedOom?: boolean;
+    readonly swapMax?: boolean;
     readonly leftovers?: boolean;
     readonly liveOwner?: boolean;
+    readonly selfCgroup?: string;
+    readonly selfOomScoreAdj?: string;
+    readonly serverConfigOverrides?: Partial<ServerConfig.ServerConfig["Service"]>;
+    readonly ownedMemoryFailsOnce?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -58,9 +77,12 @@ const withFakeSystemd = <A, E>(
     const calls: Array<ReadonlyArray<string>> = [];
     const failingVerbs = new Set<string>();
     const memory = { total: 16 * GiB, swapKb: 2 * 1024 ** 2 };
-    const output = (stdout: string, code = 0): ProcessRunner.ProcessRunOutput => ({
+    const procSelf = { cgroup: selfCgroup, oomScoreAdj: selfOomScoreAdj };
+    const ownership = { otherLiveOwner: liveOwner };
+    let ownedMemoryFailuresRemaining = ownedMemoryFailsOnce ? 1 : 0;
+    const output = (stdout: string, code = 0, stderr = ""): ProcessRunner.ProcessRunOutput => ({
       stdout,
-      stderr: "",
+      stderr,
       code: ChildProcessSpawner.ExitCode(code),
       timedOut: false,
       stdoutTruncated: false,
@@ -72,11 +94,35 @@ const withFakeSystemd = <A, E>(
       run: ({ args }) =>
         Effect.sync(() => {
           calls.push(args);
-          if (!oomPolicy && args.some((arg) => arg.startsWith("--property=OOMPolicy="))) {
-            return output("", 1);
+          if (oomPolicy === false && args.some((arg) => arg.startsWith("--property=OOMPolicy="))) {
+            return output("", 1, "Unknown assignment: OOMPolicy");
+          }
+          if (oomPolicy === "stop" && args.includes("--property=OOMPolicy=kill")) {
+            return output("", 1, "Unknown assignment: OOMPolicy=kill");
+          }
+          if (!managedOom && args.some((arg) => arg.startsWith("ManagedOOMMemoryPressure="))) {
+            return output("", 1, "Cannot parse assignment ManagedOOMMemoryPressure=kill");
+          }
+          if (!swapMax && args.some((arg) => arg.startsWith("MemorySwapMax="))) {
+            return output("", 1, "Cannot parse assignment MemorySwapMax");
           }
           const [, verb, unit = ""] = args;
           if (failingVerbs.has(verb!)) return output("", 1);
+          if (
+            failingVerbs.has("swap-max") &&
+            args.some((arg) => arg.startsWith("MemorySwapMax="))
+          ) {
+            return output("", 1);
+          }
+          if (
+            ownedMemoryFailuresRemaining > 0 &&
+            verb === "set-property" &&
+            args[3]?.startsWith("app-t3code-agents-") === true &&
+            args[4]?.startsWith("MemoryHigh=") === true
+          ) {
+            ownedMemoryFailuresRemaining -= 1;
+            return output("", 1);
+          }
           if (verb === "reset-failed") units.delete(unit);
           if (verb !== "show") return output("");
           const state = units.get(unit);
@@ -89,12 +135,18 @@ const withFakeSystemd = <A, E>(
         }),
     });
     const fileSystem = yield* FileSystem.FileSystem;
-    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const baseConfig = yield* ServerConfig.ServerConfig;
+    const config = ServerConfig.make({ ...baseConfig, ...serverConfigOverrides });
+    const { stateDir } = config;
     if (leftovers) {
       units.set(ownedAgentSlice(stateDir), { activeState: "active", result: "success" });
     }
     const scope = yield* make.pipe(
-      Effect.provideService(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner: liveOwner }),
+      Effect.provideService(ServerConfig.ServerConfig, config),
+      Effect.provideService(ProviderProcesses.ProviderProcesses, {
+        hasOtherLiveOwner: liveOwner,
+        checkOtherLiveOwner: () => ownership.otherLiveOwner,
+      }),
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.TotalMemoryBytes, () => memory.total),
@@ -107,14 +159,32 @@ const withFakeSystemd = <A, E>(
         readFileString: (path, encoding) =>
           path === "/proc/meminfo"
             ? Effect.sync(() => `MemTotal:       16384 kB\nSwapTotal:      ${memory.swapKb} kB\n`)
-            : fileSystem.readFileString(path.replace("/sys/fs/cgroup", cgroupRoot), encoding),
+            : path === "/proc/self/cgroup"
+              ? Effect.sync(() => procSelf.cgroup)
+              : path === "/proc/self/oom_score_adj"
+                ? Effect.sync(() => procSelf.oomScoreAdj)
+                : fileSystem.readFileString(path.replace("/sys/fs/cgroup", cgroupRoot), encoding),
         readDirectory: (path, options) =>
           fileSystem.readDirectory(path.replace("/sys/fs/cgroup", cgroupRoot), options),
         writeFileString: (path, data, options) =>
-          fileSystem.writeFileString(path.replace("/sys/fs/cgroup", cgroupRoot), data, options),
+          path === "/proc/self/oom_score_adj"
+            ? Effect.sync(() => {
+                procSelf.oomScoreAdj = data;
+              })
+            : fileSystem.writeFileString(path.replace("/sys/fs/cgroup", cgroupRoot), data, options),
       }),
     );
-    return yield* body({ scope, units, calls, failingVerbs, stateDir, cgroupRoot, memory }).pipe(
+    return yield* body({
+      scope,
+      units,
+      calls,
+      failingVerbs,
+      stateDir,
+      cgroupRoot,
+      memory,
+      procSelf,
+      ownership,
+    }).pipe(
       Effect.ensuring(Effect.sync(() => NodeFS.rmSync(bin, { recursive: true, force: true }))),
     );
   }).pipe(
@@ -206,10 +276,11 @@ describe("AgentScope service", () => {
   it.effect(
     "keeps shared Codex scopes running without attributing their OOM to the launch thread",
     () =>
-      withFakeSystemd(({ scope, units, calls }) =>
+      withFakeSystemd(({ scope, units, calls, stateDir }) =>
         Effect.gen(function* () {
           const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
-          expect(agent.args).toContain("--property=OOMPolicy=stop");
+          expect(agent.args).toContain("--property=OOMPolicy=kill");
+          expect(sliceOf(agent)).toBe(ownedIsolatedAgentSlice(stateDir));
           units.set(unitOf(agent), { activeState: "failed", result: "oom-kill" });
           expect(yield* scope.oomKilled("a")).toBe(true);
 
@@ -221,7 +292,9 @@ describe("AgentScope service", () => {
           const anchored = String(codex.args.at(-2));
           expect(NodePath.isAbsolute(anchored)).toBe(true);
           expect(NodePath.resolve(anchored)).toBe(executable);
+          expect(sliceOf({ args: codex.args.map(String) })).toBe(ownedAgentSlice(stateDir));
           expect(codex.args).toContain("--property=OOMPolicy=continue");
+          expect(codex.args).not.toContain("--property=OOMPolicy=kill");
           expect(codex.args).not.toContain("--property=OOMPolicy=stop");
           expect(codex.args).toContain("--property=TimeoutStopSec=10s");
           expect(codex.args).toContain("--collect");
@@ -236,7 +309,7 @@ describe("AgentScope service", () => {
       ),
   );
 
-  it.effect.each([{ oomPolicy: true }, { oomPolicy: false }])(
+  it.effect.each([{ oomPolicy: "kill" as const }, { oomPolicy: false as const }])(
     "Force stop kills a thread's own scope but never a shared Codex scope (OOM policy $oomPolicy)",
     ({ oomPolicy }) =>
       withFakeSystemd(
@@ -267,18 +340,30 @@ describe("AgentScope service", () => {
   );
 
   it.effect("follows a live memory or swap change at the next launch", () =>
-    withFakeSystemd(({ scope, calls, failingVerbs, memory }) =>
+    withFakeSystemd(({ scope, calls, failingVerbs, memory, stateDir }) =>
       Effect.gen(function* () {
         const launch = scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
-        const memoryLimits = () =>
+        const sliceProperties = (targetSlice = "app-t3code-agents.slice") =>
           calls
-            .filter(
-              ([, verb, , slice]) => verb === "set-property" && slice === "app-t3code-agents.slice",
-            )
+            .filter(([, verb, , slice]) => verb === "set-property" && slice === targetSlice)
             .map((args) => args.slice(4));
+        const memoryLimits = () =>
+          sliceProperties().filter(([first]) => first?.startsWith("MemoryHigh=") === true);
+        const swapLimits = () =>
+          sliceProperties().filter(([first]) => first?.startsWith("MemorySwapMax=") === true);
         yield* launch;
         yield* launch;
-        expect(memoryLimits()).toEqual([[`MemoryHigh=${10 * GiB}`, `MemoryMax=${12 * GiB}`]]);
+        const initialHigh = Math.floor(16 * GiB * 0.6);
+        const initialMax = Math.floor(16 * GiB * 0.68);
+        expect(memoryLimits()).toEqual([[`MemoryHigh=${initialHigh}`, `MemoryMax=${initialMax}`]]);
+        expect(swapLimits()).toEqual([[`MemorySwapMax=${1 * GiB}`]]);
+        expect(sliceProperties(ownedIsolatedAgentSlice(stateDir))).toContainEqual([
+          "ManagedOOMMemoryPressure=kill",
+        ]);
+        expect(sliceProperties(ownedAgentSlice(stateDir))).not.toContainEqual([
+          "ManagedOOMMemoryPressure=kill",
+        ]);
+        expect(sliceProperties()).not.toContainEqual(["ManagedOOMMemoryPressure=kill"]);
 
         // A VM balloon or `pct set --memory` grows RAM while the server keeps running.
         memory.total = 22 * GiB;
@@ -288,9 +373,12 @@ describe("AgentScope service", () => {
         failingVerbs.delete("set-property");
         yield* launch;
         yield* launch;
-        const grown = [`MemoryHigh=${16 * GiB}`, `MemoryMax=${18 * GiB}`];
+        const grown = [
+          `MemoryHigh=${Math.floor(22 * GiB * 0.6)}`,
+          `MemoryMax=${Math.floor(22 * GiB * 0.68)}`,
+        ];
         expect(memoryLimits()).toEqual([
-          [`MemoryHigh=${10 * GiB}`, `MemoryMax=${12 * GiB}`],
+          [`MemoryHigh=${initialHigh}`, `MemoryMax=${initialMax}`],
           grown,
           grown,
           grown,
@@ -298,10 +386,275 @@ describe("AgentScope service", () => {
 
         // Without swap, MemoryHigh only throttles; MemoryMax must OOM-kill the runaway.
         memory.swapKb = 0;
+        failingVerbs.add("swap-max");
         yield* launch;
-        expect(memoryLimits().at(-1)).toEqual(["MemoryHigh=infinity", `MemoryMax=${18 * GiB}`]);
+        expect(memoryLimits().at(-1)).toEqual([
+          "MemoryHigh=infinity",
+          `MemoryMax=${Math.floor(22 * GiB * 0.68)}`,
+        ]);
+        // Transient MemorySwapMax failure retries on the next launch without re-applying RAM limits.
+        const memoryCallsBeforeRetry = memoryLimits().length;
+        failingVerbs.delete("swap-max");
+        yield* launch;
+        expect(memoryLimits()).toHaveLength(memoryCallsBeforeRetry);
+        expect(swapLimits().at(-1)).toEqual(["MemorySwapMax=0"]);
       }),
     ),
+  );
+
+  it("caps agent slice memory limits proportionally across small and large hosts", () => {
+    expect(agentSliceMemoryLimits(4 * GiB, 2 * GiB)).toEqual({
+      high: 2 * GiB,
+      max: Math.floor(4 * GiB * 0.68),
+      swapMax: 1 * GiB,
+    });
+    expect(agentSliceMemoryLimits(8 * GiB, 2 * GiB)).toEqual({
+      high: 4 * GiB,
+      max: Math.floor(8 * GiB * 0.68),
+      swapMax: 1 * GiB,
+    });
+    expect(agentSliceMemoryLimits(16 * GiB, 8 * GiB)).toEqual({
+      high: Math.floor(16 * GiB * 0.6),
+      max: Math.floor(16 * GiB * 0.68),
+      swapMax: 2 * GiB,
+    });
+    expect(agentSliceMemoryLimits(94 * GiB, 8 * GiB)).toEqual({
+      high: Math.floor(94 * GiB * 0.6),
+      max: Math.floor(94 * GiB * 0.68),
+      swapMax: 2 * GiB,
+    });
+    expect(agentSliceMemoryLimits(94 * GiB, 0)).toEqual({
+      high: "infinity",
+      max: Math.floor(94 * GiB * 0.68),
+      swapMax: 0,
+    });
+    expect(agentSliceMemoryLimits(94 * GiB, undefined)).toEqual({
+      high: Math.floor(94 * GiB * 0.6),
+      max: Math.floor(94 * GiB * 0.68),
+      swapMax: 2 * GiB,
+    });
+  });
+
+  it.effect(
+    "falls back cleanly when older systemd rejects OOMPolicy=kill, ManagedOOM, or SwapMax",
+    () =>
+      Effect.gen(function* () {
+        yield* withFakeSystemd(
+          ({ scope, calls }) =>
+            Effect.gen(function* () {
+              const agent = yield* scope.wrap({
+                command: "agent",
+                args: [],
+                name: "t",
+                threadId: "a",
+              });
+              expect(agent.args).toContain("--property=OOMPolicy=stop");
+              expect(agent.args).not.toContain("--property=OOMPolicy=kill");
+              expect(
+                calls.some(
+                  ([, verb, , slice, prop]) =>
+                    verb === "set-property" &&
+                    slice === "app-t3code-agents.slice" &&
+                    prop?.startsWith("MemoryHigh=") === true,
+                ),
+              ).toBe(true);
+              // Unsupported MemorySwapMax is not retried on subsequent launches.
+              yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "b" });
+              expect(
+                calls.filter((args) => args.some((arg) => arg.startsWith("MemorySwapMax="))),
+              ).toHaveLength(1);
+            }),
+          { oomPolicy: "stop", managedOom: false, swapMax: false },
+        );
+
+        // On systemd < 253 without OOMPolicy, scopes still launch cleanly and unsupported
+        // ManagedOOMMemoryPressure is not retried on subsequent launches.
+        yield* withFakeSystemd(
+          ({ scope, calls }) =>
+            Effect.gen(function* () {
+              const agent = yield* scope.wrap({
+                command: "agent",
+                args: [],
+                name: "t",
+                threadId: "a",
+              });
+              expect(agent.args.some((arg) => arg.startsWith("--property=OOMPolicy="))).toBe(false);
+              expect(
+                calls.filter((args) => args.includes("ManagedOOMMemoryPressure=kill")),
+              ).toHaveLength(1);
+              yield* launchCodex(scope, "b");
+              expect(
+                calls.filter((args) => args.includes("ManagedOOMMemoryPressure=kill")),
+              ).toHaveLength(1);
+            }),
+          { oomPolicy: false, managedOom: false, swapMax: false },
+        );
+      }),
+  );
+
+  it.effect(
+    "applies ServerConfig memory overrides to ownedSlice, resets absent ones, and retries failures",
+    () =>
+      Effect.gen(function* () {
+        yield* withFakeSystemd(
+          ({ scope, calls, stateDir }) =>
+            Effect.gen(function* () {
+              const ownedMemoryProps = () =>
+                calls
+                  .filter(
+                    ([, verb, , slice, first]) =>
+                      verb === "set-property" &&
+                      slice === ownedAgentSlice(stateDir) &&
+                      first?.startsWith("MemoryHigh=") === true,
+                  )
+                  .map((args) => args.slice(4));
+              const sharedProps = calls
+                .filter(
+                  ([, verb, , slice]) =>
+                    verb === "set-property" && slice === "app-t3code-agents.slice",
+                )
+                .map((args) => args.slice(4));
+              // First startup attempt failed transiently; next launch retries and caches success.
+              expect(ownedMemoryProps()).toEqual([["MemoryHigh=infinity", "MemoryMax=56G"]]);
+              yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
+              yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "b" });
+              expect(ownedMemoryProps()).toEqual([
+                ["MemoryHigh=infinity", "MemoryMax=56G"],
+                ["MemoryHigh=infinity", "MemoryMax=56G"],
+              ]);
+              expect(sharedProps).toContainEqual([
+                `MemoryHigh=${Math.floor(16 * GiB * 0.6)}`,
+                `MemoryMax=${Math.floor(16 * GiB * 0.68)}`,
+              ]);
+            }),
+          {
+            serverConfigOverrides: {
+              agentMemoryMax: "56G",
+            },
+            ownedMemoryFailsOnce: true,
+          },
+        );
+
+        // controlGroups enumerates both shared scopes in ownedSlice and non-shared scopes in isolatedSlice.
+        yield* withFakeSystemd(({ scope, units, cgroupRoot, stateDir }) =>
+          Effect.gen(function* () {
+            const sliceCg = "/user.slice/app-t3code-agents.slice";
+            units.set("app-t3code-agents.slice", {
+              activeState: "active",
+              result: "success",
+              controlGroup: sliceCg,
+            });
+            const agent = yield* scope.wrap({
+              command: "agent",
+              args: [],
+              name: "claude",
+              threadId: "t1",
+            });
+            const codex = yield* launchCodex(scope, "t2");
+            const ownedCg = NodePath.join(sliceCg, ownedAgentSlice(stateDir));
+            const isolatedCg = NodePath.join(ownedCg, ownedIsolatedAgentSlice(stateDir));
+            NodeFS.mkdirSync(NodePath.join(cgroupRoot, ownedCg, unitOf(codex)), {
+              recursive: true,
+            });
+            NodeFS.mkdirSync(NodePath.join(cgroupRoot, isolatedCg, unitOf(agent)), {
+              recursive: true,
+            });
+
+            const groups = yield* scope.controlGroups;
+            expect(groups).toEqual({
+              slice: sliceCg,
+              scopes: [
+                {
+                  path: NodePath.join(ownedCg, unitOf(codex)),
+                  threadId: undefined,
+                  agent: "codex",
+                },
+                {
+                  path: NodePath.join(isolatedCg, unitOf(agent)),
+                  threadId: "t1",
+                  agent: "claude",
+                },
+              ],
+            });
+          }),
+        );
+
+        // Percentage overrides on ownedSlice are reapplied after a live host RAM resize.
+        yield* withFakeSystemd(
+          ({ scope, calls, memory, stateDir }) =>
+            Effect.gen(function* () {
+              const ownedMemoryProps = () =>
+                calls
+                  .filter(
+                    ([, verb, , slice, first]) =>
+                      verb === "set-property" &&
+                      slice === ownedAgentSlice(stateDir) &&
+                      first?.startsWith("MemoryHigh=") === true,
+                  )
+                  .map((args) => args.slice(4));
+              expect(ownedMemoryProps()).toHaveLength(1);
+              memory.total = 32 * GiB;
+              yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
+              expect(ownedMemoryProps()).toHaveLength(2);
+            }),
+          { serverConfigOverrides: { agentMemoryMax: "50%" } },
+        );
+
+        // If another live owner appears before a deferred ownedSlice retry, do not clobber it.
+        yield* withFakeSystemd(
+          ({ scope, calls, stateDir, ownership }) =>
+            Effect.gen(function* () {
+              const ownedMemoryCalls = () =>
+                calls.filter(
+                  ([, verb, , slice, first]) =>
+                    verb === "set-property" &&
+                    slice === ownedAgentSlice(stateDir) &&
+                    first?.startsWith("MemoryHigh=") === true,
+                );
+              expect(ownedMemoryCalls()).toHaveLength(1);
+              ownership.otherLiveOwner = true;
+              yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
+              expect(ownedMemoryCalls()).toHaveLength(1);
+            }),
+          { ownedMemoryFailsOnce: true, serverConfigOverrides: { agentMemoryMax: "16G" } },
+        );
+
+        // When another live owner shares this home, leave ownedSlice memory limits alone.
+        yield* withFakeSystemd(
+          ({ calls, stateDir }) =>
+            Effect.sync(() => {
+              const ownedSliceCalls = calls.filter(
+                ([, verb, , slice]) =>
+                  verb === "set-property" && slice === ownedAgentSlice(stateDir),
+              );
+              expect(ownedSliceCalls).toEqual([]);
+            }),
+          { liveOwner: true, serverConfigOverrides: { agentMemoryMax: "16G" } },
+        );
+      }),
+  );
+
+  it.effect(
+    "lowers desktop/shell server oom_score_adj to 100 without raising protected scores or agent-nested servers",
+    () =>
+      Effect.gen(function* () {
+        yield* withFakeSystemd(
+          ({ procSelf }) => Effect.sync(() => expect(procSelf.oomScoreAdj.trim()).toBe("100")),
+          { selfOomScoreAdj: "200\n" },
+        );
+        yield* withFakeSystemd(
+          ({ procSelf }) => Effect.sync(() => expect(procSelf.oomScoreAdj.trim()).toBe("-900")),
+          { selfOomScoreAdj: "-900\n" },
+        );
+        yield* withFakeSystemd(
+          ({ procSelf }) => Effect.sync(() => expect(procSelf.oomScoreAdj.trim()).toBe("400")),
+          {
+            selfCgroup:
+              "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-t3code.slice/app-t3code-agents.slice/t3code-acp-12345678.scope\n",
+            selfOomScoreAdj: "400\n",
+          },
+        );
+      }),
   );
 
   it.effect("stops agents a killed server left before startup completes", () =>
@@ -310,7 +663,7 @@ describe("AgentScope service", () => {
         Effect.gen(function* () {
           expect(stopsOf(calls)).toEqual([["--user", "stop", ownedAgentSlice(stateDir)]]);
           const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
-          expect(sliceOf(agent)).toBe(ownedAgentSlice(stateDir));
+          expect(sliceOf(agent)).toBe(ownedIsolatedAgentSlice(stateDir));
           expect(agent.args).toContain("--property=TimeoutStopSec=10s");
           const terminal = yield* scope.wrap({
             command: "agent",

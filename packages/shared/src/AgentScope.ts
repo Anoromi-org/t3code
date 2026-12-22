@@ -114,10 +114,10 @@ export const AgentScopeThreadId = Context.Reference<string | undefined>(
   { defaultValue: () => undefined },
 );
 
-// Above the user manager's default (200) so agents die before the session, but close
-// to it: jobs agents detach with `systemd-run --user` get that default, so a detached
-// job using most of memory dies before an agent does.
-export const AGENT_OOM_SCORE_ADJ = 300;
+// Above the user manager's default (200) and Chromium/Electron renderers (300)
+// so agents die before the desktop UI and session, while staying close enough
+// to 200 that a detached `systemd-run --user` job using >20% of RAM dies first.
+export const AGENT_OOM_SCORE_ADJ = 400;
 
 export const RAISE_OOM_SCORE_LINE = `{ echo ${AGENT_OOM_SCORE_ADJ} >/proc/self/oom_score_adj; } 2>/dev/null`;
 
