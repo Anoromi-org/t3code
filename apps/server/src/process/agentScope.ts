@@ -37,18 +37,46 @@ export function ownedAgentSlice(stateDir: string): string {
   return `app-t3code-agents-${hash}.slice`;
 }
 
+/** Child slice of `ownedAgentSlice` for non-shared scopes watched by systemd-oomd. */
+export function ownedIsolatedAgentSlice(stateDir: string): string {
+  return `${ownedAgentSlice(stateDir).slice(0, -".slice".length)}-isolated.slice`;
+}
+
 const GiB = 1024 ** 3;
+const HIGH_HEADROOM_BYTES = 6 * GiB;
+const MIN_HIGH_RATIO = 0.5;
+const MAX_HIGH_RATIO = 0.6;
+const MAX_RATIO = 0.68;
+const MAX_SWAP_BYTES = 2 * GiB;
+const SERVER_TARGET_OOM_SCORE_ADJ = 100;
+const UNSUPPORTED_PROPERTY_PATTERN = /unknown assignment|cannot parse assignment/i;
 
 /**
- * Agents leave about 6 GB free before throttling and 4 GB before an OOM kill (at
- * least half and three quarters of RAM go to agents) so the server and sshd keep
- * working. Without swap, MemoryHigh stalls every agent and never reaches the kill.
+ * Cap agents at 60% MemoryHigh (50% floor on small hosts) and 68% MemoryMax so
+ * large hosts keep headroom for the OS, desktop, VMs, and T3 Code. Without swap,
+ * MemoryHigh stalls every agent instead of reaching MemoryMax; cap agent swap too.
  */
-function agentSliceMemoryLimits(totalBytes: number, hasSwap: boolean) {
-  return {
-    high: hasSwap ? Math.max(totalBytes - 6 * GiB, Math.floor(totalBytes / 2)) : "infinity",
-    max: Math.max(totalBytes - 4 * GiB, Math.floor(totalBytes * 0.75)),
-  };
+export function agentSliceMemoryLimits(totalBytes: number, swapTotalBytes: number | undefined) {
+  const hasSwap = swapTotalBytes === undefined ? true : swapTotalBytes > 0;
+  const high = hasSwap
+    ? Math.min(
+        Math.max(totalBytes - HIGH_HEADROOM_BYTES, Math.floor(totalBytes * MIN_HIGH_RATIO)),
+        Math.floor(totalBytes * MAX_HIGH_RATIO),
+      )
+    : "infinity";
+  const max = Math.floor(totalBytes * MAX_RATIO);
+  const swapMax =
+    swapTotalBytes === undefined
+      ? MAX_SWAP_BYTES
+      : swapTotalBytes === 0
+        ? 0
+        : Math.min(MAX_SWAP_BYTES, Math.floor(swapTotalBytes / 2));
+  return { high, max, swapMax };
+}
+
+function parseSwapTotalBytes(meminfo: string): number | undefined {
+  const match = /^SwapTotal:\s*(\d+)\s*kB$/m.exec(meminfo);
+  return match === null ? undefined : Number(match[1]) * 1024;
 }
 
 export interface ScopeState {
@@ -177,11 +205,40 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const hostEnvironment = yield* HostProcess.Environment;
-  const { stateDir } = yield* ServerConfig.ServerConfig;
-  const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
+  const { stateDir, agentMemoryHigh, agentMemoryMax } = yield* ServerConfig.ServerConfig;
+  const ownedSliceMemoryProperties = [
+    `MemoryHigh=${agentMemoryHigh ?? "infinity"}`,
+    `MemoryMax=${agentMemoryMax ?? "infinity"}`,
+  ];
+  const hasPercentOwnedOverride =
+    agentMemoryHigh?.endsWith("%") === true || agentMemoryMax?.endsWith("%") === true;
+  const providerProcesses = yield* ProviderProcesses.ProviderProcesses;
+  const hasOtherLiveOwnerAtStartup = providerProcesses.hasOtherLiveOwner;
+  const hasOtherLiveOwnerNow = () =>
+    providerProcesses.checkOtherLiveOwner?.() ?? providerProcesses.hasOtherLiveOwner;
   const totalMemoryBytes = yield* HostProcess.TotalMemoryBytes;
   const ownedSlice = ownedAgentSlice(stateDir);
+  const isolatedSlice = ownedIsolatedAgentSlice(stateDir);
   const layerScope = yield* Effect.scope;
+
+  // Match `t3code.service` (`OOMScoreAdjust=100`) when spawned from a desktop or
+  // shell session (typically 200), without raising a protected score (e.g. -900)
+  // or altering a server nested inside an agent scope.
+  const lowerServerOomScore = Effect.gen(function* () {
+    const cgroup = yield* fileSystem
+      .readFileString("/proc/self/cgroup")
+      .pipe(Effect.orElseSucceed(() => ""));
+    if (cgroup.includes(AGENT_SLICE)) return;
+    const raw = yield* fileSystem
+      .readFileString("/proc/self/oom_score_adj")
+      .pipe(Effect.orElseSucceed(() => ""));
+    const current = Number(raw.trim());
+    if (!Number.isInteger(current) || current <= SERVER_TARGET_OOM_SCORE_ADJ) return;
+    yield* fileSystem
+      .writeFileString("/proc/self/oom_score_adj", `${SERVER_TARGET_OOM_SCORE_ADJ}\n`)
+      .pipe(Effect.ignore);
+  });
+  yield* lowerServerOomScore;
 
   const resolve = (command: string, env: NodeJS.ProcessEnv) =>
     resolveCommandPath(command, { env }).pipe(
@@ -215,14 +272,14 @@ export const make = Effect.gen(function* () {
   const stopLeftoverAgents = Effect.fn("agentScope.stopLeftoverAgents")(function* (
     systemctl: string,
   ) {
-    if (hasOtherLiveOwner) return;
+    if (hasOtherLiveOwnerAtStartup) return;
     const shown = yield* run(systemctl, [
       "--user",
       "show",
       ownedSlice,
       "--property=ActiveState,ControlGroup",
     ]);
-    if (shown._tag === "None") return;
+    if (shown._tag === "None" || shown.value.code !== 0) return;
     const values = parseKeyValues(shown.value.stdout);
     if (values.get("ActiveState") !== "active") return;
     const controlGroup = values.get("ControlGroup") ?? "";
@@ -275,8 +332,18 @@ export const make = Effect.gen(function* () {
         "--",
         "true",
       ]).pipe(Effect.map((result) => result._tag === "Some" && result.value.code === 0));
-    // Scopes take OOMPolicy from systemd 253; older managers still get scopes.
-    const supportsOomPolicy = yield* probe([...SCOPE_OPTIONS, "--property=OOMPolicy=stop"]);
+    // Scopes take OOMPolicy from systemd 253; older managers still get scopes. Scopes that
+    // need not continue prefer `kill` (memory.oom.group=1, so multi-process runaways die
+    // atomically and systemd-oomd can target delegated scopes), falling back to `stop`.
+    const oomPolicy: "kill" | "stop" | undefined = (yield* probe([
+      ...SCOPE_OPTIONS,
+      "--property=OOMPolicy=kill",
+    ]))
+      ? "kill"
+      : (yield* probe([...SCOPE_OPTIONS, "--property=OOMPolicy=stop"]))
+        ? "stop"
+        : undefined;
+    const supportsOomPolicy = oomPolicy !== undefined;
     if (!supportsOomPolicy && !(yield* probe(SCOPE_OPTIONS))) {
       yield* Effect.logInfo("Agent scopes are off: no systemd user manager");
       return undefined;
@@ -284,6 +351,7 @@ export const make = Effect.gen(function* () {
     const setProperties = Effect.fn("agentScope.setProperties")(function* (
       slice: string,
       properties: ReadonlyArray<string>,
+      options?: { readonly optional?: boolean },
     ) {
       const result = yield* run(systemctl, [
         "--user",
@@ -292,45 +360,104 @@ export const make = Effect.gen(function* () {
         slice,
         ...properties,
       ]);
-      if (result._tag === "Some" && result.value.code === 0) return true;
-      yield* Effect.logWarning("Could not set resource limits on an agents slice", {
-        slice,
-        properties,
-        stderr: result._tag === "Some" ? result.value.stderr.trim() : undefined,
-      });
-      return false;
+      if (result._tag === "Some" && result.value.code === 0) return "ok" as const;
+      const stderr = result._tag === "Some" ? result.value.stderr.trim() : undefined;
+      if (stderr !== undefined && UNSUPPORTED_PROPERTY_PATTERN.test(stderr)) {
+        return "unsupported" as const;
+      }
+      if (options?.optional !== true) {
+        yield* Effect.logWarning("Could not set resource limits on an agents slice", {
+          slice,
+          properties,
+          stderr,
+        });
+      }
+      return "failed" as const;
     });
     // VMs and containers can resize RAM live, so each launch re-checks the total
     // the limits came from. A failed update is retried by the next launch.
     // An unreadable meminfo keeps the throttle, as before swap was checked.
-    const readHasSwap = fileSystem.readFileString("/proc/meminfo").pipe(
-      Effect.map((text) => /^SwapTotal:\s*0 kB$/m.exec(text) === null),
-      Effect.orElseSucceed(() => true),
+    const readSwapTotalBytes = fileSystem.readFileString("/proc/meminfo").pipe(
+      Effect.map(parseSwapTotalBytes),
+      Effect.orElseSucceed(() => undefined),
     );
-    let appliedTotal: number | undefined;
-    let appliedHasSwap: boolean | undefined;
+    let appliedMemory: { readonly total: number; readonly hasSwap: boolean } | undefined;
+    let appliedSwapTotal: number | undefined;
+    let swapMaxApplied = false;
+    let swapMaxSupported = true;
+    let ownedSliceMemoryApplied = false;
+    let appliedOwnedMemoryTotal: number | undefined;
+    const isolatedManagedOom: { status: "pending" | "ok" | "unsupported" } = {
+      status: "pending",
+    };
     const memoryLimitsLock = yield* Semaphore.make(1);
     const applyMemoryLimits = memoryLimitsLock.withPermits(1)(
       Effect.gen(function* () {
         const total = totalMemoryBytes();
-        const hasSwap = yield* readHasSwap;
-        if (total === appliedTotal && hasSwap === appliedHasSwap) return;
-        const limits = agentSliceMemoryLimits(total, hasSwap);
-        const applied = yield* setProperties(AGENT_SLICE, [
-          `MemoryHigh=${limits.high}`,
-          `MemoryMax=${limits.max}`,
-        ]);
-        if (!applied) return;
-        if (appliedTotal !== undefined) {
-          yield* Effect.logInfo("Agent memory limits follow a memory change", {
-            slice: AGENT_SLICE,
-            previousTotal: appliedTotal,
-            total,
-            ...limits,
-          });
+        const swapTotal = yield* readSwapTotalBytes;
+        const hasSwap = swapTotal === undefined ? true : swapTotal > 0;
+        const limits = agentSliceMemoryLimits(total, swapTotal);
+        const memoryChanged =
+          appliedMemory === undefined ||
+          total !== appliedMemory.total ||
+          hasSwap !== appliedMemory.hasSwap;
+        if (memoryChanged) {
+          const memoryStatus = yield* setProperties(AGENT_SLICE, [
+            `MemoryHigh=${limits.high}`,
+            `MemoryMax=${limits.max}`,
+          ]);
+          if (memoryStatus !== "ok") return;
+          if (appliedMemory !== undefined) {
+            yield* Effect.logInfo("Agent memory limits follow a memory change", {
+              slice: AGENT_SLICE,
+              previousTotal: appliedMemory.total,
+              total,
+              ...limits,
+            });
+          }
+          appliedMemory = { total, hasSwap };
         }
-        appliedTotal = total;
-        appliedHasSwap = hasSwap;
+        // Applied separately so hosts lacking swap accounting still enforce MemoryHigh/Max,
+        // while transient failures are retried on the next launch.
+        if (swapMaxSupported && (!swapMaxApplied || swapTotal !== appliedSwapTotal)) {
+          const swapStatus = yield* setProperties(
+            AGENT_SLICE,
+            [`MemorySwapMax=${limits.swapMax}`],
+            { optional: true },
+          );
+          if (swapStatus === "ok") {
+            appliedSwapTotal = swapTotal;
+            swapMaxApplied = true;
+          } else if (swapStatus === "unsupported") {
+            swapMaxSupported = false;
+          }
+        }
+        // Re-check exclusive ownership before any deferred write to ownedSlice so a
+        // later sibling server sharing this stateDir is never clobbered; also reapply
+        // percentage overrides after a live RAM resize since systemd resolves them at set time.
+        const ownedMemoryNeedsUpdate =
+          !ownedSliceMemoryApplied ||
+          (hasPercentOwnedOverride && total !== appliedOwnedMemoryTotal);
+        if (ownedMemoryNeedsUpdate && !hasOtherLiveOwnerNow()) {
+          const ownedStatus = yield* setProperties(ownedSlice, ownedSliceMemoryProperties);
+          if (ownedStatus === "ok") {
+            ownedSliceMemoryApplied = true;
+            appliedOwnedMemoryTotal = total;
+          }
+        }
+        // isolatedSlice holds only non-shared agent scopes, so ManagedOOMMemoryPressure=kill
+        // lets systemd-oomd kill the offending thread scope without ever touching shared
+        // Codex/OpenCode scopes (which live directly in ownedSlice).
+        if (isolatedManagedOom.status === "pending") {
+          const oomdStatus = yield* setProperties(
+            isolatedSlice,
+            ["ManagedOOMMemoryPressure=kill"],
+            {
+              optional: true,
+            },
+          );
+          if (oomdStatus !== "failed") isolatedManagedOom.status = oomdStatus;
+        }
       }),
     );
     yield* Effect.all(
@@ -339,14 +466,16 @@ export const make = Effect.gen(function* () {
     );
     yield* Effect.logInfo("Agent scopes are on", {
       slice: AGENT_SLICE,
-      ...agentSliceMemoryLimits(totalMemoryBytes(), yield* readHasSwap),
-      oomPolicy: supportsOomPolicy,
+      ...agentSliceMemoryLimits(totalMemoryBytes(), yield* readSwapTotalBytes),
+      oomPolicy: oomPolicy ?? false,
+      managedOom: isolatedManagedOom.status === "ok",
     });
     return {
       systemdRun,
       systemctl,
       runtimeDir,
       supportsOomPolicy,
+      oomPolicy,
       applyMemoryLimits,
     };
   });
@@ -647,9 +776,16 @@ export const make = Effect.gen(function* () {
       sliceControlGroup = controlGroup;
     }
     const ownedControlGroup = path.join(sliceControlGroup, ownedSlice);
-    const entries = yield* fileSystem
-      .readDirectory(path.join("/sys/fs/cgroup", ownedControlGroup))
-      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    const isolatedControlGroup = path.join(ownedControlGroup, isolatedSlice);
+    const readScopesIn = (controlGroup: string) =>
+      fileSystem.readDirectory(path.join("/sys/fs/cgroup", controlGroup)).pipe(
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        Effect.map((entries) => entries.map((unit) => ({ controlGroup, unit }))),
+      );
+    const entries = [
+      ...(yield* readScopesIn(ownedControlGroup)),
+      ...(yield* readScopesIn(isolatedControlGroup)),
+    ];
     const threadByUnit = new Map(
       [...scopeByThread].flatMap(([threadId, tracked]) =>
         tracked.shared ? [] : [[tracked.unit, threadId] as const],
@@ -657,11 +793,11 @@ export const make = Effect.gen(function* () {
     );
     return {
       slice: sliceControlGroup,
-      scopes: entries.flatMap((unit) => {
+      scopes: entries.flatMap(({ controlGroup, unit }) => {
         const agent = /^t3code-(.+)-[0-9a-f]{8}\.scope$/.exec(unit)?.[1];
         return agent === undefined
           ? []
-          : [{ path: path.join(ownedControlGroup, unit), threadId: threadByUnit.get(unit), agent }];
+          : [{ path: path.join(controlGroup, unit), threadId: threadByUnit.get(unit), agent }];
       }),
     } satisfies AgentControlGroups;
   });
@@ -698,14 +834,18 @@ export const make = Effect.gen(function* () {
       const systemdScope: AgentSystemdScope = {
         systemdRun: scope.systemdRun,
         runtimeDir: scope.runtimeDir,
-        slice: survivesRestart === true ? AGENT_SLICE : ownedSlice,
+        // Non-shared agents run under isolatedSlice (watched by systemd-oomd); shared
+        // providers stay directly in ownedSlice (still reaped on restart, never group-killed
+        // by pressure events); restart-surviving units run directly in AGENT_SLICE.
+        slice:
+          survivesRestart === true ? AGENT_SLICE : shared === true ? ownedSlice : isolatedSlice,
         unit,
         // Without an owning thread nothing reads the result, so let systemd
         // unload the unit even when it fails.
         options: [
           ...SCOPE_OPTIONS,
-          ...(scope.supportsOomPolicy
-            ? [`--property=OOMPolicy=${continuing ? "continue" : "stop"}`]
+          ...(scope.oomPolicy !== undefined
+            ? [`--property=OOMPolicy=${continuing ? "continue" : scope.oomPolicy}`]
             : []),
           ...(owned ? [] : ["--collect"]),
         ],

@@ -45,6 +45,7 @@ const readRecord = (recordPath: string) => {
 export const ProviderProcesses = Context.Reference<{
   readonly register?: (pid: number) => () => void;
   readonly hasOtherLiveOwner: boolean;
+  readonly checkOtherLiveOwner?: () => boolean;
 }>("t3/process/ProviderProcesses", { defaultValue: () => ({ hasOtherLiveOwner: false }) });
 
 const make = Effect.gen(function* () {
@@ -135,8 +136,51 @@ const make = Effect.gen(function* () {
     ppid === process.pid ||
     (ppid === runSync(processLauncher.currentPid) && identity(ppid)?.ppid === process.pid);
 
+  const checkOtherLiveOwner = () => {
+    try {
+      for (const file of NodeFS.readdirSync(directory)) {
+        if (!file.endsWith(".json")) continue;
+        const recordPath = NodePath.join(directory, file);
+        let raw: string;
+        try {
+          raw = NodeFS.readFileSync(recordPath, "utf8");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+          return true;
+        }
+        let record: typeof OwnershipRecord.Type;
+        try {
+          record = decodeRecord(raw);
+        } catch {
+          return true;
+        }
+        if (record.hostname !== hostname || record.stateDir !== stateDir) continue;
+        if (record.owner.pid === process.pid) continue;
+        try {
+          NodeFS.readFileSync(`/proc/${record.owner.pid}/stat`, "utf8");
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === "ENOENT" || code === "ESRCH") continue;
+          return true;
+        }
+        const observed = controller.identity(record.owner.pid);
+        if (observed === undefined) return true;
+        if (
+          !PosixProcessTree.posixProcessIsZombie(observed) &&
+          `${boot}:${observed.startTime}` === record.owner.startTime
+        ) {
+          return true;
+        }
+      }
+      return false;
+    } catch {
+      return true;
+    }
+  };
+
   return {
     hasOtherLiveOwner,
+    checkOtherLiveOwner,
     register: (pid: number) => {
       const provider = identity(pid);
       if (provider === undefined || !isOwnedParent(provider.ppid)) {

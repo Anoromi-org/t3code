@@ -117,6 +117,8 @@ export class ServerConfig extends Context.Service<
     readonly logWebSocketEvents: boolean;
     readonly tailscaleServeEnabled: boolean;
     readonly tailscaleServePort: number;
+    readonly agentMemoryHigh?: string | undefined;
+    readonly agentMemoryMax?: string | undefined;
   }
 >()("t3/config/ServerConfig") {
   static readonly layerTest = (

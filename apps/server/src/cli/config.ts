@@ -65,6 +65,42 @@ const LogLevelFromString = Schema.String.pipe(
   ),
 );
 
+const SYSTEMD_MEMORY_UNIT_MULTIPLIERS: Readonly<Record<string, bigint>> = {
+  "": 1n,
+  B: 1n,
+  K: 1024n,
+  M: 1024n ** 2n,
+  G: 1024n ** 3n,
+  T: 1024n ** 4n,
+  P: 1024n ** 5n,
+  E: 1024n ** 6n,
+};
+const SYSTEMD_UINT64_MAX = (1n << 64n) - 1n;
+
+function isValidSystemdMemoryLimit(value: string): boolean {
+  if (value === "infinity") return true;
+  // systemd parses MemoryHigh/MemoryMax percentages as permyriad (at most 2 decimal places)
+  // and autodetects octal on leading zeros, so reject leading zeros on multi-digit integers.
+  const percentMatch = /^(0\.\d{1,2}|[1-9]\d{0,2}(?:\.\d{1,2})?)%$/.exec(value);
+  if (percentMatch !== null) {
+    const percent = Number(percentMatch[1]);
+    return Number.isFinite(percent) && percent > 0 && percent <= 100;
+  }
+  const sizeMatch = /^([1-9]\d*)([BKMGTPE]?)$/.exec(value);
+  if (sizeMatch === null) return false;
+  const multiplier = SYSTEMD_MEMORY_UNIT_MULTIPLIERS[sizeMatch[2] ?? ""];
+  if (multiplier === undefined) return false;
+  const bytes = BigInt(sizeMatch[1]!) * multiplier;
+  return bytes > 0n && bytes < SYSTEMD_UINT64_MAX;
+}
+
+const SystemdMemoryLimitSchema = Schema.String.check(
+  Schema.makeFilter(isValidSystemdMemoryLimit, {
+    title: "SystemdMemoryLimit",
+    description: "infinity, a percentage in (0%, 100%], or a positive byte size up to u64 max",
+  }),
+);
+
 const EnvServerConfig = Config.all({
   logLevel: Config.schema(LogLevelFromString, "T3CODE_LOG_LEVEL").pipe(Config.withDefault("Info")),
   traceMinLevel: Config.schema(LogLevelFromString, "T3CODE_TRACE_MIN_LEVEL").pipe(
@@ -139,6 +175,14 @@ const EnvServerConfig = Config.all({
     Config.map(Option.getOrUndefined),
   ),
   lan: Config.Boolean("T3CODE_LAN").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  agentMemoryHigh: Config.schema(SystemdMemoryLimitSchema, "T3CODE_AGENT_MEMORY_HIGH").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
+  agentMemoryMax: Config.schema(SystemdMemoryLimitSchema, "T3CODE_AGENT_MEMORY_MAX").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
 });
 
 const DevAuthTokenConfig = Config.Redacted("T3CODE_DEV_AUTH_TOKEN").pipe(
@@ -508,6 +552,8 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     logWebSocketEvents,
     tailscaleServeEnabled,
     tailscaleServePort,
+    ...(env.agentMemoryHigh === undefined ? {} : { agentMemoryHigh: env.agentMemoryHigh }),
+    ...(env.agentMemoryMax === undefined ? {} : { agentMemoryMax: env.agentMemoryMax }),
   };
 
   return config;
