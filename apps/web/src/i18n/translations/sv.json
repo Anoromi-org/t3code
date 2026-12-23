@@ -6667,7 +6667,7 @@
   "5480cdeb9795f7a1": "Ingen ansluten miljö kan lägga till ett projekt",
   "abd95723403df0ca": ["Ny tråd i ", ["project"]],
   "7ad1ff3a368cfe88": "Ny tråd i...",
-  "e8d1ebf8cc9966eb": "Visa botmarkeringar",
+  "33d05f3492c6c7e5": "Hoppa till botmarkering",
   "f7f526abcdb7f032": [
     [
       "count",
@@ -10576,10 +10576,22 @@
   "0e88ab9f5175886c": [["item"], " släpptes vid ", ["target"], "."],
   "01c4c228140e4c4d": ["Flytta ", ["name"]],
   "f4390357ac525b18": "Kunde inte rensa markeringar",
-  "5e1c0163d802b9ad": "Markeringar",
-  "8bcb725402f1e39e": "Markeringar",
+  "b8c3848219465477": "Markeringar",
+  "6c8c001f431b8e46": "Avfärda markering",
+  "f665f6bbd6d5df82": "Svara på markering",
+  "e29d774255003ebd": "Markeringar",
   "5d752cc831ed7f34": "Äldre markering",
   "7f2fda0faf157209": "Nyare markering",
+  "ffd12de8e016ba63": [
+    "Avfärda markering (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": rensa alla)"
+  ],
+  "9da700c458aabc55": "Citera markering i meddelandefältet",
+  "4c88597af72da24b": "Svara",
   "5f6e70948d3415ed": "Rensa aktuell markering",
   "1f1ded3ff7f121c2": "Rensa alla markeringar",
   "3ed9c97f8d57c3ee": "Tråddetaljer",
@@ -10985,6 +10997,7 @@
   "2eb5dc55455e0d27": "(tomt svar)",
   "afe99176d9110617": "Forka från det här svaret",
   "11fc20f20336b19a": "Svara på det här svaret",
+  "f050ea9b5cf352f3": "Avfärda markering",
   "f6958f38dc87c712": "Forka från det här svaret",
   "72f8e14b1246d224": "Svara på det här svaret",
   "b4d65967585aebbc": ["Hoppa till meddelande: ", ["text"]],
@@ -11456,7 +11469,6 @@
   "782f53e41d8cb118": "Full åtkomst",
   "6420d1b544e25bc0": "Tillåt kommandon och ändringar utan att fråga.",
   "f3e628efe079a3fc": [["organization"], " begränsar trådar till ", ["mode"], "."],
-  "d66f7228676dd148": "Markeringar",
   "d7cb45af5c78b157": "Lokal utcheckning eller worktree",
   "4a5b2fa42b4f00e5": "Gren och pull request",
   "aa3c0b142e86e0b7": "Ändringar",

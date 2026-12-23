@@ -6594,7 +6594,7 @@
   "5480cdeb9795f7a1": "No connected environment can add a project",
   "abd95723403df0ca": ["New thread in ", ["project"]],
   "7ad1ff3a368cfe88": "New thread in...",
-  "e8d1ebf8cc9966eb": "Show bot highlights",
+  "33d05f3492c6c7e5": "Jump to bot highlight",
   "f7f526abcdb7f032": [
     [
       "count",
@@ -10454,10 +10454,22 @@
   "0e88ab9f5175886c": ["Dropped ", ["item"], " at ", ["target"], "."],
   "01c4c228140e4c4d": ["Move ", ["name"]],
   "f4390357ac525b18": "Could not clear highlights",
-  "5e1c0163d802b9ad": "Highlights",
-  "8bcb725402f1e39e": "Highlights",
+  "b8c3848219465477": "Highlights",
+  "6c8c001f431b8e46": "Dismiss highlight",
+  "f665f6bbd6d5df82": "Reply to highlight",
+  "e29d774255003ebd": "Highlights",
   "5d752cc831ed7f34": "Older highlight",
   "7f2fda0faf157209": "Newer highlight",
+  "ffd12de8e016ba63": [
+    "Dismiss highlight (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": clear all)"
+  ],
+  "9da700c458aabc55": "Cite highlight in composer",
+  "4c88597af72da24b": "Reply",
   "5f6e70948d3415ed": "Clear current highlight",
   "1f1ded3ff7f121c2": "Clear all highlights",
   "3ed9c97f8d57c3ee": "Thread details",
@@ -10859,6 +10871,7 @@
   "2eb5dc55455e0d27": "(empty response)",
   "afe99176d9110617": "Fork from this response",
   "11fc20f20336b19a": "Reply to this response",
+  "f050ea9b5cf352f3": "Dismiss highlight",
   "f6958f38dc87c712": "Fork from this response",
   "72f8e14b1246d224": "Reply to this response",
   "b4d65967585aebbc": ["Jump to message: ", ["text"]],
@@ -11330,7 +11343,6 @@
   "782f53e41d8cb118": "Full access",
   "6420d1b544e25bc0": "Allow commands and edits without prompts.",
   "f3e628efe079a3fc": [["organization"], " limits threads to ", ["mode"], "."],
-  "d66f7228676dd148": "Highlights",
   "d7cb45af5c78b157": "Local checkout or worktree",
   "4a5b2fa42b4f00e5": "Branch and pull request",
   "aa3c0b142e86e0b7": "Changes",

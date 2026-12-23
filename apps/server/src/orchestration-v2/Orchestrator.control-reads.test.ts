@@ -3558,9 +3558,14 @@ it.effect(
         readonly replyId: MessageId;
         readonly replyText: string;
         readonly minuteOffset: number;
+        readonly replyCreatedAtMsOffset?: number;
       }) =>
         Effect.gen(function* () {
           const at = DateTime.makeUnsafe(DateTime.toEpochMillis(now) + input.minuteOffset * 60_000);
+          const replyCreatedAt =
+            input.replyCreatedAtMsOffset === undefined
+              ? at
+              : DateTime.makeUnsafe(DateTime.toEpochMillis(at) + input.replyCreatedAtMsOffset);
           const currentProjection = yield* projections.getThreadProjection(input.threadId);
           const nextOrdinal =
             currentProjection.runs.reduce((max, candidate) => Math.max(max, candidate.ordinal), 0) +
@@ -3602,7 +3607,7 @@ it.effect(
                 streaming: false,
                 createdBy: "agent",
                 creationSource: "server",
-                createdAt: at,
+                createdAt: replyCreatedAt,
                 updatedAt: at,
               },
             },
@@ -3623,7 +3628,7 @@ it.effect(
                 streaming: false,
                 createdBy: "agent",
                 creationSource: "server",
-                createdAt: at,
+                createdAt: replyCreatedAt,
                 updatedAt: at,
               },
             },
@@ -3883,6 +3888,107 @@ it.effect(
       );
       const shellAfterResolveAll = yield* projections.getThreadShell(botId);
       assert.isUndefined(shellAfterResolveAll?.bot?.highlights);
+
+      // 5. Mid-turn streaming pre-cite (assistant.createdAt < steer.createdAt < assistant.updatedAt)
+      //    auto-resolves the cited highlight as soon as the run completes.
+      const run3 = RunId.make("run:bh-3");
+      const reply3 = MessageId.make("msg:bh-3");
+      const steerAt = DateTime.makeUnsafe(DateTime.toEpochMillis(now) + 3 * 60_000 - 15_000);
+      const preCite = serializeAssistantCitation({
+        version: 1,
+        environmentId: EnvironmentId.make("env-test"),
+        threadId: botId,
+        messageId: reply3,
+        text: "Approve rotating prod API key?",
+        start: 0,
+        end: 30,
+        prefix: "",
+        suffix: "",
+      });
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make(`evt-bh-${nextEventSeq++}`),
+            type: "message.updated",
+            threadId: botId,
+            runId: run3,
+            occurredAt: steerAt,
+            payload: {
+              id: MessageId.make("msg:user-midstream-steer"),
+              threadId: botId,
+              runId: run3,
+              nodeId: null,
+              role: "user",
+              text: `${preCite} Approved.`,
+              attachments: [],
+              streaming: false,
+              createdBy: "user",
+              creationSource: "web",
+              createdAt: steerAt,
+              updatedAt: steerAt,
+            },
+          },
+        ],
+      });
+      const beforeRun3Seq = yield* sink.latestSequence();
+      const waitBotUpdated3 = yield* sink
+        .stream({ afterSequence: beforeRun3Seq, threadId: botId, eventType: "thread.bot-updated" })
+        .pipe(Stream.runHead, Effect.forkScoped);
+      yield* writeCompletedRun({
+        threadId: botId,
+        runId: run3,
+        promptId: MessageId.make("prompt:bh-3"),
+        replyId: reply3,
+        replyText: "<!-- t3:highlight -->Approve rotating prod API key?<!-- /t3:highlight -->",
+        minuteOffset: 3,
+        replyCreatedAtMsOffset: -30_000,
+      });
+      yield* Fiber.join(waitBotUpdated3);
+      const afterRun3 = yield* projections.getThreadProjection(botId);
+      const h3 = afterRun3.thread.bot?.highlights?.find((h) => h.id === `${reply3}#h0`);
+      assert.isDefined(h3?.resolvedAt);
+
+      // 6. Editing a queued user message to add a highlight citation auto-clears that highlight.
+      const run4 = RunId.make("run:bh-4");
+      const reply4 = MessageId.make("msg:bh-4");
+      const beforeRun4Seq = yield* sink.latestSequence();
+      const waitBotUpdated4 = yield* sink
+        .stream({ afterSequence: beforeRun4Seq, threadId: botId, eventType: "thread.bot-updated" })
+        .pipe(Stream.runHead, Effect.forkScoped);
+      yield* writeCompletedRun({
+        threadId: botId,
+        runId: run4,
+        promptId: MessageId.make("prompt:bh-4"),
+        replyId: reply4,
+        replyText: "<!-- t3:highlight -->Confirm staging migration window.<!-- /t3:highlight -->",
+        minuteOffset: 4,
+      });
+      yield* Fiber.join(waitBotUpdated4);
+
+      const projBeforeQueue = yield* projections.getThreadProjection(botId);
+      const queuedRun = projBeforeQueue.runs.find((candidate) => candidate.status === "queued");
+      assert.isDefined(queuedRun);
+      const cite4 = serializeAssistantCitation({
+        version: 1,
+        environmentId: EnvironmentId.make("env-test"),
+        threadId: botId,
+        messageId: reply4,
+        text: "Confirm staging migration window.",
+        start: 0,
+        end: 33,
+        prefix: "",
+        suffix: "",
+      });
+      yield* orchestrator.dispatch({
+        type: "queued-run.edit",
+        commandId: CommandId.make("edit-queued-with-highlight-cite"),
+        threadId: botId,
+        runId: queuedRun!.id,
+        text: `${cite4} Use the 02:00 UTC window.`,
+      });
+      const afterQueuedEdit = yield* projections.getThreadProjection(botId);
+      const h4 = afterQueuedEdit.thread.bot?.highlights?.find((h) => h.id === `${reply4}#h0`);
+      assert.isDefined(h4?.resolvedAt);
     }).pipe(Effect.provide(layerTest)),
 );
 

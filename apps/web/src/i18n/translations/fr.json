@@ -6771,7 +6771,7 @@
   "5480cdeb9795f7a1": "Aucun environnement connecté ne peut ajouter de projet",
   "abd95723403df0ca": ["Nouveau fil dans ", ["project"]],
   "7ad1ff3a368cfe88": "Nouveau fil dans...",
-  "e8d1ebf8cc9966eb": "Afficher les éléments mis en avant du bot",
+  "33d05f3492c6c7e5": "Aller à l’élément mis en avant du bot",
   "f7f526abcdb7f032": [
     [
       "count",
@@ -10688,10 +10688,22 @@
   "0e88ab9f5175886c": [["item"], " déposé sur ", ["target"], "."],
   "01c4c228140e4c4d": ["Déplacer ", ["name"]],
   "f4390357ac525b18": "Impossible d'effacer les éléments mis en avant",
-  "5e1c0163d802b9ad": "Mis en avant",
-  "8bcb725402f1e39e": "Mis en avant",
+  "b8c3848219465477": "Mis en avant",
+  "6c8c001f431b8e46": "Ignorer l’élément mis en avant",
+  "f665f6bbd6d5df82": "Répondre à l’élément mis en avant",
+  "e29d774255003ebd": "Points clés",
   "5d752cc831ed7f34": "Élément précédent",
   "7f2fda0faf157209": "Élément suivant",
+  "ffd12de8e016ba63": [
+    "Ignorer le point clé (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " : tout effacer)"
+  ],
+  "9da700c458aabc55": "Citer l’élément dans la zone de saisie",
+  "4c88597af72da24b": "Répondre",
   "5f6e70948d3415ed": "Effacer l'élément actuel",
   "1f1ded3ff7f121c2": "Tout effacer",
   "3ed9c97f8d57c3ee": "Détails du fil",
@@ -11097,6 +11109,7 @@
   "2eb5dc55455e0d27": "(réponse vide)",
   "afe99176d9110617": "Créer un fork depuis cette réponse",
   "11fc20f20336b19a": "Répondre à cette réponse",
+  "f050ea9b5cf352f3": "Ignorer l’élément mis en avant",
   "f6958f38dc87c712": "Créer un fork depuis cette réponse",
   "72f8e14b1246d224": "Répondre à cette réponse",
   "b4d65967585aebbc": ["Aller au message : ", ["text"]],
@@ -11568,7 +11581,6 @@
   "782f53e41d8cb118": "Accès complet",
   "6420d1b544e25bc0": "Autoriser les commandes et les modifications sans demander.",
   "f3e628efe079a3fc": [["organization"], " limite les fils au mode ", ["mode"], "."],
-  "d66f7228676dd148": "Mis en avant",
   "d7cb45af5c78b157": "Checkout local ou worktree",
   "4a5b2fa42b4f00e5": "Branche et pull request",
   "aa3c0b142e86e0b7": "Modifications",

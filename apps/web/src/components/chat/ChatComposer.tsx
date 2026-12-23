@@ -415,7 +415,7 @@ export interface ChatComposerHandle {
   ) => boolean;
   citeAssistantText: (
     citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
+    sourceAnchor?: AssistantCitationSourceAnchor,
   ) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
@@ -4264,12 +4264,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return insertComposerTextAtEndStable(paste.text);
       },
-      citeAssistantText: (citation, sourceAnchor) =>
-        insertComposerTextStable(
+      citeAssistantText: (citation, sourceAnchor) => {
+        // An open question owns the composer; its answer submits via runtime-request.respond
+        // and would not carry a regular reply or resolve cited bot highlights.
+        if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
+        const inserted = insertComposerTextStable(
           formatAssistantCitationForComposer(citation, citation.comment),
           "cursor",
-          { ensureLeadingBoundary: true, citationCommentAnchor: sourceAnchor },
-        ),
+          {
+            ensureLeadingBoundary: true,
+            ...(sourceAnchor === undefined ? {} : { citationCommentAnchor: sourceAnchor }),
+          },
+        );
+        if (inserted && sourceAnchor === undefined && isComposerCollapsedMobile) {
+          expandMobileComposerStable();
+        }
+        return inserted;
+      },
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
         if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;

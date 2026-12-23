@@ -6730,7 +6730,7 @@
   "5480cdeb9795f7a1": "Nenhum ambiente conectado pode adicionar um projeto",
   "abd95723403df0ca": ["Nova thread em ", ["project"]],
   "7ad1ff3a368cfe88": "Nova thread em...",
-  "e8d1ebf8cc9966eb": "Mostrar destaques do bot",
+  "33d05f3492c6c7e5": "Ir para o destaque do bot",
   "f7f526abcdb7f032": [
     [
       "count",
@@ -10652,10 +10652,22 @@
   "0e88ab9f5175886c": [["item"], " solto em ", ["target"], "."],
   "01c4c228140e4c4d": ["Mover ", ["name"]],
   "f4390357ac525b18": "Não foi possível limpar os destaques",
-  "5e1c0163d802b9ad": "Destaques",
-  "8bcb725402f1e39e": "Destaques",
+  "b8c3848219465477": "Destaques",
+  "6c8c001f431b8e46": "Dispensar destaque",
+  "f665f6bbd6d5df82": "Responder ao destaque",
+  "e29d774255003ebd": "Destaques",
   "5d752cc831ed7f34": "Destaque anterior",
   "7f2fda0faf157209": "Destaque mais recente",
+  "ffd12de8e016ba63": [
+    "Dispensar destaque (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": limpar todos)"
+  ],
+  "9da700c458aabc55": "Citar destaque no compositor",
+  "4c88597af72da24b": "Responder",
   "5f6e70948d3415ed": "Limpar destaque atual",
   "1f1ded3ff7f121c2": "Limpar todos os destaques",
   "3ed9c97f8d57c3ee": "Detalhes da thread",
@@ -11060,6 +11072,7 @@
   "2eb5dc55455e0d27": "(resposta vazia)",
   "afe99176d9110617": "Criar fork a partir desta resposta",
   "11fc20f20336b19a": "Responder a esta resposta",
+  "f050ea9b5cf352f3": "Dispensar destaque",
   "f6958f38dc87c712": "Criar fork a partir desta resposta",
   "72f8e14b1246d224": "Responder a esta resposta",
   "b4d65967585aebbc": ["Ir para a mensagem: ", ["text"]],
@@ -11531,7 +11544,6 @@
   "782f53e41d8cb118": "Acesso total",
   "6420d1b544e25bc0": "Permite comandos e edições sem perguntar.",
   "f3e628efe079a3fc": [["organization"], " limita as threads a ", ["mode"], "."],
-  "d66f7228676dd148": "Destaques",
   "d7cb45af5c78b157": "Checkout local ou worktree",
   "4a5b2fa42b4f00e5": "Branch e pull request",
   "aa3c0b142e86e0b7": "Alterações",

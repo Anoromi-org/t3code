@@ -1,9 +1,17 @@
-import { MessageId, RunId, type OrchestrationV2BotHighlight } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  RunId,
+  ThreadId,
+  type OrchestrationV2BotHighlight,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   botHighlightId,
+  buildBotHighlightCitationFromMarkdown,
+  buildBotHighlightCitationFromSnippet,
   doesCitationMatchBotHighlight,
   extractBotHighlights,
   findCitedBotHighlightIndices,
@@ -267,5 +275,374 @@ describe("botHighlights", () => {
         end: 14,
       }),
     ]).toEqual([]);
+  });
+
+  it("matches citations across markdown links, nested bold/italic, inline code symbols, lists, tables, file chips, and Reply builders", () => {
+    const threadRef = {
+      environmentId: EnvironmentId.make("env-1"),
+      threadId: ThreadId.make("thread-1"),
+    };
+    const messageId = MessageId.make("msg-rich");
+    const richMessage = [
+      "Routine summary: see `apps/web/src/other.ts:10` for context.",
+      "",
+      "<!-- t3:highlight -->",
+      "Check [docs (v2)](https://en.wikipedia.org/wiki/Foo_(bar)) and **Settings → *Providers*** with `**raw**`, `a*b*c`, and `C:\\dir\\file`.",
+      "<!-- /t3:highlight -->",
+      "",
+      "<!-- t3:highlight -->",
+      "- [ ] Confirm **EU** rollout in `apps/web/src/components/ChatView.tsx:42`",
+      "    - Verify `docker.service` restart window",
+      "<!-- /t3:highlight -->",
+      "",
+      "<!-- t3:highlight -->",
+      "| Service | Action |",
+      "| --- | --- |",
+      "| billing | Rotate key |",
+      "<!-- /t3:highlight -->",
+    ].join("\n");
+
+    // 1. Link with balanced parens + nested bold/italic + inline code containing markdown chars.
+    expect([
+      ...findCitedBotHighlightIndices(richMessage, {
+        text: "Check docs (v2) and Settings → Providers with **raw**, a*b*c, and C:\\dir\\file.",
+        prefix: "other.ts L10 for context. ",
+        suffix: " Confirm EU rollout",
+        start: 60,
+        end: 138,
+      }),
+    ]).toEqual([0]);
+
+    // 2. Partial citation inside inline code with markdown chars.
+    expect([
+      ...findCitedBotHighlightIndices(richMessage, {
+        text: "**raw**, a*b*c",
+        prefix: "Providers with ",
+        suffix: ", and C:\\dir\\file.",
+        start: 100,
+        end: 114,
+      }),
+    ]).toEqual([0]);
+
+    // 3. Multi-line list with GFM task checkbox + indented nested bullet + file-link chip shortening.
+    expect([
+      ...findCitedBotHighlightIndices(richMessage, {
+        text: "Confirm EU rollout in ChatView.tsx L42\nVerify docker.service restart window",
+        prefix: "C:\\dir\\file. ",
+        suffix: " Service Action",
+        start: 140,
+        end: 215,
+      }),
+    ]).toEqual([1]);
+
+    // 4. Single-line citation of a file-chip-shortened bullet clears highlight 1 (and NOT plain prose).
+    expect([
+      ...findCitedBotHighlightIndices(richMessage, {
+        text: "Confirm EU rollout in ChatView.tsx L42",
+        prefix: "",
+        suffix: " Verify docker.service",
+        start: 140,
+        end: 178,
+      }),
+    ]).toEqual([1]);
+
+    // 5. Citing a file-chip-shortened plain prose sentence must NOT clear any highlight.
+    expect([
+      ...findCitedBotHighlightIndices(richMessage, {
+        text: "Routine summary: see other.ts L10 for context.",
+        prefix: "",
+        suffix: " Check docs",
+        start: 0,
+        end: 46,
+      }),
+    ]).toEqual([]);
+
+    // 6. Citing a rendered markdown table row clears highlight 2.
+    expect([
+      ...findCitedBotHighlightIndices(richMessage, {
+        text: "billing\nRotate key",
+        prefix: "Service Action ",
+        suffix: "",
+        start: 240,
+        end: 258,
+      }),
+    ]).toEqual([2]);
+
+    // 7. Full-highlight Reply citations built from markdown and truncated snippets always match their exact block.
+    const reply0 = buildBotHighlightCitationFromMarkdown({
+      threadRef,
+      messageId,
+      messageText: richMessage,
+      highlightIndex: 0,
+    });
+    expect(reply0).not.toBeNull();
+    expect([...findCitedBotHighlightIndices(richMessage, reply0!)]).toEqual([0]);
+
+    const reply1 = buildBotHighlightCitationFromMarkdown({
+      threadRef,
+      messageId,
+      messageText: richMessage,
+      highlightIndex: 1,
+    });
+    expect(reply1).not.toBeNull();
+    expect([...findCitedBotHighlightIndices(richMessage, reply1!)]).toEqual([1]);
+
+    const replyFromTruncatedSnippet = buildBotHighlightCitationFromSnippet({
+      threadRef,
+      messageId,
+      snippet: "Check docs (v2) and Settings → Providers…",
+    });
+    expect(replyFromTruncatedSnippet).not.toBeNull();
+    expect([...findCitedBotHighlightIndices(richMessage, replyFromTruncatedSnippet!)]).toEqual([0]);
+
+    // 8. Image-only highlight Reply citation clears that highlight.
+    const imageMessage = "Status.\n\n<!-- t3:highlight -->\n![](chart.png)\n<!-- /t3:highlight -->";
+    const imageReply = buildBotHighlightCitationFromMarkdown({
+      threadRef,
+      messageId,
+      messageText: imageMessage,
+      highlightIndex: 0,
+    });
+    expect(imageReply).not.toBeNull();
+    expect([...findCitedBotHighlightIndices(imageMessage, imageReply!)]).toEqual([0]);
+  });
+
+  it("disambiguates similar file-chip highlights, supports column chips and adjacent partial cites, and preserves literal brackets/pipes", () => {
+    // 1. Two similar file-chip highlights must resolve only the cited highlight, never both.
+    const twinChips = [
+      "<!-- t3:highlight -->",
+      "Review `src/a.ts:42` now?",
+      "<!-- /t3:highlight -->",
+      "",
+      "<!-- t3:highlight -->",
+      "Review `src/a.ts:42` later?",
+      "<!-- /t3:highlight -->",
+    ].join("\n");
+    expect([
+      ...findCitedBotHighlightIndices(twinChips, {
+        text: "Review a.ts · L42 now?",
+        prefix: "",
+        suffix: " Review a.ts · L42 later?",
+        start: 0,
+        end: 22,
+      }),
+    ]).toEqual([0]);
+    expect([
+      ...findCitedBotHighlightIndices(twinChips, {
+        text: "Review a.ts · L42 later?",
+        prefix: "Review a.ts · L42 now? ",
+        suffix: "",
+        start: 23,
+        end: 47,
+      }),
+    ]).toEqual([1]);
+
+    // 2. Identical plain-prose file-chip citation must NOT clear a matching highlight.
+    const plainAndHighlight = [
+      "Review `src/a.ts:42` now?",
+      "",
+      "<!-- t3:highlight -->",
+      "Review `src/a.ts:42` now?",
+      "<!-- /t3:highlight -->",
+    ].join("\n");
+    expect([
+      ...findCitedBotHighlightIndices(plainAndHighlight, {
+        text: "Review a.ts · L42 now?",
+        prefix: "",
+        suffix: " Review a.ts · L42 now?",
+        start: 0,
+        end: 22,
+      }),
+    ]).toEqual([]);
+
+    // 3. Partial citations beside file chips (word before chip or bare L42 token).
+    const besideChip =
+      "Intro.\n\n<!-- t3:highlight -->\nApprove `src/a.ts:42`\n<!-- /t3:highlight -->";
+    expect([
+      ...findCitedBotHighlightIndices(besideChip, {
+        text: "Approve",
+        prefix: "Intro. ",
+        suffix: " a.ts · L42",
+        start: 7,
+        end: 14,
+      }),
+    ]).toEqual([0]);
+    expect([
+      ...findCitedBotHighlightIndices(besideChip, {
+        text: "L42",
+        prefix: "Approve a.ts · ",
+        suffix: "",
+        start: 22,
+        end: 25,
+      }),
+    ]).toEqual([0]);
+
+    // 4. File chip with column number (`L42:C3`).
+    const columnChip =
+      "<!-- t3:highlight -->\nCheck `src/a.ts:42:3` now please!\n<!-- /t3:highlight -->";
+    expect([
+      ...findCitedBotHighlightIndices(columnChip, {
+        text: "Check a.ts · L42:C3 now please!",
+        prefix: "",
+        suffix: "",
+        start: 0,
+        end: 31,
+      }),
+    ]).toEqual([0]);
+
+    // 5. Undefined literal bracketed labels and plain-prose pipes stay verbatim.
+    const bracketsAndPipes = [
+      "<!-- t3:highlight -->",
+      "[prod][urgent] Confirm A | B or A || B",
+      "<!-- /t3:highlight -->",
+    ].join("\n");
+    const parsed = parseBotHighlights(bracketsAndPipes);
+    expect(parsed.highlights[0]?.snippet).toBe("[prod][urgent] Confirm A | B or A || B");
+    expect([
+      ...findCitedBotHighlightIndices(bracketsAndPipes, {
+        text: "urgent",
+        prefix: "[prod][",
+        suffix: "] Confirm A | B",
+        start: 7,
+        end: 13,
+      }),
+    ]).toEqual([0]);
+    expect([
+      ...findCitedBotHighlightIndices(bracketsAndPipes, {
+        text: "Confirm A | B or A || B",
+        prefix: "[prod][urgent] ",
+        suffix: "",
+        start: 15,
+        end: 38,
+      }),
+    ]).toEqual([0]);
+
+    // 6. Markdown link carrying `:line` destination resolves its own block without clearing a sibling code chip.
+    const linkAndCodeChips = [
+      "<!-- t3:highlight -->",
+      "Review [a.ts](/repo/src/a.ts:42) now?",
+      "<!-- /t3:highlight -->",
+      "",
+      "<!-- t3:highlight -->",
+      "Review `src/a.ts:42` later?",
+      "<!-- /t3:highlight -->",
+    ].join("\n");
+    expect([
+      ...findCitedBotHighlightIndices(linkAndCodeChips, {
+        text: "Review a.ts · L42 now?",
+        prefix: "",
+        suffix: " Review a.ts · L42 later?",
+        start: 0,
+        end: 22,
+      }),
+    ]).toEqual([0]);
+
+    // 7. Plain-prose markdown link with `:line` does NOT clear a highlighted code chip.
+    const plainLinkAndHighlightCode = [
+      "Review [a.ts](/repo/src/a.ts:42) now?",
+      "",
+      "<!-- t3:highlight -->",
+      "Review `src/a.ts:42` later?",
+      "<!-- /t3:highlight -->",
+    ].join("\n");
+    expect([
+      ...findCitedBotHighlightIndices(plainLinkAndHighlightCode, {
+        text: "Review a.ts · L42 now?",
+        prefix: "",
+        suffix: " Review a.ts · L42 later?",
+        start: 0,
+        end: 22,
+      }),
+    ]).toEqual([]);
+
+    // 8. Cross-block spanning citation covering a large chip highlight + small adjacent highlight clears BOTH.
+    const asymmetricSpan = [
+      "<!-- t3:highlight -->",
+      "Please review the rollout plan in `src/deploy/plan.ts:42` before Friday afternoon today",
+      "<!-- /t3:highlight -->",
+      "",
+      "<!-- t3:highlight -->",
+      "Approve key rotation",
+      "<!-- /t3:highlight -->",
+    ].join("\n");
+    expect([
+      ...findCitedBotHighlightIndices(asymmetricSpan, {
+        text: "Please review the rollout plan in plan.ts · L42 before Friday afternoon today\nApprove key rotation",
+        prefix: "",
+        suffix: "",
+        start: 0,
+        end: 98,
+      }),
+    ]).toEqual([0, 1]);
+
+    const twoTokenSecondSpan = [
+      "<!-- t3:highlight -->",
+      "Check the release notes\n`src/a.ts:42`",
+      "<!-- /t3:highlight -->",
+      "",
+      "<!-- t3:highlight -->",
+      "Deploy now?",
+      "<!-- /t3:highlight -->",
+    ].join("\n");
+    expect([
+      ...findCitedBotHighlightIndices(twoTokenSecondSpan, {
+        text: "Check the release notes\na.ts · L42\nDeploy now?",
+        prefix: "",
+        suffix: "",
+        start: 0,
+        end: 46,
+      }),
+    ]).toEqual([0, 1]);
+
+    // 9. Literal `L42` in plain prose must not block chip `L42` matching inside a highlight.
+    const literalL42InPlain = [
+      "The example is L42.",
+      "",
+      "<!-- t3:highlight -->",
+      "Approve `src/a.ts:42`",
+      "<!-- /t3:highlight -->",
+    ].join("\n");
+    expect([
+      ...findCitedBotHighlightIndices(literalL42InPlain, {
+        text: "L42",
+        prefix: "Approve a.ts · ",
+        suffix: "",
+        start: 35,
+        end: 38,
+      }),
+    ]).toEqual([0]);
+
+    // 10. Directional contiguous remainder matching never reuses tokens on non-adjacent similar highlights.
+    const directionalSpan = [
+      "<!-- t3:highlight -->",
+      "Deploy staging?",
+      "<!-- /t3:highlight -->",
+      "",
+      "<!-- t3:highlight -->",
+      "Check `src/a.ts:42` before release",
+      "<!-- /t3:highlight -->",
+      "",
+      "<!-- t3:highlight -->",
+      "Deploy to staging?",
+      "<!-- /t3:highlight -->",
+    ].join("\n");
+    expect([
+      ...findCitedBotHighlightIndices(directionalSpan, {
+        text: "Check a.ts · L42 before release\nDeploy to staging?",
+        prefix: "Deploy staging? ",
+        suffix: "",
+        start: 16,
+        end: 66,
+      }),
+    ]).toEqual([1, 2]);
+    expect([
+      ...findCitedBotHighlightIndices(directionalSpan, {
+        text: "Deploy staging?\nCheck a.ts · L42 before release",
+        prefix: "",
+        suffix: " Deploy to staging?",
+        start: 0,
+        end: 47,
+      }),
+    ]).toEqual([0, 1]);
   });
 });

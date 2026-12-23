@@ -125,7 +125,7 @@ import {
 } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { openBotHighlights } from "@t3tools/shared/botHighlights";
-import { showBotHighlightsPanel } from "./chat/botHighlightStore";
+import { stepNextBotHighlight } from "./chat/botHighlightStore";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -1633,27 +1633,25 @@ function OpenCommandPaletteDialog(props: {
   if (activeThread?.bot !== undefined) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     const highlightCount = openBotHighlights(activeThread.bot).length;
-    actionItems.push({
-      kind: "action",
-      value: "action:bot-show-highlights",
-      searchTerms: ["bot", "highlights", "attention", "blockers", "details"],
-      title: gt`Show bot highlights`,
-      ...(highlightCount > 0
-        ? {
-            description: gt`${plural(
-              { count: highlightCount },
-              {
-                one: part`${{ count: highlightCount }} highlight`,
-                other: part`${{ count: highlightCount }} highlights`,
-              },
-            )}`,
-          }
-        : {}),
-      icon: <BotIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        showBotHighlightsPanel(threadRef);
-      },
-    });
+    if (highlightCount > 0) {
+      actionItems.push({
+        kind: "action",
+        value: "action:bot-show-highlights",
+        searchTerms: ["bot", "highlights", "attention", "blockers", "jump"],
+        title: gt`Jump to bot highlight`,
+        description: gt`${plural(
+          { count: highlightCount },
+          {
+            one: part`${{ count: highlightCount }} highlight`,
+            other: part`${{ count: highlightCount }} highlights`,
+          },
+        )}`,
+        icon: <BotIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          stepNextBotHighlight(threadRef, activeThread.bot);
+        },
+      });
+    }
   }
 
   if (scratchTargetEnvironmentId !== null) {

@@ -11,10 +11,10 @@ import { MessageId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
-import { use, useState } from "react";
+import { use, useRef, useState, type ReactNode } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "lucide-react";
+import { CheckIcon, GitForkIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -30,6 +30,7 @@ import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../times
 import { readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
+import { useActiveBotHighlightId } from "./botHighlightStore";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -86,10 +87,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         ? renderMarkdown(gt`(empty response)`, row.message.id)
         : null;
     }
-    let plainSegmentOrdinal = 0;
-    return parsedHighlights.segments.map((segment) => {
+    return parsedHighlights.segments.map((segment, segmentIndex) => {
       if (segment.kind === "plain") {
-        const plainKey = `${row.message.id}:p${plainSegmentOrdinal++}`;
+        const plainKey = `${row.message.id}:p${segmentIndex}`;
         return (
           <div key={plainKey} className="bot-highlight-plain-segment">
             {renderMarkdown(segment.text, plainKey)}
@@ -108,14 +108,17 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         );
       }
       return (
-        <div
+        <BotHighlightBlock
           key={highlightId}
-          data-bot-highlight-id={highlightId}
-          data-bot-highlight-active="true"
-          className="bot-highlight-block"
+          highlightId={highlightId}
+          messageId={row.message.id}
+          index={segment.index}
+          snippet={segment.snippet}
+          messageText={messageText}
+          isStreaming={Boolean(row.message.streaming)}
         >
           {renderMarkdown(segment.text, highlightId)}
-        </div>
+        </BotHighlightBlock>
       );
     });
   };
@@ -166,6 +169,112 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         ) : null}
       </div>
     </>
+  );
+}
+
+function BotHighlightBlock({
+  highlightId,
+  messageId,
+  index,
+  snippet,
+  messageText,
+  isStreaming,
+  children,
+}: {
+  readonly highlightId: string;
+  readonly messageId: MessageId;
+  readonly index: number;
+  readonly snippet: string;
+  readonly messageText: string;
+  readonly isStreaming: boolean;
+  readonly children: ReactNode;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const blockRef = useRef<HTMLDivElement>(null);
+  const activeHighlightId = useActiveBotHighlightId(ctx.routeThreadKey);
+  const [dismissing, setDismissing] = useState(false);
+
+  const isStepped = !isStreaming && activeHighlightId === highlightId;
+  const onDismiss = ctx.onDismissBotHighlight;
+  const onReply = ctx.onReplyToBotHighlight;
+  const showActions = !isStreaming && (onDismiss !== undefined || onReply !== undefined);
+
+  return (
+    <div
+      ref={blockRef}
+      data-bot-highlight-id={highlightId}
+      data-bot-highlight-active="true"
+      data-bot-highlight-stepped={isStepped ? "true" : undefined}
+      className="bot-highlight-block group/bot-highlight relative rounded-e-md border-s-2 border-warning py-0.5 ps-3 pe-13 transition-colors duration-140 motion-reduce:transition-none data-[bot-highlight-stepped=true]:bg-warning/8"
+    >
+      {children}
+      {showActions ? (
+        <div
+          data-bot-highlight-actions="true"
+          data-thread-find-ignore="true"
+          className={cn(
+            "pointer-events-none absolute top-0.5 right-0.5 z-10 inline-flex select-none items-center gap-0.5 rounded-md border border-border/70 bg-background/95 p-0.5 opacity-0 transition-opacity duration-120",
+            "group-hover/bot-highlight:pointer-events-auto group-hover/bot-highlight:opacity-100",
+            "group-focus-within/bot-highlight:pointer-events-auto group-focus-within/bot-highlight:opacity-100",
+            "group-data-[bot-highlight-stepped=true]/bot-highlight:pointer-events-auto group-data-[bot-highlight-stepped=true]/bot-highlight:opacity-100",
+          )}
+        >
+          {onDismiss !== undefined ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  disabled={!ctx.canOperateThread || dismissing}
+                  aria-label={gt`Dismiss highlight`}
+                  data-testid={`bot-highlight-dismiss-${highlightId}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (!ctx.canOperateThread || dismissing) return;
+                    setDismissing(true);
+                    void onDismiss(highlightId).finally(() => setDismissing(false));
+                  }}
+                />
+              }
+              label={<T>Dismiss highlight</T>}
+              side="top"
+            >
+              <CheckIcon aria-hidden />
+            </SharedTooltipTrigger>
+          ) : null}
+          {onReply !== undefined ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  aria-label={gt`Reply to highlight`}
+                  data-testid={`bot-highlight-reply-${highlightId}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onReply({
+                      highlightId,
+                      messageId,
+                      index,
+                      snippet,
+                      blockElement: blockRef.current,
+                      messageText,
+                    });
+                  }}
+                />
+              }
+              label={<T>Cite highlight in composer</T>}
+              side="top"
+            >
+              <ReplyIcon aria-hidden />
+            </SharedTooltipTrigger>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

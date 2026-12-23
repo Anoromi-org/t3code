@@ -7458,7 +7458,7 @@
   "5480cdeb9795f7a1": "Żadne połączone środowisko nie może dodać projektu",
   "abd95723403df0ca": ["Nowy wątek w ", ["project"]],
   "7ad1ff3a368cfe88": "Nowy wątek w...",
-  "e8d1ebf8cc9966eb": "Pokaż wyróżnienia bota",
+  "33d05f3492c6c7e5": "Przejdź do wyróżnienia bota",
   "f7f526abcdb7f032": [
     [
       "count",
@@ -11633,10 +11633,22 @@
   "0e88ab9f5175886c": ["Upuszczono ", ["item"], " na ", ["target"], "."],
   "01c4c228140e4c4d": ["Przenieś: ", ["name"]],
   "f4390357ac525b18": "Nie udało się wyczyścić wyróżnień",
-  "5e1c0163d802b9ad": "Wyróżnienia",
-  "8bcb725402f1e39e": "Wyróżnienia",
+  "b8c3848219465477": "Wyróżnienia",
+  "6c8c001f431b8e46": "Odrzuć wyróżnienie",
+  "f665f6bbd6d5df82": "Odpowiedz na wyróżnienie",
+  "e29d774255003ebd": "Wyróżnienia",
   "5d752cc831ed7f34": "Starsze wyróżnienie",
   "7f2fda0faf157209": "Nowsze wyróżnienie",
+  "ffd12de8e016ba63": [
+    "Odrzuć wyróżnienie (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": wyczyść wszystkie)"
+  ],
+  "9da700c458aabc55": "Zacytuj wyróżnienie w polu wpisywania",
+  "4c88597af72da24b": "Odpowiedz",
   "5f6e70948d3415ed": "Wyczyść bieżące wyróżnienie",
   "1f1ded3ff7f121c2": "Wyczyść wszystkie wyróżnienia",
   "3ed9c97f8d57c3ee": "Szczegóły wątku",
@@ -12050,6 +12062,7 @@
   "2eb5dc55455e0d27": "(pusta odpowiedź)",
   "afe99176d9110617": "Forkuj z tej odpowiedzi",
   "11fc20f20336b19a": "Odpowiedz na tę odpowiedź",
+  "f050ea9b5cf352f3": "Odrzuć wyróżnienie",
   "f6958f38dc87c712": "Forkuj z tej odpowiedzi",
   "72f8e14b1246d224": "Odpowiedz na tę odpowiedź",
   "b4d65967585aebbc": ["Przejdź do wiadomości: ", ["text"]],
@@ -12551,7 +12564,6 @@
   "782f53e41d8cb118": "Pełny dostęp",
   "6420d1b544e25bc0": "Zezwalaj na polecenia i edycje bez pytań.",
   "f3e628efe079a3fc": [["organization"], " ogranicza wątki do trybu ", ["mode"], "."],
-  "d66f7228676dd148": "Wyróżnienia",
   "d7cb45af5c78b157": "Lokalny checkout lub worktree",
   "4a5b2fa42b4f00e5": "Gałąź i pull request",
   "aa3c0b142e86e0b7": "Zmiany",

@@ -120,7 +120,7 @@ import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { clearBotHighlightJump, useBotHighlightJumpRequest } from "./botHighlightStore";
 import { stripBotMarkers } from "@t3tools/shared/botHighlights";
-import { resolveBotHighlightJumpTarget } from "./ThreadDetailsBotHighlights.logic";
+import { resolveBotHighlightJumpTarget } from "./BotHighlightsBar.logic";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
@@ -296,6 +296,8 @@ interface MessagesTimelineProps {
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   openBotHighlightIds?: ReadonlySet<string> | null;
+  onDismissBotHighlight?: TimelineRowSharedState["onDismissBotHighlight"];
+  onReplyToBotHighlight?: TimelineRowSharedState["onReplyToBotHighlight"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
   syncing?: boolean;
@@ -440,6 +442,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onAskAssistantTextInSideChat,
   onReplyToResponse,
   openBotHighlightIds = null,
+  onDismissBotHighlight,
+  onReplyToBotHighlight,
   isWorking,
   syncing = false,
   runlessWorkActive = false,
@@ -1704,6 +1708,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     citationRequest: readyCitationRequest,
     onReplyToResponse,
     openBotHighlightIds,
+    onDismissBotHighlight,
+    onReplyToBotHighlight,
     listRef,
     timestampFormat,
     routeThreadKey,

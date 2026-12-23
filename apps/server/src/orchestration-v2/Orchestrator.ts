@@ -51,6 +51,7 @@ import {
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
   type PullRequestWatchUntil,
+  type OrchestrationV2Actor,
   type OrchestrationV2AppThread,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ContextSourcePoint,
@@ -8723,11 +8724,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const emitCitedBotHighlightResolutions = Effect.fnUntraced(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
-    projection: OrchestrationV2ThreadProjection,
+    command: Extract<
+      OrchestrationV2Command,
+      { readonly type: "message.dispatch" | "queued-run.edit" }
+    >,
+    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    createdBy: OrchestrationV2Actor,
   ) {
-    if (command.createdBy !== "user") return;
+    if (createdBy !== "user") return;
     const pendingEvents = yield* Ref.get(events);
     let latestThread = projection.thread;
     for (const candidate of pendingEvents) {
@@ -9668,7 +9673,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
         forceRestart: dispatchMode.type === "restart_active",
       });
-      yield* emitCitedBotHighlightResolutions(command, projection, events);
+      yield* emitCitedBotHighlightResolutions(command, projection, events, command.createdBy);
       return;
     }
 
@@ -10211,7 +10216,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         });
       }
-      yield* emitCitedBotHighlightResolutions(command, projection, events);
+      yield* emitCitedBotHighlightResolutions(command, projection, events, command.createdBy);
       if (queuedRunStop !== undefined) {
         return yield* stopRunForQueuedCommand({
           command,
@@ -10727,7 +10732,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (dispatchMode.type !== "defer_start") {
         yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
       }
-      yield* emitCitedBotHighlightResolutions(command, projection, events);
+      yield* emitCitedBotHighlightResolutions(command, projection, events, command.createdBy);
       return;
     }
     const sourceProjection =
@@ -11794,7 +11799,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       request: { type: "provider-turn.start", runId },
     } satisfies PendingOrchestrationEffectV2;
     yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
-    yield* emitCitedBotHighlightResolutions(command, projection, events);
+    yield* emitCitedBotHighlightResolutions(command, projection, events, command.createdBy);
   });
 
   // A native background subagent keeps working, and delegating, after the latest run settles.
@@ -15084,6 +15089,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       });
     }
+    yield* emitCitedBotHighlightResolutions(command, projection, events, queuedMessage.createdBy);
     // Thread deletion only cleans files the thread still references.
     const keptAttachmentIds = new Set(
       (command.attachments ?? queuedMessage.attachments).map((attachment) => attachment.id),
@@ -20218,17 +20224,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // If the user already cited a streaming highlight and sent a steer/reply before run
       // completion committed, resolve those cited highlights immediately on extraction.
       const candidateMessageById = new Map(messages.map((message) => [message.id, message]));
-      const earliestCandidateAtMs = candidates.reduce(
-        (min, candidate) => Math.min(min, DateTime.toEpochMillis(candidate.createdAt)),
-        Number.POSITIVE_INFINITY,
-      );
+      const earliestCandidateAtMs = candidates.reduce((min, candidate) => {
+        const sourceMessage = candidateMessageById.get(candidate.messageId);
+        return Math.min(
+          min,
+          DateTime.toEpochMillis(sourceMessage?.createdAt ?? candidate.createdAt),
+        );
+      }, Number.POSITIVE_INFINITY);
       const { messages: allThreadMessages } = yield* projectionStore
         .getThreadRecords(threadId, ["messages"])
         .pipe(Effect.orElseSucceed(() => ({ messages: [] as typeof messages })));
       const preCitedIds = new Set<string>();
       for (const msg of allThreadMessages) {
         if (msg.role !== "user" || msg.createdBy !== "user") continue;
-        if (DateTime.toEpochMillis(msg.createdAt) < earliestCandidateAtMs) continue;
+        const latestMessageAtMs = Math.max(
+          DateTime.toEpochMillis(msg.createdAt),
+          DateTime.toEpochMillis(msg.updatedAt),
+        );
+        if (latestMessageAtMs < earliestCandidateAtMs) continue;
         for (const { citation } of collectAssistantCitations(msg.text)) {
           if (citation.threadId !== threadId) continue;
           const sourceMessage = candidateMessageById.get(citation.messageId);

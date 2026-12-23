@@ -105,6 +105,7 @@ import {
   type PreviewAnnotationPayload,
   ProviderInstanceId,
   type ServerProvider,
+  type OrchestrationV2BotHighlight,
   type OrchestrationV2ProjectedTurnItem,
   type ScopedThreadRef,
   type ThreadId,
@@ -257,7 +258,7 @@ import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/key
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn, randomUUID } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
-import { toastManager } from "./ui/toast";
+import { stackedThreadToast, toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
 import { newMessageId } from "~/lib/utils";
 import {
@@ -331,9 +332,20 @@ import {
   botWatchedPendingRequestsBannerItem,
   buildAskBotWatchedPendingPrompt,
 } from "./chat/botWatchedPendingRequests";
-import { openBotHighlights } from "@t3tools/shared/botHighlights";
+import {
+  buildBotHighlightCitationFromMarkdown,
+  buildBotHighlightCitationFromSnippet,
+  openBotHighlights,
+} from "@t3tools/shared/botHighlights";
 import { useBotDialogStore } from "../botDialogStore";
-import { showBotHighlightsPanel } from "./chat/botHighlightStore";
+import { BotHighlightsBar } from "./chat/BotHighlightsBar";
+import { captureBotHighlightCitationFromDom } from "./chat/BotHighlightsBar.logic";
+import {
+  getActiveBotHighlightId,
+  setActiveBotHighlightId,
+  stepNextBotHighlight,
+} from "./chat/botHighlightStore";
+import type { BotHighlightReplyTarget } from "./chat/timelineRowContext";
 import { useBotHighlightsVimBridge } from "./chat/useBotHighlightsVimBridge";
 import { Button } from "./ui/button";
 import {
@@ -654,6 +666,9 @@ export default function ChatView(props: ChatViewProps) {
     reportFailure: false,
   });
   const updateThreadBotWatchlist = useOrchestrationCommand(threadEnvironment.updateBotWatchlist);
+  const resolveBotHighlights = useOrchestrationCommand(threadEnvironment.resolveBotHighlights, {
+    reportFailure: false,
+  });
   const setThreadMuted = useOrchestrationCommand(threadEnvironment.setMuted);
   const allThreadShells = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
@@ -881,7 +896,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   const citeAssistantText = (
     citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
+    sourceAnchor?: AssistantCitationSourceAnchor,
   ) => {
     const inserted = composerRef.current?.citeAssistantText(citation, sourceAnchor) ?? false;
     if (!inserted) {
@@ -2426,11 +2441,6 @@ export default function ChatView(props: ChatViewProps) {
       useBotDialogStore.getState().openBotConfig(activeThreadRef);
     }
   });
-  const handleShowBotHighlightsStable = useStableCallback(() => {
-    if (activeThreadRef !== null) {
-      showBotHighlightsPanel(activeThreadRef, threadPanelPresentation);
-    }
-  });
   const handleRequestedGitActionStable = useStableCallback((requestId: string) => {
     setRequestedGitAction((current) => (current?.requestId === requestId ? null : current));
   });
@@ -2862,7 +2872,7 @@ export default function ChatView(props: ChatViewProps) {
             button: button.getBoundingClientRect(),
             attachments: Array.from(
               composerOverlayElement.querySelectorAll<HTMLElement>(
-                '[data-composer-banner-surface="attached"]',
+                '[data-composer-banner-surface="attached"], [data-composer-scroll-clearance-surface="true"]',
               ),
               (element) => element.getBoundingClientRect(),
             ),
@@ -3189,6 +3199,94 @@ export default function ChatView(props: ChatViewProps) {
     if (!isServerThread || activeBotConfig === undefined) return null;
     return new Set(openBotHighlights(activeBotConfig).map((highlight) => highlight.id));
   })();
+  const handleShowBotHighlightsStable = useStableCallback(() => {
+    if (activeThreadRef !== null) {
+      stepNextBotHighlight(activeThreadRef, activeBotConfig);
+    }
+  });
+  const dismissBotHighlightStable = useStableCallback(async (highlightId: string) => {
+    if (!canOperateThread || activeThreadRef === null) return false;
+    const result = await resolveBotHighlights({
+      environmentId: activeThreadRef.environmentId,
+      input: { threadId: activeThreadRef.threadId, highlightId },
+    });
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Could not clear highlight`,
+            description: thrownErrorMessage(squashAtomCommandFailure(result), messages) ?? "",
+          }),
+        );
+      }
+      return false;
+    }
+    const threadKey = scopedThreadKey(activeThreadRef);
+    if (getActiveBotHighlightId(threadKey) === highlightId) {
+      setActiveBotHighlightId(threadKey, null);
+    }
+    return true;
+  });
+  const replyToBotHighlight = (target: BotHighlightReplyTarget) => {
+    if (activeThreadRef === null) return false;
+    const source = [
+      ...view.document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
+    ].find(
+      (element) =>
+        element.dataset.assistantCitationSource === target.messageId &&
+        element.dataset.assistantCitationThread === activeThreadRef.threadId &&
+        element.dataset.assistantCitationEnvironment === activeThreadRef.environmentId,
+    );
+    const highlightElement =
+      target.blockElement ??
+      source?.querySelector<HTMLElement>(
+        `[data-bot-highlight-id="${CSS.escape(target.highlightId)}"]`,
+      ) ??
+      null;
+    const viewport =
+      highlightElement?.closest<HTMLElement>("[data-assistant-citation-viewport]") ?? null;
+    const fromDom =
+      viewport && highlightElement
+        ? captureBotHighlightCitationFromDom({
+            viewport,
+            highlightElement,
+            threadRef: activeThreadRef,
+          })
+        : null;
+    const sourceMessageText =
+      target.messageText ??
+      serverProjection?.messages.find((message) => message.id === target.messageId)?.text;
+    const citation =
+      fromDom ??
+      (sourceMessageText !== undefined
+        ? buildBotHighlightCitationFromMarkdown({
+            threadRef: activeThreadRef,
+            messageId: target.messageId,
+            messageText: sourceMessageText,
+            highlightIndex: target.index,
+          })
+        : null) ??
+      (target.snippet !== undefined
+        ? buildBotHighlightCitationFromSnippet({
+            threadRef: activeThreadRef,
+            messageId: target.messageId,
+            snippet: target.snippet,
+          })
+        : null);
+    if (citation === null) return false;
+    return citeAssistantText(citation);
+  };
+  const replyToBotHighlightStable = useStableCallback(replyToBotHighlight);
+  const replyToBotHighlightFromBarStable = useStableCallback(
+    (highlight: OrchestrationV2BotHighlight) =>
+      replyToBotHighlight({
+        highlightId: highlight.id,
+        messageId: highlight.messageId,
+        index: highlight.index,
+        snippet: highlight.snippet,
+      }),
+  );
   useBotHighlightsVimBridge({
     threadRef: activeThreadRef,
     bot: isServerThread ? activeBotConfig : undefined,
@@ -4523,6 +4621,16 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   onReplyToResponse={replyToResponseStable}
                   openBotHighlightIds={openBotHighlightIds}
+                  onDismissBotHighlight={
+                    isServerThread && activeBotConfig !== undefined
+                      ? dismissBotHighlightStable
+                      : undefined
+                  }
+                  onReplyToBotHighlight={
+                    isServerThread && activeBotConfig !== undefined
+                      ? replyToBotHighlightStable
+                      : undefined
+                  }
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
                     : {})}
@@ -4684,6 +4792,18 @@ export default function ChatView(props: ChatViewProps) {
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <div className="relative">
+                      {isServerThread &&
+                      activeThreadRef !== null &&
+                      activeBotConfig !== undefined &&
+                      !isDraftHeroState ? (
+                        <BotHighlightsBar
+                          key={activeThreadKey}
+                          threadRef={activeThreadRef}
+                          bot={activeBotConfig}
+                          canOperate={canOperateThread}
+                          onReplyToHighlight={replyToBotHighlightFromBarStable}
+                        />
+                      ) : null}
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}

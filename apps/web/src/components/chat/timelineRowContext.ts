@@ -46,6 +46,15 @@ export interface TurnItemSource {
   }) => Atom.Atom<AsyncResult.AsyncResult<CommandOutputView, unknown>>;
 }
 
+export interface BotHighlightReplyTarget {
+  readonly highlightId: string;
+  readonly messageId: MessageId;
+  readonly index: number;
+  readonly snippet?: string | undefined;
+  readonly blockElement?: HTMLElement | null | undefined;
+  readonly messageText?: string | undefined;
+}
+
 export interface TimelineRowSharedState {
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
@@ -58,6 +67,8 @@ export interface TimelineRowSharedState {
   onReplyToResponse: ((response: ResponseContextRecord) => boolean) | undefined;
   /** Active unresolved bot highlight ids in this thread; absent for non-bot threads. */
   openBotHighlightIds?: ReadonlySet<string> | null;
+  onDismissBotHighlight?: ((highlightId: string) => Promise<boolean>) | undefined;
+  onReplyToBotHighlight?: ((target: BotHighlightReplyTarget) => boolean) | undefined;
   listRef: React.RefObject<LegendListRef | null>;
   timestampFormat: TimestampFormat;
   routeThreadKey: string;

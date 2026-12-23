@@ -1,11 +1,17 @@
-import type {
+import {
+  ASSISTANT_CITATION_CONTEXT_LENGTH,
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   MessageId,
-  OrchestrationV2BotHighlight,
-  RunAttemptId,
-  RunId,
+  type AssistantCitation,
+  type OrchestrationV2BotHighlight,
+  type RunAttemptId,
+  type RunId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as DateTime from "effect/DateTime";
 
+import { captureAssistantTextRange } from "~/lib/assistantTextSelection";
 import type { TimelineEntry } from "../../session-logic";
 import { timelineEntryRunId, type MessagesTimelineRow } from "./MessagesTimeline.logic";
 
@@ -72,6 +78,90 @@ export function computeNewerHighlightStep(
   }
   const nextIndex = currentIndex - 1;
   return { kind: "highlight", highlight: ordered[nextIndex]!, index: nextIndex };
+}
+
+/**
+ * Picks the next open highlight to auto-advance to after dismissing `dismissedId` from `ordered`,
+ * or `null` when zero open highlights remain. When `liveOrdered` is supplied after an async resolve,
+ * it skips any highlights concurrently dismissed while preserving relative stepping order.
+ */
+export function computeNextHighlightAfterDismiss(
+  ordered: ReadonlyArray<OrchestrationV2BotHighlight>,
+  dismissedId: string,
+  liveOrdered?: ReadonlyArray<OrchestrationV2BotHighlight>,
+): OrchestrationV2BotHighlight | null {
+  if (liveOrdered === undefined) {
+    const index = ordered.findIndex((highlight) => highlight.id === dismissedId);
+    const remaining = ordered.filter((highlight) => highlight.id !== dismissedId);
+    if (remaining.length === 0) return null;
+    const targetIndex = index < 0 ? 0 : Math.min(index, remaining.length - 1);
+    return remaining[targetIndex] ?? null;
+  }
+  const remaining = liveOrdered.filter((highlight) => highlight.id !== dismissedId);
+  if (remaining.length === 0) return null;
+  const remainingById = new Map(remaining.map((highlight) => [highlight.id, highlight]));
+  const index = ordered.findIndex((highlight) => highlight.id === dismissedId);
+  if (index >= 0) {
+    for (let nextIdx = index + 1; nextIdx < ordered.length; nextIdx += 1) {
+      const candidate = remainingById.get(ordered[nextIdx]!.id);
+      if (candidate !== undefined) return candidate;
+    }
+    for (let prevIdx = index - 1; prevIdx >= 0; prevIdx -= 1) {
+      const candidate = remainingById.get(ordered[prevIdx]!.id);
+      if (candidate !== undefined) return candidate;
+    }
+  }
+  return remaining[0] ?? null;
+}
+
+/**
+ * Captures a real `AssistantCitation` covering a mounted `.bot-highlight-block` element's
+ * selectable text inside the timeline viewport, clamping to the citation length limit.
+ */
+export function captureBotHighlightCitationFromDom(input: {
+  readonly viewport: HTMLElement;
+  readonly highlightElement: HTMLElement;
+  readonly threadRef: ScopedThreadRef;
+}): AssistantCitation | null {
+  const { viewport, highlightElement, threadRef } = input;
+  const doc = highlightElement.ownerDocument;
+  const range = doc.createRange();
+  range.selectNodeContents(highlightElement);
+  const captured = captureAssistantTextRange(viewport, range);
+  const messageId = captured?.source.dataset.assistantCitationSource;
+  if (!captured || !messageId) return null;
+
+  let text = captured.selector.text;
+  let end = captured.selector.end;
+  let suffix = captured.selector.suffix;
+  if (text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH) {
+    let clamped = ASSISTANT_CITATION_MAX_TEXT_LENGTH;
+    if (splitsSurrogatePair(text, clamped)) clamped -= 1;
+    const remainder = text.slice(clamped);
+    text = text.slice(0, clamped);
+    const normalizedText = text.replace(/\s+/g, " ");
+    end = captured.selector.start + Math.max(1, normalizedText.length);
+    const normalizedAfter = `${remainder}${suffix}`.replace(/\s+/g, " ");
+    const suffixStart = normalizedText.endsWith(" ") && normalizedAfter.startsWith(" ") ? 1 : 0;
+    let suffixEnd = Math.min(
+      normalizedAfter.length,
+      suffixStart + ASSISTANT_CITATION_CONTEXT_LENGTH,
+    );
+    if (splitsSurrogatePair(normalizedAfter, suffixEnd)) suffixEnd -= 1;
+    suffix = normalizedAfter.slice(suffixStart, suffixEnd);
+  }
+  if (text.trim().length === 0) return null;
+
+  return {
+    version: 1,
+    ...threadRef,
+    messageId: MessageId.make(messageId),
+    text,
+    start: captured.selector.start,
+    end,
+    prefix: captured.selector.prefix,
+    suffix,
+  };
 }
 
 export type BotHighlightJumpTargetResolution =

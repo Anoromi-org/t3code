@@ -6723,7 +6723,7 @@
   "5480cdeb9795f7a1": "Ningún entorno conectado puede añadir un proyecto",
   "abd95723403df0ca": ["Nuevo hilo en ", ["project"]],
   "7ad1ff3a368cfe88": "Nuevo hilo en...",
-  "e8d1ebf8cc9966eb": "Mostrar destacados del bot",
+  "33d05f3492c6c7e5": "Ir al destacado del bot",
   "f7f526abcdb7f032": [
     [
       "count",
@@ -10611,10 +10611,22 @@
   "0e88ab9f5175886c": [["item"], " se soltó en ", ["target"], "."],
   "01c4c228140e4c4d": ["Mover ", ["name"]],
   "f4390357ac525b18": "No se pudieron borrar los destacados",
-  "5e1c0163d802b9ad": "Destacados",
-  "8bcb725402f1e39e": "Destacados",
+  "b8c3848219465477": "Destacados",
+  "6c8c001f431b8e46": "Descartar destacado",
+  "f665f6bbd6d5df82": "Responder al destacado",
+  "e29d774255003ebd": "Destacados",
   "5d752cc831ed7f34": "Destacado anterior",
   "7f2fda0faf157209": "Destacado más reciente",
+  "ffd12de8e016ba63": [
+    "Descartar destacado (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": borrar todos)"
+  ],
+  "9da700c458aabc55": "Citar destacado en el redactor",
+  "4c88597af72da24b": "Responder",
   "5f6e70948d3415ed": "Borrar destacado actual",
   "1f1ded3ff7f121c2": "Borrar todos los destacados",
   "3ed9c97f8d57c3ee": "Detalles del hilo",
@@ -11016,6 +11028,7 @@
   "2eb5dc55455e0d27": "(respuesta vacía)",
   "afe99176d9110617": "Bifurcar desde esta respuesta",
   "11fc20f20336b19a": "Responder a esta respuesta",
+  "f050ea9b5cf352f3": "Descartar destacado",
   "f6958f38dc87c712": "Bifurcar desde esta respuesta",
   "72f8e14b1246d224": "Responder a esta respuesta",
   "b4d65967585aebbc": ["Ir al mensaje: ", ["text"]],
@@ -11491,7 +11504,6 @@
   "782f53e41d8cb118": "Acceso completo",
   "6420d1b544e25bc0": "Permite comandos y ediciones sin preguntar.",
   "f3e628efe079a3fc": [["organization"], " limita los hilos a ", ["mode"], "."],
-  "d66f7228676dd148": "Destacados",
   "d7cb45af5c78b157": "Checkout local o worktree",
   "4a5b2fa42b4f00e5": "Rama y pull request",
   "aa3c0b142e86e0b7": "Cambios",
