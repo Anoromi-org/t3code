@@ -54,6 +54,7 @@ import {
 } from "@t3tools/shared/botTriage";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import * as BotTriageReactor from "./BotTriageReactor.ts";
+import { formatBotWatchWake } from "./botWatchWake.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -5404,4 +5405,628 @@ it.effect(
         Layer.merge(BotTriageReactor.layer, ThreadSearch.layer).pipe(Layer.provideMerge(layerTest)),
       ),
     ),
+);
+
+it.effect(
+  "batches queued bot-watch wakes across threads into one run, prunes immediately on unwatch/ignore/config edits, reconciles stale wakes at drain, and resets working timer on promotion",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const projectId = ProjectId.make("project:bot-watch-batch");
+      const botId = ThreadId.make("thread:bot-watch-batch");
+      const workerA = ThreadId.make("thread:worker-watch-a");
+      const workerB = ThreadId.make("thread:worker-watch-b");
+      const workerC = ThreadId.make("thread:worker-watch-c");
+
+      for (const [id, title] of [
+        [workerA, "irtsc"],
+        [workerB, "irui"],
+        [workerC, "bonk-ir"],
+      ] as const) {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`create-${id}`),
+          threadId: id,
+          projectId,
+          title,
+          branch: null,
+          worktreePath: null,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "user",
+          creationSource: "web",
+        });
+      }
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-bot-watch-batch"),
+        threadId: botId,
+        projectId,
+        title: "Bonsai experiments",
+        branch: null,
+        worktreePath: null,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "user",
+        creationSource: "web",
+        bot: {
+          instructions: "Coordinate experiments.",
+          subscription: { kind: "none" },
+          watchedThreadIds: [workerA, workerB, workerC],
+          ignoredThreadIds: [],
+        },
+      });
+
+      // Simulate an active bot run that started 18h ago.
+      const eighteenHoursAgo = DateTime.makeUnsafe("2026-12-22T06:00:00.000Z");
+      const activeRunId = RunId.make("run:bot-batch:active");
+      const activeProviderThreadId = ProviderThreadId.make("pt:bot-batch:active");
+      const activeNodeId = NodeId.make("node:bot-batch:active");
+      const activeAttemptId = RunAttemptId.make("attempt:bot-batch:active");
+      const activeMsgId = MessageId.make("msg:bot-batch:active");
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("evt:bot-batch:pt"),
+            type: "provider-thread.updated",
+            threadId: botId,
+            providerInstanceId: instanceId,
+            occurredAt: eighteenHoursAgo,
+            payload: {
+              id: activeProviderThreadId,
+              driver: ProviderDriverKind.make("codex"),
+              providerInstanceId: instanceId,
+              providerSessionId: null,
+              appThreadId: botId,
+              ownerNodeId: null,
+              nativeThreadRef: null,
+              nativeConversationHeadRef: null,
+              status: "active",
+              firstRunOrdinal: 1,
+              lastRunOrdinal: 1,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: eighteenHoursAgo,
+              updatedAt: eighteenHoursAgo,
+            },
+          },
+          {
+            id: EventId.make("evt:bot-batch:run"),
+            type: "run.created",
+            threadId: botId,
+            runId: activeRunId,
+            nodeId: activeNodeId,
+            providerInstanceId: instanceId,
+            occurredAt: eighteenHoursAgo,
+            payload: {
+              id: activeRunId,
+              threadId: botId,
+              ordinal: 1,
+              providerInstanceId: instanceId,
+              modelSelection,
+              providerThreadId: activeProviderThreadId,
+              userMessageId: activeMsgId,
+              rootNodeId: activeNodeId,
+              activeAttemptId,
+              status: "running",
+              queuePosition: null,
+              requestedAt: eighteenHoursAgo,
+              startedAt: eighteenHoursAgo,
+              workStartedAt: eighteenHoursAgo,
+              completedAt: null,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          },
+        ],
+      });
+
+      const dispatchBotWake = (
+        key: string,
+        entry: Parameters<typeof formatBotWatchWake>[0][number],
+      ) => {
+        const wake = formatBotWatchWake([entry]);
+        return orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`server:bot-watch:${botId}:${key}`),
+          threadId: botId,
+          messageId: MessageId.make(`message:bot-watch:${botId}:${key}`),
+          text: wake.text,
+          notification: wake.notification,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+        });
+      };
+
+      // Dispatch 4 separate wakes across 3 watched threads while bot is busy.
+      yield* dispatchBotWake("a-1", {
+        sourceThreadId: workerA,
+        sourceProjectId: projectId,
+        sourceThreadTitle: "irtsc",
+        kind: "turn_finished",
+        relationship: "watched",
+        runId: RunId.make("run:a:1"),
+      });
+      yield* dispatchBotWake("a-2", {
+        sourceThreadId: workerA,
+        sourceProjectId: projectId,
+        sourceThreadTitle: "irtsc",
+        kind: "turn_finished",
+        relationship: "watched",
+        runId: RunId.make("run:a:2"),
+      });
+      yield* dispatchBotWake("b-1", {
+        sourceThreadId: workerB,
+        sourceProjectId: projectId,
+        sourceThreadTitle: "irui",
+        kind: "turn_finished",
+        relationship: "watched",
+        runId: RunId.make("run:b:1"),
+      });
+      yield* dispatchBotWake("c-req", {
+        sourceThreadId: workerC,
+        sourceProjectId: projectId,
+        sourceThreadTitle: "bonk-ir",
+        kind: "pending_user_input",
+        relationship: "watched",
+        requestId: RuntimeRequestId.make("req:c:1"),
+      });
+
+      // Must have strictly ONE queued run containing all 3 threads (workerA coalesced to run:a:2).
+      const afterBatch = yield* projections.getThreadProjection(botId);
+      const queuedAfterBatch = afterBatch.runs.filter((run) => run.status === "queued");
+      assert.equal(queuedAfterBatch.length, 1);
+      const batchMsg = afterBatch.messages.find(
+        (msg) => msg.id === queuedAfterBatch[0]!.userMessageId,
+      );
+      assert.isDefined(batchMsg);
+      assert.include(batchMsg!.text, "[Bot watch] 3 watched threads have updates:");
+      assert.include(batchMsg!.text, "run:a:2");
+      assert.notInclude(batchMsg!.text, "run:a:1");
+      assert.include(batchMsg!.text, "run:b:1");
+      assert.include(batchMsg!.text, "req:c:1");
+
+      // Unwatching workerB immediately removes it from the queued batch.
+      yield* orchestrator.dispatch({
+        type: "thread.bot.watchlist.update",
+        commandId: CommandId.make("unwatch-b"),
+        threadId: botId,
+        action: "unwatch",
+        targetThreadId: workerB,
+      });
+      const afterUnwatchB = yield* projections.getThreadProjection(botId);
+      assert.equal(afterUnwatchB.runs.filter((run) => run.status === "queued").length, 1);
+      const msgAfterUnwatchB = afterUnwatchB.messages.find(
+        (msg) => msg.id === queuedAfterBatch[0]!.userMessageId,
+      );
+      assert.include(msgAfterUnwatchB!.text, "[Bot watch] 2 watched threads have updates:");
+      assert.notInclude(msgAfterUnwatchB!.text, "irui");
+      assert.include(msgAfterUnwatchB!.text, "irtsc");
+      assert.include(msgAfterUnwatchB!.text, "bonk-ir");
+
+      // Removing remaining watched threads via thread.bot.set cancels the queued run immediately.
+      yield* orchestrator.dispatch({
+        type: "thread.bot.set",
+        commandId: CommandId.make("clear-watchlist"),
+        threadId: botId,
+        watchedThreadIds: [],
+      });
+      const afterClear = yield* projections.getThreadProjection(botId);
+      assert.equal(afterClear.runs.filter((run) => run.status === "queued").length, 0);
+      assert.equal(
+        afterClear.runs.find((run) => run.id === queuedAfterBatch[0]!.id)?.status,
+        "cancelled",
+      );
+
+      // Re-watch workerA + workerB + workerC, enqueue wakes (including two concurrent pending
+      // requests on workerA where req2 resolves while req1 stays pending), archive workerC, and
+      // convert workerB into a bot -> queue drain must drop archived workerC, bot-converted workerB,
+      // and resolved req2 while delivering workerA's still-pending req1 with a fresh workStartedAt!
+      yield* orchestrator.dispatch({
+        type: "thread.bot.set",
+        commandId: CommandId.make("rewatch-abc"),
+        threadId: botId,
+        watchedThreadIds: [workerA, workerB, workerC],
+      });
+      const req1Id = RuntimeRequestId.make("req:a:concurrent-1");
+      const req2Id = RuntimeRequestId.make("req:a:concurrent-2");
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("evt:worker-a:req1"),
+            type: "runtime-request.updated",
+            threadId: workerA,
+            nodeId: NodeId.make("node:worker-a:req1"),
+            occurredAt: eighteenHoursAgo,
+            payload: {
+              id: req1Id,
+              nodeId: NodeId.make("node:worker-a:req1"),
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "command",
+              status: "pending",
+              responseCapability: { type: "message" },
+              createdAt: eighteenHoursAgo,
+              resolvedAt: null,
+            },
+          },
+          {
+            id: EventId.make("evt:worker-a:req2"),
+            type: "runtime-request.updated",
+            threadId: workerA,
+            nodeId: NodeId.make("node:worker-a:req2"),
+            occurredAt: eighteenHoursAgo,
+            payload: {
+              id: req2Id,
+              nodeId: NodeId.make("node:worker-a:req2"),
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "user_input",
+              status: "pending",
+              responseCapability: { type: "message" },
+              createdAt: eighteenHoursAgo,
+              resolvedAt: null,
+            },
+          },
+        ],
+      });
+      yield* dispatchBotWake("a-req1", {
+        sourceThreadId: workerA,
+        sourceProjectId: projectId,
+        sourceThreadTitle: "irtsc",
+        kind: "pending_approval",
+        relationship: "watched",
+        requestId: req1Id,
+      });
+      yield* dispatchBotWake("a-req2", {
+        sourceThreadId: workerA,
+        sourceProjectId: projectId,
+        sourceThreadTitle: "irtsc",
+        kind: "pending_user_input",
+        relationship: "watched",
+        requestId: req2Id,
+      });
+      yield* dispatchBotWake("b-bot", {
+        sourceThreadId: workerB,
+        sourceProjectId: projectId,
+        sourceThreadTitle: "irui",
+        kind: "turn_finished",
+        relationship: "watched",
+        runId: RunId.make("run:b:2"),
+      });
+      yield* dispatchBotWake("c-2", {
+        sourceThreadId: workerC,
+        sourceProjectId: projectId,
+        sourceThreadTitle: "bonk-ir",
+        kind: "turn_finished",
+        relationship: "watched",
+        runId: RunId.make("run:c:2"),
+      });
+      // Resolve req2 before drain while req1 stays pending; archive workerC; convert workerB to a bot.
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("evt:worker-a:req2-resolved"),
+            type: "runtime-request.updated",
+            threadId: workerA,
+            nodeId: NodeId.make("node:worker-a:req2"),
+            occurredAt: eighteenHoursAgo,
+            payload: {
+              id: req2Id,
+              nodeId: NodeId.make("node:worker-a:req2"),
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "user_input",
+              status: "resolved",
+              responseCapability: { type: "message" },
+              createdAt: eighteenHoursAgo,
+              resolvedAt: eighteenHoursAgo,
+            },
+          },
+        ],
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.bot.set",
+        commandId: CommandId.make("convert-b-to-bot"),
+        threadId: workerB,
+        instructions: "Now a bot.",
+        subscription: { kind: "none" },
+        watchedThreadIds: [],
+        ignoredThreadIds: [],
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive-c"),
+        threadId: workerC,
+      });
+
+      const queuedBeforeDrain = (yield* projections.getThreadProjection(botId)).runs.find(
+        (run) => run.status === "queued",
+      );
+      assert.isDefined(queuedBeforeDrain);
+
+      // Complete active run and advance test clock so drain happens well after eighteenHoursAgo.
+      yield* TestClock.setTime(
+        DateTime.toEpochMillis(DateTime.makeUnsafe("2026-12-23T00:30:00.000Z")),
+      );
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("evt:bot-batch:run-complete"),
+            type: "run.updated",
+            threadId: botId,
+            runId: activeRunId,
+            nodeId: activeNodeId,
+            providerInstanceId: instanceId,
+            occurredAt: DateTime.makeUnsafe("2026-12-23T00:30:00.000Z"),
+            payload: {
+              ...(yield* projections.getThreadProjection(botId)).runs.find(
+                (run) => run.id === activeRunId,
+              )!,
+              status: "completed",
+              completedAt: DateTime.makeUnsafe("2026-12-23T00:30:00.000Z"),
+            },
+          },
+        ],
+      });
+
+      // Trigger queue drain via queue.resume (the same startNextQueuedRun path run completion / startup uses).
+      yield* orchestrator.dispatch({
+        type: "queue.resume",
+        commandId: CommandId.make("drain-after-archive"),
+        threadId: botId,
+      });
+
+      const afterDrain = yield* projections.getThreadProjection(botId);
+      const startedRun = afterDrain.runs.find((run) => run.id === queuedBeforeDrain!.id);
+      assert.isDefined(startedRun);
+      assert.equal(startedRun!.status, "starting");
+      // workStartedAt must be fresh (~2026-12-23T00:30Z), NOT chained to 18h-old active run!
+      assert.isDefined(startedRun!.workStartedAt);
+      assert.equal(
+        DateTime.toEpochMillis(startedRun!.workStartedAt!),
+        DateTime.toEpochMillis(DateTime.makeUnsafe("2026-12-23T00:30:00.000Z")),
+      );
+      const startedMsg = afterDrain.messages.find((msg) => msg.id === startedRun!.userMessageId);
+      assert.include(startedMsg!.text, "irtsc");
+      assert.include(startedMsg!.text, req1Id);
+      assert.notInclude(startedMsg!.text, req2Id);
+      assert.notInclude(startedMsg!.text, "irui");
+      assert.notInclude(startedMsg!.text, "bonk-ir");
+
+      const shell = yield* projections.getThreadShell(botId);
+      assert.isNotNull(shell?.activityRunStartedAt);
+      assert.equal(
+        DateTime.toEpochMillis(shell!.activityRunStartedAt!),
+        DateTime.toEpochMillis(DateTime.makeUnsafe("2026-12-23T00:30:00.000Z")),
+      );
+    }).pipe(Effect.provide(makeTestLayer())),
+);
+
+it.effect(
+  "reconciles a pre-upgrade multi-run legacy bot-watch backlog on queue drain, cancelling unwatched runs with zero LLM starts",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const projectId = ProjectId.make("project:bot-legacy-backlog");
+      const botId = ThreadId.make("thread:bot-legacy-backlog");
+      const unwatchedWorker = ThreadId.make("thread:worker-legacy-unwatched");
+      const watchedWorker = ThreadId.make("thread:worker-legacy-watched");
+
+      for (const [id, title] of [
+        [unwatchedWorker, "irtsc"],
+        [watchedWorker, "irui"],
+      ] as const) {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`create-${id}`),
+          threadId: id,
+          projectId,
+          title,
+          branch: null,
+          worktreePath: null,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "user",
+          creationSource: "web",
+        });
+      }
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-bot-legacy"),
+        threadId: botId,
+        projectId,
+        title: "Bonsai experiments",
+        branch: null,
+        worktreePath: null,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "user",
+        creationSource: "web",
+        bot: {
+          instructions: "",
+          subscription: { kind: "none" },
+          watchedThreadIds: [],
+          ignoredThreadIds: [],
+        },
+      });
+
+      const oldAt = DateTime.makeUnsafe("2026-12-22T08:52:00.000Z");
+      const ptId = ProviderThreadId.make("pt:bot-legacy");
+      const makeLegacyQueuedEvents = (
+        ordinal: number,
+        targetId: ThreadId,
+        targetTitle: string,
+        sourceRun: string,
+      ): ReadonlyArray<OrchestrationV2DomainEvent> => {
+        const runId = RunId.make(`run:bot-legacy:${ordinal}`);
+        const nodeId = NodeId.make(`node:bot-legacy:${ordinal}`);
+        const attemptId = RunAttemptId.make(`attempt:bot-legacy:${ordinal}`);
+        const msgId = MessageId.make(`message:bot-watch:${botId}:run:${sourceRun}:completed`);
+        return [
+          {
+            id: EventId.make(`evt:legacy:run:${ordinal}`),
+            type: "run.created",
+            threadId: botId,
+            runId,
+            nodeId,
+            providerInstanceId: instanceId,
+            occurredAt: oldAt,
+            payload: {
+              id: runId,
+              threadId: botId,
+              ordinal,
+              providerInstanceId: instanceId,
+              modelSelection,
+              providerThreadId: ptId,
+              userMessageId: msgId,
+              rootNodeId: nodeId,
+              activeAttemptId: attemptId,
+              status: "queued",
+              queuePosition: ordinal,
+              requestedAt: oldAt,
+              startedAt: null,
+              completedAt: null,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          },
+          {
+            id: EventId.make(`evt:legacy:attempt:${ordinal}`),
+            type: "run-attempt.created",
+            threadId: botId,
+            runId,
+            nodeId,
+            providerInstanceId: instanceId,
+            occurredAt: oldAt,
+            payload: {
+              id: attemptId,
+              runId,
+              attemptOrdinal: 1,
+              rootNodeId: nodeId,
+              providerInstanceId: instanceId,
+              providerThreadId: ptId,
+              providerTurnId: null,
+              reason: "initial",
+              status: "pending",
+              startedAt: null,
+              completedAt: null,
+            },
+          },
+          {
+            id: EventId.make(`evt:legacy:node:${ordinal}`),
+            type: "node.updated",
+            threadId: botId,
+            runId,
+            nodeId,
+            providerInstanceId: instanceId,
+            occurredAt: oldAt,
+            payload: {
+              id: nodeId,
+              threadId: botId,
+              runId,
+              parentNodeId: null,
+              rootNodeId: nodeId,
+              kind: "root_turn",
+              status: "pending",
+              countsForRun: true,
+              providerThreadId: ptId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt: null,
+              completedAt: null,
+            },
+          },
+          {
+            id: EventId.make(`evt:legacy:msg:${ordinal}`),
+            type: "message.updated",
+            threadId: botId,
+            runId,
+            nodeId,
+            providerInstanceId: instanceId,
+            occurredAt: oldAt,
+            payload: {
+              id: msgId,
+              threadId: botId,
+              runId,
+              nodeId,
+              role: "user",
+              text: `[Bot watch] Thread "${targetId}" finished a turn (run ${sourceRun}). Title: "${targetTitle}" (threadId: ${targetId}, projectId: ${projectId}). This thread is on your waiting list. Read it with t3_thread_read if needed.`,
+              attachments: [],
+              streaming: false,
+              createdBy: "agent",
+              creationSource: "server",
+              createdAt: oldAt,
+              updatedAt: oldAt,
+              notification: {
+                source: { kind: "monitor" },
+                outcome: "updated",
+                summary: `${targetTitle}: Thread finished a turn`,
+              },
+            },
+          },
+        ];
+      };
+
+      // Seed 3 legacy queued wakes for unwatched threads (simulating pre-upgrade DB backlog after reboot).
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("evt:legacy:pt"),
+            type: "provider-thread.updated",
+            threadId: botId,
+            providerInstanceId: instanceId,
+            occurredAt: oldAt,
+            payload: {
+              id: ptId,
+              driver: ProviderDriverKind.make("codex"),
+              providerInstanceId: instanceId,
+              providerSessionId: null,
+              appThreadId: botId,
+              ownerNodeId: null,
+              nativeThreadRef: null,
+              nativeConversationHeadRef: null,
+              status: "idle",
+              firstRunOrdinal: 1,
+              lastRunOrdinal: 1,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: oldAt,
+              updatedAt: oldAt,
+            },
+          },
+          ...makeLegacyQueuedEvents(1, unwatchedWorker, "irtsc", "run:irtsc:6"),
+          ...makeLegacyQueuedEvents(2, unwatchedWorker, "irtsc", "run:irtsc:7"),
+          ...makeLegacyQueuedEvents(3, watchedWorker, "irui", "run:irui:34"),
+        ],
+      });
+
+      // All 3 target threads that are NOT watched by bot -> queue.resume cancels all 3 with ZERO starts!
+      yield* orchestrator.dispatch({
+        type: "queue.resume",
+        commandId: CommandId.make("resume-legacy-all-stale"),
+        threadId: botId,
+      });
+
+      const afterResume = yield* projections.getThreadProjection(botId);
+      assert.equal(afterResume.runs.filter((run) => run.status === "cancelled").length, 3);
+      assert.equal(
+        afterResume.runs.filter((run) => run.status === "starting" || run.status === "running")
+          .length,
+        0,
+      );
+    }).pipe(Effect.provide(makeTestLayer())),
 );
