@@ -168,8 +168,8 @@ Read the matching doc before changing code in that area; code review enforces th
 - Full-repo `vp fmt --check`, `vp lint`, and `vp run typecheck` are fork-final verification only,
   run when a maintainer explicitly asks for it.
 - Read and apply `.agents/uncodixify/AGENTS.md` before frontend design decisions.
-- Run `codex review` after changes and resolve valid findings. Never invoke `codex review` from
-  inside an active review.
+- Run the `review-loop` skill (`.agents/skills/review-loop/SKILL.md`) after changes and resolve
+  valid findings. Never invoke a nested review loop from inside an active review.
 
 ## Fork rebase work
 
