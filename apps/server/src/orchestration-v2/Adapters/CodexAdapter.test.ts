@@ -655,6 +655,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     readonly attachmentsDir?: string;
     readonly runtimePolicy?: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>;
     readonly ensureThread?: boolean;
+    readonly probeLinuxKeyringLock?: CodexAdapter.CodexAdapterOptions["probeLinuxKeyringLock"];
   } = {},
 ) {
   const scenario = options.scenario ?? "codex-test";
@@ -704,6 +705,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
       Effect.sync(() => {
         commandStopWatchers.push(watcher);
       }),
+    probeLinuxKeyringLock: options.probeLinuxKeyringLock ?? Effect.succeed("unavailable"),
   });
   const harness = yield* AdapterHarness.open(adapter, {
     threadId: ThreadId.make(`thread-${scenario}`),
@@ -841,15 +843,22 @@ describe("CodexAdapter session lifecycle & initialize", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  const failedOnDeadline = (exit: Exit.Exit<unknown, unknown>): boolean => {
-    if (!Exit.isFailure(exit)) return false;
+  const unresponsiveCause = (exit: Exit.Exit<unknown, unknown>): Error | undefined => {
+    if (!Exit.isFailure(exit)) return undefined;
     let error: unknown = Cause.squash(exit.cause);
     while (Predicate.hasProperty(error, "cause")) {
-      if (Predicate.isTagged(error, "CodexAppServerUnresponsiveError")) return true;
+      if (Predicate.isTagged(error, "CodexAppServerUnresponsiveError") && error instanceof Error) {
+        return error;
+      }
       error = error.cause;
     }
-    return Predicate.isTagged(error, "CodexAppServerUnresponsiveError");
+    return Predicate.isTagged(error, "CodexAppServerUnresponsiveError") && error instanceof Error
+      ? error
+      : undefined;
   };
+
+  const failedOnDeadline = (exit: Exit.Exit<unknown, unknown>): boolean =>
+    unresponsiveCause(exit) !== undefined;
 
   // regression: #24300 a wedged shared app-server left thread/start pending and stayed ready
   it.effect("fails and retires a shared app-server that never answers thread/start", () =>
@@ -925,6 +934,253 @@ describe("CodexAdapter session lifecycle & initialize", () => {
         yield* TestClock.adjust("5 minutes");
         const settled = yield* Fiber.join(outcome);
         assert.isTrue(Option.isSome(settled) && failedOnDeadline(settled.value));
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["thread/start", "thread/resume"] as const)(
+    "fails fast with a locked-keyring diagnostic when %s stalls on a locked Linux keyring",
+    (stalledMethod) =>
+      Effect.gen(function* () {
+        const sent = yield* Deferred.make<void>();
+        const { harness, thread } = yield* openCodexHarness({
+          scenario: `keyring-locked-${stalledMethod}`,
+          ensureThread: stalledMethod === "thread/resume",
+          probeLinuxKeyringLock: Effect.succeed("locked"),
+          client: {
+            onRequest: (method, _params, _ctrl, fallback) => {
+              if (method === "config/read") {
+                return Effect.succeed({
+                  config: {
+                    mcp_servers: {
+                      remote: { url: "https://mcp.example.com/v1/mcp" },
+                    },
+                  },
+                  origins: {},
+                  layers: null,
+                });
+              }
+              return method === stalledMethod
+                ? Deferred.succeed(sent, undefined).pipe(Effect.andThen(Effect.never))
+                : fallback();
+            },
+          },
+        });
+        const operation =
+          stalledMethod === "thread/start"
+            ? harness
+                .ensureThread({ threadId: ThreadId.make("thread-keyring-locked") })
+                .pipe(Effect.asVoid)
+            : harness.session
+                .resumeThread({
+                  providerThread: thread.currentProviderThread(),
+                  modelSelection: CODEX_TEST_MODEL_SELECTION,
+                  runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+                })
+                .pipe(Effect.asVoid);
+        const fiber = yield* operation.pipe(
+          Effect.exit,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.await(sent);
+        // Must fail at the short stall threshold (12s), well before the 2-minute deadline.
+        yield* TestClock.adjust("12 seconds");
+
+        const exit = yield* Fiber.join(fiber);
+        const unresponsive = unresponsiveCause(exit);
+        assert.isDefined(unresponsive);
+        assert.include(unresponsive.message, stalledMethod);
+        assert.include(unresponsive.message, "org.freedesktop.secrets");
+        assert.include(unresponsive.message, 'mcp_oauth_credentials_store = "file"');
+        assert.include(unresponsive.message, "~/.codex/config.toml");
+
+        const retired = yield* harness.awaitStreamExit();
+        assert.isTrue(Exit.isFailure(retired));
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["unlocked", "unavailable"] as const)(
+    "preserves normal 2-minute behavior when thread/start stalls and Linux keyring is %s",
+    (keyringState) =>
+      Effect.gen(function* () {
+        const sent = yield* Deferred.make<void>();
+        const probed = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const { harness } = yield* openCodexHarness({
+          scenario: `keyring-${keyringState}-slow-start`,
+          ensureThread: false,
+          probeLinuxKeyringLock: Deferred.succeed(probed, undefined).pipe(Effect.as(keyringState)),
+          client: {
+            onRequest: (method, _params, _ctrl, fallback) => {
+              if (method === "config/read") {
+                return Effect.succeed({
+                  config: {
+                    mcp_servers: {
+                      remote: { url: "https://mcp.example.com/v1/mcp" },
+                    },
+                  },
+                  origins: {},
+                  layers: null,
+                });
+              }
+              return method === "thread/start"
+                ? Deferred.succeed(sent, undefined).pipe(
+                    Effect.andThen(Deferred.await(release)),
+                    Effect.andThen(fallback()),
+                  )
+                : fallback();
+            },
+          },
+        });
+        const fiber = yield* harness
+          .ensureThread({ threadId: ThreadId.make(`thread-slow-${keyringState}`) })
+          .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(sent);
+        yield* TestClock.adjust("15 seconds");
+        yield* Deferred.await(probed);
+        assert.isUndefined(fiber.pollUnsafe());
+
+        yield* Deferred.succeed(release, undefined);
+        const slowSuccess = yield* Fiber.join(fiber);
+        assert.isTrue(Exit.isSuccess(slowSuccess));
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "preserves the standard 2-minute timeout message when thread/start hangs with an unlocked keyring",
+    () =>
+      Effect.gen(function* () {
+        const sent = yield* Deferred.make<void>();
+        const { harness } = yield* openCodexHarness({
+          scenario: "keyring-unlocked-full-timeout",
+          ensureThread: false,
+          probeLinuxKeyringLock: Effect.succeed("unlocked"),
+          client: {
+            onRequest: (method, _params, _ctrl, fallback) =>
+              method === "thread/start"
+                ? Deferred.succeed(sent, undefined).pipe(Effect.andThen(Effect.never))
+                : fallback(),
+          },
+        });
+        const fiber = yield* harness
+          .ensureThread({ threadId: ThreadId.make("thread-unlocked-timeout") })
+          .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(sent);
+        yield* TestClock.adjust("2 minutes");
+
+        const exit = yield* Fiber.join(fiber);
+        const unresponsive = unresponsiveCause(exit);
+        assert.isDefined(unresponsive);
+        assert.equal(
+          unresponsive.message,
+          "Codex app-server did not answer thread/start within 2 minutes.",
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "skips locked-keyring fast-fail when Codex config sets mcp_oauth_credentials_store to file",
+    () =>
+      Effect.gen(function* () {
+        const sent = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let probeCalls = 0;
+        const { harness } = yield* openCodexHarness({
+          scenario: "keyring-file-store-no-false-positive",
+          ensureThread: false,
+          probeLinuxKeyringLock: Effect.sync(() => {
+            probeCalls += 1;
+            return "locked" as const;
+          }),
+          client: {
+            onRequest: (method, _params, _ctrl, fallback) => {
+              if (method === "config/read") {
+                return Effect.succeed({
+                  config: {
+                    mcp_oauth_credentials_store: "file",
+                    mcp_servers: {
+                      remote: { url: "https://mcp.example.com/v1/mcp" },
+                    },
+                  },
+                  origins: {},
+                  layers: null,
+                });
+              }
+              if (method === "thread/start") {
+                return Deferred.succeed(sent, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.andThen(fallback()),
+                );
+              }
+              return fallback();
+            },
+          },
+        });
+        const fiber = yield* harness
+          .ensureThread({ threadId: ThreadId.make("thread-file-store") })
+          .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(sent);
+        yield* TestClock.adjust("15 seconds");
+        assert.isUndefined(fiber.pollUnsafe());
+        assert.equal(probeCalls, 0);
+
+        yield* Deferred.succeed(release, undefined);
+        const exit = yield* Fiber.join(fiber);
+        assert.isTrue(Exit.isSuccess(exit));
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "skips locked-keyring fast-fail when no OAuth-capable HTTP MCP server is configured",
+    () =>
+      Effect.gen(function* () {
+        const sent = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let probeCalls = 0;
+        const { harness } = yield* openCodexHarness({
+          scenario: "keyring-no-oauth-mcp-no-false-positive",
+          ensureThread: false,
+          probeLinuxKeyringLock: Effect.sync(() => {
+            probeCalls += 1;
+            return "locked" as const;
+          }),
+          client: {
+            onRequest: (method, _params, _ctrl, fallback) => {
+              if (method === "config/read") {
+                return Effect.succeed({
+                  config: {
+                    mcp_servers: {
+                      local: { command: "npx" },
+                      tokenAuth: {
+                        url: "https://mcp.example.com/v1/mcp",
+                        bearer_token_env_var: "MCP_TOKEN",
+                      },
+                    },
+                  },
+                  origins: {},
+                  layers: null,
+                });
+              }
+              if (method === "thread/start") {
+                return Deferred.succeed(sent, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.andThen(fallback()),
+                );
+              }
+              return fallback();
+            },
+          },
+        });
+        const fiber = yield* harness
+          .ensureThread({ threadId: ThreadId.make("thread-no-oauth-mcp") })
+          .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(sent);
+        yield* TestClock.adjust("15 seconds");
+        assert.isUndefined(fiber.pollUnsafe());
+        assert.equal(probeCalls, 0);
+
+        yield* Deferred.succeed(release, undefined);
+        const exit = yield* Fiber.join(fiber);
+        assert.isTrue(Exit.isSuccess(exit));
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });

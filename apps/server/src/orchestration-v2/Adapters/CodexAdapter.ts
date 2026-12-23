@@ -70,6 +70,10 @@ import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  probeLinuxKeyringLockState,
+  type LinuxKeyringLockState,
+} from "@t3tools/shared/linuxSecretService";
+import {
   COMPUTER_USE_TOOL_SOURCE,
   dynamicToolSurface,
   dynamicToolTitle,
@@ -681,15 +685,104 @@ function codexMcpToolOutput(
 const MCP_APP_CAPTURE_TIMEOUT = "20 seconds";
 // Session setup and turn start requests answer promptly; silence this long means a wedged app-server.
 const CODEX_APP_SERVER_REQUEST_DEADLINE = "2 minutes";
+// Codex session setup can hang in org.freedesktop.secrets when the Linux keyring is locked;
+// probe after a brief stall so locked keyrings fail fast without false-positiving slow starts.
+const CODEX_KEYRING_STALL_PROBE_DELAY = "12 seconds";
+
+function hasAuthorizationHeaderMap(headers: unknown): boolean {
+  return (
+    headers !== null &&
+    typeof headers === "object" &&
+    Object.keys(headers).some((header) => header.toLowerCase() === "authorization")
+  );
+}
+
+function hasOAuthCapableHttpMcpServer(
+  mcpServers: unknown,
+  excludedServers: ReadonlySet<string> | undefined,
+): boolean {
+  if (mcpServers === null || typeof mcpServers !== "object") return false;
+  for (const [name, server] of Object.entries(mcpServers)) {
+    if (name.includes(".") || server === null || typeof server !== "object") continue;
+    if (excludedServers?.has(name)) continue;
+    if (Reflect.get(server, "enabled") === false) continue;
+    if (typeof Reflect.get(server, "url") !== "string") continue;
+    const bearerEnv = Reflect.get(server, "bearer_token_env_var");
+    if (typeof bearerEnv === "string" && bearerEnv.trim().length > 0) continue;
+    if (
+      hasAuthorizationHeaderMap(Reflect.get(server, "http_headers")) ||
+      hasAuthorizationHeaderMap(Reflect.get(server, "env_http_headers"))
+    ) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function codexMcpKeyringPolicy(config: { readonly [x: string]: Schema.Json } | undefined): {
+  readonly storeUsesKeyring: boolean;
+  readonly configLoaded: boolean;
+  readonly mcpServers: unknown;
+} {
+  if (config === undefined) {
+    return { storeUsesKeyring: true, configLoaded: false, mcpServers: undefined };
+  }
+  const store = config["mcp_oauth_credentials_store"];
+  if (typeof store === "string") {
+    const normalized = store.trim().toLowerCase();
+    if (normalized === "file" || normalized === "ephemeral") {
+      return { storeUsesKeyring: false, configLoaded: true, mcpServers: config.mcp_servers };
+    }
+  }
+  return { storeUsesKeyring: true, configLoaded: true, mcpServers: config.mcp_servers };
+}
+
+function hasOAuthCapableUserToolServer(servers: ReadonlyArray<ResolvedMcpServer>): boolean {
+  return servers.some(
+    (server) =>
+      server.transport.type !== "stdio" &&
+      (server.transport.oauth !== undefined ||
+        !Object.keys(mcpServerVariableRecord(server.transport.headers)).some(
+          (header) => header.toLowerCase() === "authorization",
+        )),
+  );
+}
+
+function canFastFailCodexOnLockedKeyring(
+  policy: ReturnType<typeof codexMcpKeyringPolicy>,
+  mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
+): boolean {
+  if (!policy.configLoaded || !policy.storeUsesKeyring) return false;
+  const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+  if (mcpSession !== undefined && hasOAuthCapableUserToolServer(tools.servers)) return true;
+  const excludedServers = new Set(tools.disabledAgentMcpServers ?? []);
+  if (mcpSession !== undefined) {
+    excludedServers.add(CODEX_T3_MCP_SERVER);
+    excludedServers.add(CODEX_T3_DIRECT_MCP_SERVER);
+    for (const server of tools.servers) {
+      excludedServers.add(server.name);
+    }
+  }
+  return hasOAuthCapableHttpMcpServer(policy.mcpServers, excludedServers);
+}
 
 class CodexAppServerUnresponsiveError extends Schema.TaggedError<CodexAppServerUnresponsiveError>()(
   "CodexAppServerUnresponsiveError",
-  { method: Schema.String },
+  {
+    method: Schema.String,
+    linuxKeyringLocked: Schema.optional(Schema.Boolean),
+  },
 ) {
   override get message() {
+    if (this.linuxKeyringLocked) {
+      return `Codex app-server stalled during ${this.method} because the Linux login keyring (org.freedesktop.secrets) is locked and blocking Codex MCP credential lookup. Unlock the keyring, or set \`mcp_oauth_credentials_store = "file"\` in \`~/.codex/config.toml\`, then retry.`;
+    }
     return `Codex app-server did not answer ${this.method} within ${CODEX_APP_SERVER_REQUEST_DEADLINE}.`;
   }
 }
+
+const isCodexAppServerUnresponsiveError = Schema.is(CodexAppServerUnresponsiveError);
 
 class CodexAppServerRetiredError extends Schema.TaggedError<CodexAppServerRetiredError>()(
   "CodexAppServerRetiredError",
@@ -2441,12 +2534,15 @@ export interface CodexAdapterOptions {
   };
   /** Omitting this reports a command the user stopped as one that finished by itself. */
   readonly watchCommandStops?: PortScanner.PortDiscovery["Service"]["watchAgentCommandStops"];
+  /** Overrides the Linux Secret Service locked-keyring diagnostic probe (mainly for tests). */
+  readonly probeLinuxKeyringLock?: Effect.Effect<LinuxKeyringLockState>;
 }
 
 export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
   adapterOptions: CodexAdapterOptions,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
   // The elicitation handler shows T3 Code's own requests and passes on the person's answer to each.
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
@@ -2491,16 +2587,24 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     }),
                 ),
               );
+        const sessionEnvironment = resolvedRuntime?.environment ?? adapterOptions.environment;
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
           settings: resolvedRuntime?.config ?? adapterOptions.settings,
-          environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+          environment: sessionEnvironment,
         });
+        const probeKeyringLock =
+          adapterOptions.probeLinuxKeyringLock ??
+          probeLinuxKeyringLockState({
+            environment: sessionEnvironment,
+            fileSystem,
+            ...(Option.isSome(spawner) ? { spawner: spawner.value } : {}),
+          });
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
-        const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
+        const codexZone = codexTimeZone(sessionEnvironment);
         const additionalContextByThread = yield* Ref.make(
           new Map<string, NonNullable<CodexTurnStartParams["additionalContext"]>>(),
         );
@@ -2641,21 +2745,95 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           retired ? Effect.fail(new CodexAppServerRetiredError()) : Effect.void,
         );
         yield* client.awaitTermination.pipe(Effect.catch(retireAppServer), Effect.forkScoped);
+        const activeTurns = yield* Ref.make(new Map<string, ActiveCodexTurnContext>());
+        const pendingRootTurns = yield* Ref.make(
+          new Map<
+            string,
+            {
+              readonly turnInput: ProviderAdapter.ProviderAdapterTurnInput;
+              readonly hasPrompt?: boolean;
+              readonly startSent?: boolean;
+            }
+          >(),
+        );
+        const inFlightThreadLoads = yield* Ref.make(0);
+        const withKeyringStallCheck =
+          (method: string, enabled: boolean) =>
+          <A, E, R>(
+            effect: Effect.Effect<A, E, R>,
+          ): Effect.Effect<A, E | CodexAppServerUnresponsiveError, R> =>
+            Effect.acquireUseRelease(
+              Ref.update(inFlightThreadLoads, (count) => count + 1),
+              () =>
+                enabled
+                  ? Effect.scoped(
+                      Effect.gen(function* () {
+                        const fiber = yield* Effect.forkScoped(effect, { startImmediately: true });
+                        const fast = yield* Fiber.join(fiber).pipe(
+                          Effect.timeoutOption(CODEX_KEYRING_STALL_PROBE_DELAY),
+                        );
+                        if (Option.isSome(fast)) return fast.value;
+                        return yield* Effect.raceFirst(
+                          Fiber.join(fiber),
+                          probeKeyringLock.pipe(
+                            Effect.flatMap((state) =>
+                              state === "locked"
+                                ? Effect.fail(
+                                    new CodexAppServerUnresponsiveError({
+                                      method,
+                                      linuxKeyringLocked: true,
+                                    }),
+                                  )
+                                : Effect.never,
+                            ),
+                          ),
+                        );
+                      }),
+                    )
+                  : effect,
+              () => Ref.update(inFlightThreadLoads, (count) => Math.max(0, count - 1)),
+            ).pipe(
+              Effect.tapError((error) =>
+                isCodexAppServerUnresponsiveError(error) && error.linuxKeyringLocked === true
+                  ? // Only retire the shared app-server on a fast stall fail when no other turn or thread load is in flight.
+                    Effect.all([
+                      Ref.get(activeTurns),
+                      Ref.get(pendingRootTurns),
+                      Ref.get(inFlightThreadLoads),
+                    ]).pipe(
+                      Effect.flatMap(([turns, pending, loads]) =>
+                        turns.size === 0 && pending.size === 0 && loads === 0
+                          ? retireAppServer(error)
+                          : Effect.void,
+                      ),
+                    )
+                  : Effect.void,
+              ),
+            );
         // The outcome of an unanswered request is unknown, so it fails rather than retries.
         const withAppServerDeadline =
-          (method: string) =>
+          (method: string, options?: { readonly diagnoseLinuxKeyringOnTimeout?: () => boolean }) =>
           <A, E, R>(effect: Effect.Effect<A, E, R>) =>
             effect.pipe(
               Effect.timeoutOrElse({
                 duration: CODEX_APP_SERVER_REQUEST_DEADLINE,
-                orElse: () => {
-                  const error = new CodexAppServerUnresponsiveError({ method });
-                  return retireAppServer(error).pipe(Effect.andThen(Effect.fail(error)));
-                },
+                orElse: () =>
+                  (options?.diagnoseLinuxKeyringOnTimeout?.() === true
+                    ? probeKeyringLock
+                    : Effect.succeed("unavailable" as const)
+                  ).pipe(
+                    Effect.flatMap((state) => {
+                      const error = new CodexAppServerUnresponsiveError({
+                        method,
+                        ...(state === "locked" ? { linuxKeyringLocked: true } : {}),
+                      });
+                      return retireAppServer(error).pipe(Effect.andThen(Effect.fail(error)));
+                    }),
+                  ),
               }),
             );
         // Read per thread: a workspace's project config can add its own servers.
-        const readMcpServerNames = (cwd: string | null | undefined) =>
+        const readMcpStartupConfig = (cwd: string | null | undefined) =>
           ensureInitialized.pipe(
             Effect.andThen(
               client.request("config/read", {
@@ -2663,14 +2841,22 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 includeLayers: false,
               }),
             ),
-            Effect.map((response) => codexMcpServerNames(response.config.mcp_servers)),
+            Effect.map((response) => ({
+              mcpServerNames: codexMcpServerNames(response.config.mcp_servers),
+              keyringPolicy: codexMcpKeyringPolicy(response.config),
+            })),
             Effect.catch(() =>
               Effect.logDebug("Codex config read failed.").pipe(
-                Effect.as(NO_CODEX_MCP_SERVER_NAMES),
+                Effect.as({
+                  mcpServerNames: NO_CODEX_MCP_SERVER_NAMES,
+                  keyringPolicy: codexMcpKeyringPolicy(undefined),
+                }),
               ),
             ),
             withAppServerDeadline("config/read"),
           );
+        const readMcpServerNames = (cwd: string | null | undefined) =>
+          readMcpStartupConfig(cwd).pipe(Effect.map((config) => config.mcpServerNames));
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -2683,7 +2869,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const limitedTurnItems = yield* Ref.make(
           new Map<ProviderThreadId, Extract<OrchestrationV2TurnItem, { type: "error" }>>(),
         );
-        const activeTurns = yield* Ref.make(new Map<string, ActiveCodexTurnContext>());
         // Codex reports MCP startup on thread start, usually before the turn context exists.
         const pendingMcpStartup = new Map<string, Map<string, boolean | null>>();
         // By server name: the shared app-server signs a server in for every thread at once.
@@ -2715,16 +2900,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             context.nativeTurnId,
           ).hasSubagents = true;
         };
-        const pendingRootTurns = yield* Ref.make(
-          new Map<
-            string,
-            {
-              readonly turnInput: ProviderAdapter.ProviderAdapterTurnInput;
-              readonly hasPrompt?: boolean;
-              readonly startSent?: boolean;
-            }
-          >(),
-        );
         const turnWaiters = yield* Ref.make(new Map<string, Deferred.Deferred<void, never>>());
         const subagentThreads = yield* Ref.make(new Map<string, CodexSubagentThreadContext>());
         const subagentSelections = new Map<string, Omit<ModelSelection, "instanceId">>();
@@ -8873,8 +9048,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           threadId: string,
           mcpServerNames: CodexMcpServerNames,
           params: Record<string, unknown> & ReturnType<typeof codexThreadRuntimeParams>,
+          options: { readonly probeLinuxKeyring: boolean },
         ) {
-          const resume = client.raw.request("thread/resume", { threadId, ...params });
+          const resume = client.raw
+            .request("thread/resume", { threadId, ...params })
+            .pipe(withKeyringStallCheck("thread/resume", options.probeLinuxKeyring));
           return yield* resume.pipe(
             Effect.catchTags({
               CodexAppServerRequestError: (cause) => {
@@ -8893,6 +9071,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }
                 return Effect.fail(cause);
               },
+            }),
+            withAppServerDeadline("thread/resume", {
+              diagnoseLinuxKeyringOnTimeout: () => options.probeLinuxKeyring,
             }),
             Effect.tap(() =>
               Effect.sync(() =>
@@ -8999,16 +9180,26 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               // Like withLoadedThread, resume with the thread's saved model and cwd.
               yield* unsubscribeNativeThread(threadId);
               loadedConfig.delete(threadId);
-              yield* resumeNativeThread(threadId, mcpServerNames, {
-                excludeTurns: true,
-                ...codexThreadRuntimeParams({
-                  backgroundCompaction: asyncCompaction,
-                  threadId: turnInput.threadId,
-                  mcpSession,
-                  mcpServerNames,
-                  reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
-                }),
-              }).pipe(withAppServerDeadline("thread/resume"));
+              yield* resumeNativeThread(
+                threadId,
+                mcpServerNames,
+                {
+                  excludeTurns: true,
+                  ...codexThreadRuntimeParams({
+                    backgroundCompaction: asyncCompaction,
+                    threadId: turnInput.threadId,
+                    mcpSession,
+                    mcpServerNames,
+                    reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
+                  }),
+                },
+                {
+                  probeLinuxKeyring: canFastFailCodexOnLockedKeyring(
+                    codexMcpKeyringPolicy(config),
+                    mcpSession,
+                  ),
+                },
+              );
             }
             const turnStartParams = yield* buildCodexTurnStartParams({
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
@@ -9444,20 +9635,31 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   Effect.map(({ cwd }) => cwd),
                   Effect.orElseSucceed(() => undefined),
                   withAppServerDeadline("thread/read"),
-                  Effect.flatMap(readMcpServerNames),
+                  Effect.flatMap(readMcpStartupConfig),
                 ),
                 backgroundCompactionEnabled,
               ]).pipe(
-                Effect.flatMap(([mcpSession, mcpServerNames, backgroundCompaction]) =>
-                  resumeNativeThread(threadId, mcpServerNames, {
-                    excludeTurns: true,
-                    ...codexThreadRuntimeParams({
-                      backgroundCompaction,
-                      threadId: providerThread.appThreadId,
-                      mcpSession,
+                Effect.flatMap(
+                  ([mcpSession, { mcpServerNames, keyringPolicy }, backgroundCompaction]) =>
+                    resumeNativeThread(
+                      threadId,
                       mcpServerNames,
-                    }),
-                  }),
+                      {
+                        excludeTurns: true,
+                        ...codexThreadRuntimeParams({
+                          backgroundCompaction,
+                          threadId: providerThread.appThreadId,
+                          mcpSession,
+                          mcpServerNames,
+                        }),
+                      },
+                      {
+                        probeLinuxKeyring: canFastFailCodexOnLockedKeyring(
+                          keyringPolicy,
+                          mcpSession,
+                        ),
+                      },
+                    ),
                 ),
                 Effect.andThen(request),
               ),
@@ -9634,40 +9836,49 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
             return false;
           }),
-          ensureThread: (threadInput) =>
-            rejectIfRetired.pipe(
+          ensureThread: (threadInput) => {
+            let diagnoseLinuxKeyringOnTimeout = false;
+            return rejectIfRetired.pipe(
               Effect.andThen(ensureInitialized),
               Effect.andThen(
                 Effect.all([
                   mcpSessions.read(threadInput.threadId),
-                  readMcpServerNames(threadInput.runtimePolicy.cwd),
+                  readMcpStartupConfig(threadInput.runtimePolicy.cwd),
                   adapterOptions.models ?? Effect.succeed([]),
                   backgroundCompactionEnabled,
                 ]),
               ),
-              Effect.flatMap(([mcpSession, mcpServerNames, models, backgroundCompaction]) =>
-                client
-                  .request("thread/start", {
-                    ...codexThreadRuntimeParams({
-                      backgroundCompaction,
-                      threadId: threadInput.threadId,
-                      mcpSession,
-                      mcpServerNames,
-                      modelSelection: threadInput.modelSelection,
-                      runtimePolicy: threadInput.runtimePolicy,
-                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
-                    }),
-                    threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
-                      ? "subagent"
-                      : "user",
-                  })
-                  .pipe(
-                    Effect.tap((response) =>
-                      Effect.sync(() => {
-                        recordLoad(response.thread.id, mcpServerNames, backgroundCompaction);
+              Effect.flatMap(
+                ([mcpSession, { mcpServerNames, keyringPolicy }, models, backgroundCompaction]) => {
+                  const probeLinuxKeyring = canFastFailCodexOnLockedKeyring(
+                    keyringPolicy,
+                    mcpSession,
+                  );
+                  diagnoseLinuxKeyringOnTimeout = probeLinuxKeyring;
+                  return client
+                    .request("thread/start", {
+                      ...codexThreadRuntimeParams({
+                        backgroundCompaction,
+                        threadId: threadInput.threadId,
+                        mcpSession,
+                        mcpServerNames,
+                        modelSelection: threadInput.modelSelection,
+                        runtimePolicy: threadInput.runtimePolicy,
+                        reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
                       }),
-                    ),
-                  ),
+                      threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
+                        ? "subagent"
+                        : "user",
+                    })
+                    .pipe(
+                      withKeyringStallCheck("thread/start", probeLinuxKeyring),
+                      Effect.tap((response) =>
+                        Effect.sync(() => {
+                          recordLoad(response.thread.id, mcpServerNames, backgroundCompaction);
+                        }),
+                      ),
+                    );
+                },
               ),
               Effect.tap((response) => {
                 appThreadByNativeThread.set(response.thread.id, threadInput.threadId);
@@ -9685,7 +9896,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   thread: response.thread,
                 }),
               ),
-              withAppServerDeadline("thread/start"),
+              withAppServerDeadline("thread/start", {
+                diagnoseLinuxKeyringOnTimeout: () => diagnoseLinuxKeyringOnTimeout,
+              }),
               Effect.mapError(
                 (cause) =>
                   new ProviderAdapter.ProviderAdapterEnsureThreadError({
@@ -9694,41 +9907,53 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     cause,
                   }),
               ),
-            ),
+            );
+          },
           resumeThread: Effect.fn("CodexAdapter.resumeThread")(
             function* (threadInput) {
               yield* rejectIfRetired;
               const nativeThreadId = yield* getNativeThreadId(threadInput.providerThread);
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
-              const mcpServerNames = yield* readMcpServerNames(threadInput.runtimePolicy?.cwd);
+              const { mcpServerNames, keyringPolicy } = yield* readMcpStartupConfig(
+                threadInput.runtimePolicy?.cwd,
+              );
+              const mcpSession = yield* readMcpSession(appThreadId);
               const asyncCompaction = yield* backgroundCompactionEnabled;
-              const resume = resumeNativeThread(nativeThreadId, mcpServerNames, {
-                excludeTurns: true,
-                ...codexThreadRuntimeParams({
-                  backgroundCompaction: asyncCompaction,
-                  threadId: appThreadId,
-                  mcpSession: yield* readMcpSession(appThreadId),
-                  mcpServerNames,
-                  ...(threadInput.modelSelection === undefined
+              const resume = resumeNativeThread(
+                nativeThreadId,
+                mcpServerNames,
+                {
+                  excludeTurns: true,
+                  ...codexThreadRuntimeParams({
+                    backgroundCompaction: asyncCompaction,
+                    threadId: appThreadId,
+                    mcpSession,
+                    mcpServerNames,
+                    ...(threadInput.modelSelection === undefined
+                      ? {}
+                      : {
+                          modelSelection: threadInput.modelSelection,
+                          // A loaded thread runs at its load effort; a higher turn/start effort is ignored.
+                          reasoningEffort: codexReasoningEffort(
+                            adapterOptions.models === undefined ? [] : yield* adapterOptions.models,
+                            threadInput.modelSelection,
+                          ),
+                        }),
+                    ...(threadInput.runtimePolicy === undefined
+                      ? {}
+                      : { runtimePolicy: threadInput.runtimePolicy }),
+                  }),
+                  ...(threadInput.restartContinuationRunId === undefined ||
+                  threadInput.runtimePolicy === undefined
                     ? {}
-                    : {
-                        modelSelection: threadInput.modelSelection,
-                        // A loaded thread runs at its load effort; a higher turn/start effort is ignored.
-                        reasoningEffort: codexReasoningEffort(
-                          adapterOptions.models === undefined ? [] : yield* adapterOptions.models,
-                          threadInput.modelSelection,
-                        ),
-                      }),
-                  ...(threadInput.runtimePolicy === undefined
-                    ? {}
-                    : { runtimePolicy: threadInput.runtimePolicy }),
-                }),
-                ...(threadInput.restartContinuationRunId === undefined ||
-                threadInput.runtimePolicy === undefined
-                  ? {}
-                  : yield* codexLoadPermissions(threadInput.runtimePolicy)),
-              });
+                    : yield* codexLoadPermissions(threadInput.runtimePolicy)),
+                },
+                {
+                  probeLinuxKeyring: canFastFailCodexOnLockedKeyring(keyringPolicy, mcpSession),
+                },
+              );
+              yield* ensureInitialized;
               // Codex resumes an active goal's turns right after the response; own them before it.
               const previousRoot = rootProviderThreads.get(nativeThreadId);
               rootProviderThreads.set(nativeThreadId, threadInput.providerThread);
@@ -9748,9 +9973,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 restartLoads.set(nativeThreadId, restartLoad);
               }
               goalUpdatesHeld.add(nativeThreadId);
-              const response = yield* ensureInitialized.pipe(
-                Effect.andThen(appThreadId == null ? resume : reportingResume(appThreadId, resume)),
-                withAppServerDeadline("thread/resume"),
+              const response = yield* (
+                appThreadId == null ? resume : reportingResume(appThreadId, resume)
+              ).pipe(
                 Effect.flatMap(decodeCodexResumeMetadata),
                 // Stay registered: a lost or undecodable response may still have resumed the thread.
                 Effect.onError(() =>
@@ -10952,17 +11177,25 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               // thread/revert requires the thread loaded in this app-server; resume after restart or idle release.
               // Like withLoadedThread, resume with the thread's saved model and cwd, not the session's.
               if (!loaded) {
-                const mcpServerNames = yield* readMcpServerNames(cwd);
+                const { mcpServerNames, keyringPolicy } = yield* readMcpStartupConfig(cwd);
+                const mcpSession = yield* readMcpSession(threadInput.providerThread.appThreadId);
                 const asyncCompaction = yield* backgroundCompactionEnabled;
-                yield* resumeNativeThread(threadId, mcpServerNames, {
-                  excludeTurns: true,
-                  ...codexThreadRuntimeParams({
-                    backgroundCompaction: asyncCompaction,
-                    threadId: threadInput.providerThread.appThreadId,
-                    mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
-                    mcpServerNames,
-                  }),
-                });
+                yield* resumeNativeThread(
+                  threadId,
+                  mcpServerNames,
+                  {
+                    excludeTurns: true,
+                    ...codexThreadRuntimeParams({
+                      backgroundCompaction: asyncCompaction,
+                      threadId: threadInput.providerThread.appThreadId,
+                      mcpSession,
+                      mcpServerNames,
+                    }),
+                  },
+                  {
+                    probeLinuxKeyring: canFastFailCodexOnLockedKeyring(keyringPolicy, mcpSession),
+                  },
+                );
               }
               const response = yield* ensureInitialized.pipe(
                 Effect.andThen(

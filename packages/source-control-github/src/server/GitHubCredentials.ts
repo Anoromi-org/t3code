@@ -4,6 +4,7 @@ import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Hex from "effect/encoding/Hex";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -13,6 +14,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { probeLinuxKeyringLockState } from "@t3tools/shared/linuxSecretService";
 
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
@@ -123,9 +125,20 @@ export class GitHubCliFailedError extends Schema.TaggedError<GitHubCliFailedErro
 
 export class GitHubCliTimeoutError extends Schema.TaggedError<GitHubCliTimeoutError>()(
   "GitHubCliTimeoutError",
-  { host: Schema.String, timeoutMs: Schema.Number, cause: Schema.Defect() },
+  {
+    host: Schema.String,
+    timeoutMs: Schema.Number,
+    linuxKeyringLocked: Schema.optional(Schema.Boolean),
+    cause: Schema.Defect(),
+  },
 ) {
   override get message(): string {
+    if (this.linuxKeyringLocked) {
+      const envHint = isGitHubDotCom(this.host)
+        ? "set `GH_TOKEN`"
+        : `set \`GH_ENTERPRISE_TOKEN\` with \`GH_HOST=${this.host}\``;
+      return `The GitHub CLI timed out reading a credential for ${this.host} because the Linux login keyring (org.freedesktop.secrets) is locked and blocking \`gh\` credential lookup. Unlock the keyring, ${envHint}, or save a token in ${SETTINGS}, then try again.`;
+    }
     return `The GitHub CLI did not hand over a credential for ${this.host} within ${this.timeoutMs / 1000} seconds. The server may be overloaded; try again.`;
   }
 }
@@ -193,6 +206,30 @@ export const make = Effect.gen(function* () {
   const crypto = yield* Digest.Digest;
   const environment = yield* HostProcess.Environment;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
+  const fileSystem = yield* FileSystem.FileSystem;
+
+  const probeKeyringLock = probeLinuxKeyringLockState({
+    environment,
+    fileSystem,
+    runCommand: ({ command, args, env, timeoutMs }) =>
+      sourceControlHost.process
+        .run({
+          operation: "GitHubCredentials.probeLinuxKeyringLock",
+          command,
+          args,
+          cwd: workingDirectory,
+          env,
+          allowNonZeroExit: true,
+          timeoutMs,
+        })
+        .pipe(
+          Effect.map((output) => ({
+            exitCode: Number(output.exitCode),
+            stdout: output.stdout,
+          })),
+          Effect.orElseSucceed(() => undefined),
+        ),
+  });
 
   const fingerprintOf = (host: string, token: string) =>
     crypto.digest(Digest.sha256, new TextEncoder().encode(token)).pipe(
@@ -225,17 +262,45 @@ export const make = Effect.gen(function* () {
         concurrency: GH_PROCESS_CONCURRENCY,
       })
       .pipe(
-        Effect.mapError((error) =>
-          error._tag === "VcsProcessSpawnError" &&
-          error.cause instanceof PlatformError.PlatformError &&
-          error.cause.reason._tag === "NotFound"
-            ? new GitHubCliMissingError({ host })
-            : // gh exits non-zero with "no oauth token" when it has no login for the host.
-              error._tag === "VcsProcessExitError"
-              ? new GitHubNotSignedInError({ host, ...(account === undefined ? {} : { account }) })
-              : error._tag === "VcsProcessTimeoutError"
-                ? new GitHubCliTimeoutError({ host, timeoutMs: error.timeoutMs, cause: error })
-                : new GitHubCliFailedError({ host, cause: error }),
+        Effect.catch(
+          (
+            error,
+          ): Effect.Effect<
+            never,
+            | GitHubCliMissingError
+            | GitHubNotSignedInError
+            | GitHubCliTimeoutError
+            | GitHubCliFailedError
+          > => {
+            if (
+              error._tag === "VcsProcessSpawnError" &&
+              error.cause instanceof PlatformError.PlatformError &&
+              error.cause.reason._tag === "NotFound"
+            ) {
+              return Effect.fail(new GitHubCliMissingError({ host }));
+            }
+            // gh exits non-zero with "no oauth token" when it has no login for the host.
+            if (error._tag === "VcsProcessExitError") {
+              return Effect.fail(
+                new GitHubNotSignedInError({ host, ...(account === undefined ? {} : { account }) }),
+              );
+            }
+            if (error._tag === "VcsProcessTimeoutError") {
+              return probeKeyringLock.pipe(
+                Effect.flatMap((keyringState) =>
+                  Effect.fail(
+                    new GitHubCliTimeoutError({
+                      host,
+                      timeoutMs: error.timeoutMs,
+                      ...(keyringState === "locked" ? { linuxKeyringLocked: true } : {}),
+                      cause: error,
+                    }),
+                  ),
+                ),
+              );
+            }
+            return Effect.fail(new GitHubCliFailedError({ host, cause: error }));
+          },
         ),
         Effect.map((output) => output.stdout.trim()),
         Effect.filterOrFail(
