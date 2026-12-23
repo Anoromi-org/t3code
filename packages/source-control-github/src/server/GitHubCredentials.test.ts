@@ -15,6 +15,7 @@ import type * as SourceControlHost from "@t3tools/source-control-core/server/Sou
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 const TOKEN_VARIABLES = [
   "GH_TOKEN",
@@ -44,11 +45,23 @@ function harness(
   activeLogin: string | null = "personal",
   tokenFailure?: "timeout" | "--hostname" | "--user",
   loginAtDefaultLookup = activeLogin,
+  busctlResult?: { readonly exitCode: number; readonly stdout: string },
 ) {
   const calls: Array<ReadonlyArray<string>> = [];
+  const commands: Array<string> = [];
   const answer: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) =>
     Effect.sync(() => {
+      commands.push(input.command);
       calls.push(input.args);
+      if (input.command === "busctl") {
+        return {
+          exitCode: ChildProcessSpawner.ExitCode(busctlResult?.exitCode ?? 1),
+          stdout: busctlResult?.stdout ?? "",
+          stderr: "",
+          stdoutTruncated: false,
+          stderrTruncated: false,
+        };
+      }
       if (input.args[0] === "config") {
         return {
           exitCode: ChildProcessSpawner.ExitCode(0),
@@ -108,8 +121,11 @@ function harness(
       };
     });
   const run: typeof answer = (input) =>
-    tokenFailure === "timeout" && input.args[0] === "auth"
-      ? Effect.sync(() => calls.push(input.args)).pipe(
+    tokenFailure === "timeout" && input.command === "gh" && input.args[0] === "auth"
+      ? Effect.sync(() => {
+          commands.push(input.command);
+          calls.push(input.args);
+        }).pipe(
           Effect.andThen(
             new VcsProcessTimeoutError({
               operation: input.operation,
@@ -138,7 +154,7 @@ function harness(
       ),
     ),
   );
-  return { layer, calls };
+  return { layer, calls, commands };
 }
 
 describe("GitHubCredentials", () => {
@@ -397,5 +413,88 @@ describe("GitHubCredentials", () => {
       }
       expect(calls).toEqual([]);
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "reports an actionable locked-keyring diagnostic when gh times out on a locked Linux keyring",
+    () => {
+      const { layer, commands } = harness({}, [], {}, "personal", "timeout", "personal", {
+        exitCode: 0,
+        stdout: "v b true\n",
+      });
+      return Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        const error = yield* Effect.flip(credentials.get("github.com"));
+        expect(error._tag).toBe("GitHubCliTimeoutError");
+        expect(error.message).toContain("org.freedesktop.secrets");
+        expect(error.message).toContain("GH_TOKEN");
+        expect(error.message).not.toContain("server may be overloaded");
+        expect(commands).toContain("busctl");
+
+        const enterpriseError = yield* Effect.flip(credentials.get("git.acme.internal"));
+        expect(enterpriseError._tag).toBe("GitHubCliTimeoutError");
+        expect(enterpriseError.message).toContain("org.freedesktop.secrets");
+        expect(enterpriseError.message).toContain("GH_ENTERPRISE_TOKEN");
+        expect(enterpriseError.message).toContain("GH_HOST=git.acme.internal");
+        expect(enterpriseError.message).not.toContain("`GH_TOKEN`");
+      }).pipe(
+        Effect.provide(layer),
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Environment, {
+          DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+        }),
+      );
+    },
+  );
+
+  it.effect.each([
+    ["unlocked", { exitCode: 0, stdout: "v b false\n" }],
+    ["unavailable", { exitCode: 1, stdout: "" }],
+  ] as const)(
+    "preserves the default gh timeout error when the Linux keyring is %s",
+    ([, busctlResult]) => {
+      const { layer, commands } = harness(
+        {},
+        [],
+        {},
+        "personal",
+        "timeout",
+        "personal",
+        busctlResult,
+      );
+      return Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        const error = yield* Effect.flip(credentials.get("github.com"));
+        expect(error._tag).toBe("GitHubCliTimeoutError");
+        expect(error.message).toContain("The server may be overloaded; try again.");
+        expect(commands).toContain("busctl");
+      }).pipe(
+        Effect.provide(layer),
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Environment, {
+          DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+        }),
+      );
+    },
+  );
+
+  it.effect("skips the Linux keyring probe when gh times out off Linux", () => {
+    const { layer, commands } = harness({}, [], {}, "personal", "timeout", "personal", {
+      exitCode: 0,
+      stdout: "v b true\n",
+    });
+    return Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      const error = yield* Effect.flip(credentials.get("github.com"));
+      expect(error._tag).toBe("GitHubCliTimeoutError");
+      expect(error.message).toContain("The server may be overloaded; try again.");
+      expect(commands).not.toContain("busctl");
+    }).pipe(
+      Effect.provide(layer),
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provideService(HostProcess.Environment, {
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+      }),
+    );
   });
 });

@@ -226,6 +226,10 @@
     "./botTriage": {
       "types": "./src/botTriage.ts",
       "import": "./src/botTriage.ts"
+    },
+    "./linuxSecretService": {
+      "types": "./src/linuxSecretService.ts",
+      "import": "./src/linuxSecretService.ts"
     }
   },
   "dependencies": {
