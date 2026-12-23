@@ -1143,13 +1143,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     outline: none;
   }
 
-  /* Calm 2px warning left-margin bar for bot highlights; negative margin keeps prose 100% aligned. */
-  .bot-highlight-block {
-    margin-inline-start: -0.75rem;
-    padding-inline-start: calc(0.75rem - 2px);
-    border-inline-start: 2px solid var(--warning);
-  }
-
   .bot-highlight-block + .bot-highlight-block,
   .bot-highlight-block + .bot-highlight-plain-segment,
   .bot-highlight-plain-segment + .bot-highlight-block,

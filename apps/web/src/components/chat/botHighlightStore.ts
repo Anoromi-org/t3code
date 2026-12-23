@@ -1,13 +1,15 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { OrchestrationV2BotHighlight } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2BotHighlight,
+  OrchestrationV2ThreadBotConfig,
+} from "@t3tools/contracts/orchestrationV2";
+import { openBotHighlights } from "@t3tools/shared/botHighlights";
 import * as DateTime from "effect/DateTime";
 import { create } from "zustand";
 
-import { getClientSettings, updateClientSettings } from "../../hooks/useSettings";
-import { useRightPanelStore } from "../../rightPanelStore";
-import { setThreadDetailsItem, THREAD_DETAILS_ITEMS } from "./threadDetailsItems";
+import { computeOlderHighlightStep, orderBotHighlightsNewestFirst } from "./BotHighlightsBar.logic";
 
 export type BotHighlightJumpRequest =
   | {
@@ -27,12 +29,14 @@ export type BotHighlightJumpRequest =
 
 interface BotHighlightStoreState {
   readonly activeIdByThread: Readonly<Record<string, string | null>>;
+  readonly navigationSeqByThread: Readonly<Record<string, number>>;
   readonly jumpRequest: BotHighlightJumpRequest | null;
   readonly nextRequestId: number;
 }
 
 const useBotHighlightStore = create<BotHighlightStoreState>(() => ({
   activeIdByThread: {},
+  navigationSeqByThread: {},
   jumpRequest: null,
   nextRequestId: 1,
 }));
@@ -41,18 +45,27 @@ export function getActiveBotHighlightId(threadKey: string): string | null {
   return useBotHighlightStore.getState().activeIdByThread[threadKey] ?? null;
 }
 
+export function getBotHighlightNavigationSeq(threadKey: string): number {
+  return useBotHighlightStore.getState().navigationSeqByThread[threadKey] ?? 0;
+}
+
 export function setActiveBotHighlightId(threadKey: string, highlightId: string | null): void {
   useBotHighlightStore.setState((state) => {
-    if ((state.activeIdByThread[threadKey] ?? null) === highlightId) return state;
+    const nextSeq = (state.navigationSeqByThread[threadKey] ?? 0) + 1;
+    const navigationSeqByThread = { ...state.navigationSeqByThread, [threadKey]: nextSeq };
+    if ((state.activeIdByThread[threadKey] ?? null) === highlightId) {
+      return { navigationSeqByThread };
+    }
     if (highlightId === null) {
       const { [threadKey]: _removed, ...rest } = state.activeIdByThread;
-      return { activeIdByThread: rest };
+      return { activeIdByThread: rest, navigationSeqByThread };
     }
     return {
       activeIdByThread: {
         ...state.activeIdByThread,
         [threadKey]: highlightId,
       },
+      navigationSeqByThread,
     };
   });
 }
@@ -71,6 +84,10 @@ export function requestBotHighlightJump(
     activeIdByThread: {
       ...state.activeIdByThread,
       [threadKey]: highlight.id,
+    },
+    navigationSeqByThread: {
+      ...state.navigationSeqByThread,
+      [threadKey]: (state.navigationSeqByThread[threadKey] ?? 0) + 1,
     },
     jumpRequest: {
       requestId: state.nextRequestId,
@@ -91,6 +108,10 @@ export function requestBotHighlightBottomJump(threadRef: ScopedThreadRef): void 
     return {
       nextRequestId: state.nextRequestId + 1,
       activeIdByThread: rest,
+      navigationSeqByThread: {
+        ...state.navigationSeqByThread,
+        [threadKey]: (state.navigationSeqByThread[threadKey] ?? 0) + 1,
+      },
       jumpRequest: {
         requestId: state.nextRequestId,
         threadKey,
@@ -116,22 +137,17 @@ export function useBotHighlightJumpRequest(threadKey: string): BotHighlightJumpR
   );
 }
 
-/** Opens Thread Details and ensures the bot Highlights row is visible. */
-export function showBotHighlightsPanel(
+/** Steps to the next open bot highlight in the timeline (newest first, wrapping when stepped). */
+export function stepNextBotHighlight(
   threadRef: ScopedThreadRef,
-  presentation?: "inline" | "popover",
-): void {
-  const highlightsItem = THREAD_DETAILS_ITEMS.find((item) => item.id === "pins");
-  if (highlightsItem) {
-    updateClientSettings({
-      threadDetailsItems: setThreadDetailsItem(getClientSettings(), highlightsItem, true),
-    });
-  }
-  const rightPanel = useRightPanelStore.getState();
-  if (presentation !== undefined) {
-    rightPanel.setThreadPanelOpen(threadRef, presentation, true);
-  } else {
-    rightPanel.setThreadPanelOpen(threadRef, "inline", true);
-    rightPanel.setThreadPanelOpen(threadRef, "popover", true);
-  }
+  bot: Pick<OrchestrationV2ThreadBotConfig, "highlights"> | undefined,
+): boolean {
+  const ordered = orderBotHighlightsNewestFirst(openBotHighlights(bot));
+  const decision = computeOlderHighlightStep(
+    ordered,
+    getActiveBotHighlightId(scopedThreadKey(threadRef)),
+  );
+  if (decision.kind !== "highlight") return false;
+  requestBotHighlightJump(threadRef, decision.highlight);
+  return true;
 }

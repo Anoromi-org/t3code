@@ -14,7 +14,7 @@ import {
   computeNewerHighlightStep,
   computeOlderHighlightStep,
   orderBotHighlightsNewestFirst,
-} from "../components/chat/ThreadDetailsBotHighlights.logic";
+} from "../components/chat/BotHighlightsBar.logic";
 import { useFocusComposerOnThreadOpen } from "../components/chat/useFocusComposerOnThreadOpen";
 import { VimModeHost } from "./VimModeHost";
 import {

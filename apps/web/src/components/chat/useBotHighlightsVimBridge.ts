@@ -25,7 +25,7 @@ import {
   computeNewerHighlightStep,
   computeOlderHighlightStep,
   orderBotHighlightsNewestFirst,
-} from "./ThreadDetailsBotHighlights.logic";
+} from "./BotHighlightsBar.logic";
 
 /**
  * Registers the thread's Bot Highlights Vim bridge (`[h`, `]h`, `dh`) independently of the

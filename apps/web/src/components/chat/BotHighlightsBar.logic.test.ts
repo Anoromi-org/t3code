@@ -5,11 +5,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   computeNewerHighlightStep,
+  computeNextHighlightAfterDismiss,
   computeOlderHighlightStep,
   orderBotHighlightsNewestFirst,
   resolveActiveHighlightIndex,
   resolveBotHighlightJumpTarget,
-} from "./ThreadDetailsBotHighlights.logic";
+} from "./BotHighlightsBar.logic";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 import type { TimelineEntry } from "../../session-logic";
 
@@ -24,7 +25,7 @@ const makeHighlight = (id: string, minute: number, index = 0): OrchestrationV2Bo
   createdAt: at(minute),
 });
 
-describe("ThreadDetailsBotHighlights.logic", () => {
+describe("BotHighlightsBar.logic", () => {
   it("orders highlights newest-first, using index descending within the same timestamp", () => {
     const h1 = makeHighlight("m1#0", 1, 0);
     const h2a = makeHighlight("m2#0", 2, 0);
@@ -87,6 +88,24 @@ describe("ThreadDetailsBotHighlights.logic", () => {
     });
     // Past newest returns to bottom of the chat.
     expect(computeNewerHighlightStep(ordered, "newest")).toEqual({ kind: "bottom" });
+  });
+
+  it("computes the next open highlight to auto-advance to after dismiss", () => {
+    const ordered = orderBotHighlightsNewestFirst([
+      makeHighlight("oldest", 1),
+      makeHighlight("middle", 2),
+      makeHighlight("newest", 3),
+    ]);
+
+    expect(computeNextHighlightAfterDismiss(ordered, "newest")?.id).toBe("middle");
+    expect(computeNextHighlightAfterDismiss(ordered, "middle")?.id).toBe("oldest");
+    expect(computeNextHighlightAfterDismiss(ordered, "oldest")?.id).toBe("middle");
+    expect(computeNextHighlightAfterDismiss([ordered[0]!], "newest")).toBeNull();
+
+    // When another client concurrently resolved "middle" during the await, skip straight to "oldest".
+    expect(computeNextHighlightAfterDismiss(ordered, "newest", [ordered[2]!])?.id).toBe("oldest");
+    // When all remaining highlights were concurrently resolved, return null.
+    expect(computeNextHighlightAfterDismiss(ordered, "newest", [])).toBeNull();
   });
 
   it("resolves active highlight index or null when absent/cleared", () => {
