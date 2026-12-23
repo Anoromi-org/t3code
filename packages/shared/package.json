@@ -537,9 +537,9 @@
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
     },
-    "./botTriage": {
-      "types": "./src/botTriage.ts",
-      "import": "./src/botTriage.ts"
+    "./botHighlights": {
+      "types": "./src/botHighlights.ts",
+      "import": "./src/botHighlights.ts"
     },
     "./t3McpToolPresentation": {
       "types": "./src/t3McpToolPresentation.ts",

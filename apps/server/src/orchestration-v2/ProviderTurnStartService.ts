@@ -3129,7 +3129,7 @@ export const layer: Layer.Layer<
           const botContext =
             activeBot === undefined || compact || slashCommand
               ? ""
-              : formatBotTurnContext(activeBot, yield* DateTime.now);
+              : formatBotTurnContext(activeBot);
           const context = [botContext, delivery.context, sideChatContext, turnContext]
             .filter((part) => part !== "")
             .join("\n\n");

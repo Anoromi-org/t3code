@@ -6730,6 +6730,17 @@
   "5480cdeb9795f7a1": "Nenhum ambiente conectado pode adicionar um projeto",
   "abd95723403df0ca": ["Nova thread em ", ["project"]],
   "7ad1ff3a368cfe88": "Nova thread em...",
+  "e8d1ebf8cc9966eb": "Mostrar destaques do bot",
+  "f7f526abcdb7f032": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " destaque"],
+        "other": [["count"], " destaques"]
+      }
+    ]
+  ],
   "571ffaa4bc0b1432": "Nova thread sem projeto",
   "9a9813c9ac981d18": "Fazer a triagem de um problema",
   "e11e974339bb75ad": "Um agente investiga um problema do T3 Code e ajuda a abrir uma issue",
@@ -8084,6 +8095,7 @@
   ],
   "2f664754d005d9a7": "Nenhuma thread ativa encontrada.",
   "6095e59daf8ac2d6": "Vinculada",
+  "5e035ca378d0c394": ["Destaque · ", ["title"]],
   "957f597e50409e51": "Thread concluída",
   "641b628eee739c41": "Aprovação necessária",
   "c49b9856256d0529": "A thread falhou",
@@ -9542,6 +9554,7 @@
   "f93da03652b8fe10": "Copiado para a área de transferência",
   "323525395ba5bcff": "Não foi possível copiar para a área de transferência",
   "91cfd95ea4d8d0b4": "Mova o cursor para uma resposta do assistente para responder",
+  "af41631703bc477d": "Mova o cursor para um destaque para limpá-lo",
   "9e1e62e0dcb6c4a6": "Citar a seleção no editor de mensagens",
   "3f14c9a413fb5094": "Encurtar seleção",
   "66181bbbc33b88fc": "Citar",
@@ -9557,14 +9570,6 @@
   "2188eee8f81b0f51": "Abrir subagente",
   "b90e87f4b7125237": "Detalhes",
   "16dc67f5429d8bae": "Trabalho em segundo plano",
-  "45d378bd6b4dd711": "Não foi possível abrir o próximo item",
-  "e78d14badf1b2e11": "Alta",
-  "72e6afb38d34183a": "Média",
-  "55dd5007d2ba296f": "Baixa",
-  "a4a40b94034cda98": [["count"], " a mais ·"],
-  "3ea004bdba8eda1f": ["+", ["count"], " novos"],
-  "162e646fc88baa7e": "Espiar",
-  "2769ade1e5eccf30": "Novo",
   "cd4d7b3556bc9fdf": "A imagem colada ainda não terminou de ser copiada. Cole novamente em instantes.",
   "3a630343c380cc91": "A saída do terminal não pode ser adicionada à resposta de uma pergunta.",
   "f18898795b277134": "Responda ou dispense a pergunta primeiro e depois adicione ao chat.",
@@ -10646,6 +10651,13 @@
   "bc4f9e0dbf9ed78b": [["item"], " devolvido ao lugar."],
   "0e88ab9f5175886c": [["item"], " solto em ", ["target"], "."],
   "01c4c228140e4c4d": ["Mover ", ["name"]],
+  "f4390357ac525b18": "Não foi possível limpar os destaques",
+  "5e1c0163d802b9ad": "Destaques",
+  "8bcb725402f1e39e": "Destaques",
+  "5d752cc831ed7f34": "Destaque anterior",
+  "7f2fda0faf157209": "Destaque mais recente",
+  "5f6e70948d3415ed": "Limpar destaque atual",
+  "1f1ded3ff7f121c2": "Limpar todos os destaques",
   "3ed9c97f8d57c3ee": "Detalhes da thread",
   "43c5fbd02c6f330a": "Mostrar menos",
   "28d123ab4d64cf98": [
@@ -11519,6 +11531,7 @@
   "782f53e41d8cb118": "Acesso total",
   "6420d1b544e25bc0": "Permite comandos e edições sem perguntar.",
   "f3e628efe079a3fc": [["organization"], " limita as threads a ", ["mode"], "."],
+  "d66f7228676dd148": "Destaques",
   "d7cb45af5c78b157": "Checkout local ou worktree",
   "4a5b2fa42b4f00e5": "Branch e pull request",
   "aa3c0b142e86e0b7": "Alterações",
@@ -11589,6 +11602,7 @@
   ],
   "34c0716e0a543b58": "Dispensar aviso de atualização",
   "fb8b1585e3724cda": "Atualização manual necessária",
+  "303ba38eca130674": "Não foi possível limpar o destaque",
   "9d12409279d83ea5": ["Falha ao executar o script \"", ["name"], "\"."],
   "0a58171324dc365f": "Não foi possível abrir a pré-visualização",
   "d20f79d41609a48e": "Bloco de código do chat",
@@ -12071,8 +12085,6 @@
   "830c0d59f168e295": "Conecte seus dispositivos em rede. Publique este ambiente e conecte os demais, tudo em um só lugar.",
   "caaf2ca5395728f5": "Não mostrar novamente",
   "fb4516dffeebe159": "Concluído",
-  "f510356291976f4f": "Desfazer",
-  "f8fe50a11486cff7": "Item fixado removido",
   "a4461ecfdea68985": "Nenhum outro ambiente foi publicado na sua conta ainda. Publique um a partir de outro dispositivo e ele aparecerá aqui.",
   "1a8f76b3aee18b3c": "Verificando a instalação atual",
   "eff1b91c43c2b398": "Aguardando o instalador",
@@ -13574,6 +13586,9 @@
   "2e896867bed42d38": "Saltos e busca",
   "69a9e65601820976": "Próxima resposta do assistente",
   "701b0308b5631681": "Resposta anterior do assistente",
+  "1b0d23643b8040f4": "Destaque anterior",
+  "7f71a3612d099762": "Destaque mais recente",
+  "2ff1a4c6c030d64b": "Limpar destaque no cursor",
   "83a60d0bf19816e7": "Próximo bloco de código ou registro de trabalho",
   "d35e220dfede1b47": "Bloco de código ou registro de trabalho anterior",
   "e7f5332e38e86c90": "Buscar no tópico ou na barra lateral",
@@ -13589,8 +13604,6 @@
   "51ea0410e42159e1": "Focar barra lateral",
   "cb1b8a5096f07758": "Focar linha do tempo do chat",
   "aefd64a9d277526b": "Abrir e focar detalhes do tópico",
-  "c29fccabf0e4e05f": "Alternar prévia de A seguir",
-  "bf679e0bb35c9cd2": "Abrir próximo item de triagem",
   "7a48cfcf7874524b": "Voltar",
   "be1e716fc1201e27": "Avançar",
   "e1bb8dd93a8c2c91": "Parar",
@@ -17955,8 +17968,6 @@
   "31e20d68f170d9b3": "Acorda para threads nos projetos selecionados, a menos que outro bot já as acompanhe, além da lista de espera.",
   "7e9fc3262da46d13": "Acorda para threads em qualquer projeto, a menos que outro bot já as acompanhe, além da lista de espera.",
   "0ac810b46f5b8bc7": "Só acorda para threads na lista de espera, incluindo as que ele mesmo inicia.",
-  "dc504548c03ee874": "Fila de triagem",
-  "cfa977e3d29c8496": "Mostra um tópico de cada despertar por vez; o resto aguarda em A seguir, por prioridade.",
   "96fd7b15a8863857": [["environment"], ": preferir"],
   "bf2c60bedab84daa": [["environment"], ": com menos frequência"],
   "5013d99244264f02": [["environment"], ": só manualmente"],
@@ -24053,37 +24064,8 @@
   "e89a79d23ca39b91": "Reativar",
   "4b7c261bed05981a": "Deixar de acompanhar",
   "e0fb34b27527cb4d": "Silenciada · notificações silenciadas",
-  "a82582eb0a904a85": "Mostrar itens fixados do bot",
-  "deb01784de51d32e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " item fixado ativo"],
-        "other": [["count"], " itens fixados ativos"]
-      }
-    ]
-  ],
   "876df69859454633": [["count"], " acompanhando"],
-  "99e618b6e7f2dc4e": [["count"], " fixados"],
-  "a5a970be8e870836": "Não foi possível restaurar o item fixado",
-  "50ea7fb75981b0c0": "Não foi possível remover o item fixado",
-  "9e134f4672efdbc6": ["Marcar \"", ["title"], "\" como concluído"],
-  "5ace6facfcb63760": ["Restaurar \"", ["title"], "\""],
-  "1488584bd0f8cc8f": "Fixados",
-  "bc884d96b7233154": "Ir para a mensagem fixada",
   "ef125284fb6d275a": "Abrir thread acompanhada",
-  "316c1643b11ff73f": "Fixados",
   "e11f7253ae68c247": "Bot",
-  "26e97448a98da88d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " item fixado"],
-        "other": [["count"], " itens fixados"]
-      }
-    ]
-  ],
   "da914895d0fd0bdb": ["Silenciada, gerenciada por ", ["bot"]]
 }

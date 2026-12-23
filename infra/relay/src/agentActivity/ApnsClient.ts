@@ -136,6 +136,7 @@ function makeLiveActivityRequest(input: MakeLiveActivityRequestInput): ApnsLiveA
           projectTitle: truncateText(row.projectTitle, maxTextLength),
           threadTitle: truncateText(row.threadTitle, maxTextLength),
           modelTitle: truncateText(row.modelTitle, maxTextLength),
+          ...(row.detail === undefined ? {} : { detail: truncateText(row.detail, maxTextLength) }),
         })),
       },
       alert: input.alert

@@ -56,8 +56,8 @@ export interface TimelineRowSharedState {
   citationRequest: AssistantCitationTarget | null;
   /** Absent hides "Reply", as in the guest view. */
   onReplyToResponse: ((response: ResponseContextRecord) => boolean) | undefined;
-  /** The bot's triage queue is on: these items' sections stay out of the feed until opened. */
-  botTriageWaitingItemIds?: ReadonlySet<string> | null;
+  /** Active unresolved bot highlight ids in this thread; absent for non-bot threads. */
+  openBotHighlightIds?: ReadonlySet<string> | null;
   listRef: React.RefObject<LegendListRef | null>;
   timestampFormat: TimestampFormat;
   routeThreadKey: string;

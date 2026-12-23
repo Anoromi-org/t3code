@@ -6,7 +6,7 @@ import type {
   Project,
   ThreadId,
 } from "@t3tools/contracts";
-import { ProviderInstanceId, RuntimeRequestId } from "@t3tools/contracts";
+import { MessageId, ProviderInstanceId, RunId, RuntimeRequestId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { projectThreadAwarenessV2, subagentUserWait } from "./agentAwareness.ts";
@@ -24,6 +24,8 @@ describe("projectThreadAwarenessV2", () => {
       Pick<
         OrchestrationV2ThreadShell,
         | "activityRunStatus"
+        | "bot"
+        | "latestRunId"
         | "latestRunBackgroundWake"
         | "latestRunStopRequested"
         | "status"
@@ -292,5 +294,87 @@ describe("projectThreadAwarenessV2", () => {
         thread: v2Thread({ status: "completed", muted: true }),
       }),
     ).toBeNull();
+  });
+
+  it("publishes bot completion awareness with highlight snippet only when latest run has open highlights", () => {
+    const latestRunId = RunId.make("run-bot-2");
+    const olderRunId = RunId.make("run-bot-1");
+    // Unhighlighted bot completion stays silent.
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status: "completed",
+          latestRunId,
+          bot: {
+            instructions: "Watch PRs",
+            subscription: { kind: "none" },
+            watchedThreadIds: [],
+            ignoredThreadIds: [],
+          },
+        }),
+      }),
+    ).toBeNull();
+
+    // Bot completion whose only open highlight is from an earlier run stays silent.
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status: "completed",
+          latestRunId,
+          bot: {
+            instructions: "Watch PRs",
+            subscription: { kind: "none" },
+            watchedThreadIds: [],
+            ignoredThreadIds: [],
+            highlights: [
+              {
+                id: "msg-1#0",
+                messageId: MessageId.make("msg-1"),
+                runId: olderRunId,
+                index: 0,
+                snippet: "Earlier decision",
+                createdAt: updatedAt,
+              },
+            ],
+          },
+        }),
+      }),
+    ).toBeNull();
+
+    // Bot completion with a new open highlight on latestRunId notifies with its snippet.
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status: "completed",
+          latestRunId,
+          bot: {
+            instructions: "Watch PRs",
+            subscription: { kind: "none" },
+            watchedThreadIds: [],
+            ignoredThreadIds: [],
+            highlights: [
+              {
+                id: "msg-2#0",
+                messageId: MessageId.make("msg-2"),
+                runId: latestRunId,
+                index: 0,
+                snippet: "Approve overnight PR #99 merge?",
+                createdAt: updatedAt,
+              },
+            ],
+          },
+        }),
+      }),
+    ).toMatchObject({
+      phase: "completed",
+      headline: "Highlight",
+      detail: "Approve overnight PR #99 merge?",
+    });
   });
 });

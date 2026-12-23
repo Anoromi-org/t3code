@@ -6667,6 +6667,17 @@
   "5480cdeb9795f7a1": "Ingen ansluten miljö kan lägga till ett projekt",
   "abd95723403df0ca": ["Ny tråd i ", ["project"]],
   "7ad1ff3a368cfe88": "Ny tråd i...",
+  "e8d1ebf8cc9966eb": "Visa botmarkeringar",
+  "f7f526abcdb7f032": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " markering"],
+        "other": [["count"], " markeringar"]
+      }
+    ]
+  ],
   "571ffaa4bc0b1432": "Ny tråd utan projekt",
   "9a9813c9ac981d18": "Triagera ett ärende",
   "e11e974339bb75ad": "En agent undersöker ett problem i T3 Code och hjälper till att skapa ett ärende",
@@ -8022,6 +8033,7 @@
   ],
   "2f664754d005d9a7": "Inga aktiva trådar hittades.",
   "6095e59daf8ac2d6": "Länkad",
+  "5e035ca378d0c394": ["Markering · ", ["title"]],
   "957f597e50409e51": "Tråden slutfördes",
   "641b628eee739c41": "Godkännande behövs",
   "c49b9856256d0529": "Tråden misslyckades",
@@ -9458,6 +9470,7 @@
   "f93da03652b8fe10": "Kopierat till urklipp",
   "323525395ba5bcff": "Kunde inte kopiera till urklipp",
   "91cfd95ea4d8d0b4": "Flytta markören till ett assistentsvar för att svara",
+  "af41631703bc477d": "Flytta markören till en markering för att rensa den",
   "9e1e62e0dcb6c4a6": "Citera markeringen i inmatningsfältet",
   "3f14c9a413fb5094": "Korta ned markeringen",
   "66181bbbc33b88fc": "Citera",
@@ -9473,14 +9486,6 @@
   "2188eee8f81b0f51": "Öppna subagent",
   "b90e87f4b7125237": "Detaljer",
   "16dc67f5429d8bae": "Bakgrundsarbete",
-  "45d378bd6b4dd711": "Det gick inte att öppna nästa objekt",
-  "e78d14badf1b2e11": "Hög",
-  "72e6afb38d34183a": "Medel",
-  "55dd5007d2ba296f": "Låg",
-  "a4a40b94034cda98": [["count"], " till ·"],
-  "3ea004bdba8eda1f": ["+", ["count"], " nya"],
-  "162e646fc88baa7e": "Titta",
-  "2769ade1e5eccf30": "Ny",
   "cd4d7b3556bc9fdf": "Den inklistrade bilden har inte kopierats klart. Klistra in igen om en stund.",
   "3a630343c380cc91": "Terminalutdata kan inte läggas till i ett svar på en fråga.",
   "f18898795b277134": "Svara på eller stäng frågan först och lägg sedan till det i chatten.",
@@ -10570,6 +10575,13 @@
   "bc4f9e0dbf9ed78b": [["item"], " har lagts tillbaka."],
   "0e88ab9f5175886c": [["item"], " släpptes vid ", ["target"], "."],
   "01c4c228140e4c4d": ["Flytta ", ["name"]],
+  "f4390357ac525b18": "Kunde inte rensa markeringar",
+  "5e1c0163d802b9ad": "Markeringar",
+  "8bcb725402f1e39e": "Markeringar",
+  "5d752cc831ed7f34": "Äldre markering",
+  "7f2fda0faf157209": "Nyare markering",
+  "5f6e70948d3415ed": "Rensa aktuell markering",
+  "1f1ded3ff7f121c2": "Rensa alla markeringar",
   "3ed9c97f8d57c3ee": "Tråddetaljer",
   "43c5fbd02c6f330a": "Visa mindre",
   "28d123ab4d64cf98": [
@@ -11444,6 +11456,7 @@
   "782f53e41d8cb118": "Full åtkomst",
   "6420d1b544e25bc0": "Tillåt kommandon och ändringar utan att fråga.",
   "f3e628efe079a3fc": [["organization"], " begränsar trådar till ", ["mode"], "."],
+  "d66f7228676dd148": "Markeringar",
   "d7cb45af5c78b157": "Lokal utcheckning eller worktree",
   "4a5b2fa42b4f00e5": "Gren och pull request",
   "aa3c0b142e86e0b7": "Ändringar",
@@ -11514,6 +11527,7 @@
   ],
   "34c0716e0a543b58": "Stäng uppdateringsmeddelandet",
   "fb8b1585e3724cda": "Manuell uppdatering krävs",
+  "303ba38eca130674": "Kunde inte rensa markeringen",
   "9d12409279d83ea5": ["Det gick inte att köra skriptet ”", ["name"], "”."],
   "0a58171324dc365f": "Kunde inte öppna förhandsvisningen",
   "d20f79d41609a48e": "Kodblock i chatten",
@@ -11987,8 +12001,6 @@
   "830c0d59f168e295": "Knyt ihop dina enheter. Publicera den här miljön och anslut resten, allt på ett ställe.",
   "caaf2ca5395728f5": "Visa inte det här igen",
   "fb4516dffeebe159": "Klar",
-  "f510356291976f4f": "Ångra",
-  "f8fe50a11486cff7": "Fäst objekt borttaget",
   "a4461ecfdea68985": "Inga andra miljöer är publicerade på ditt konto än. Publicera en från en annan enhet så visas den här.",
   "1a8f76b3aee18b3c": "Kontrollerar aktuell installation",
   "eff1b91c43c2b398": "Väntar på installationsprogrammet",
@@ -13476,6 +13488,9 @@
   "2e896867bed42d38": "Hopp och sök",
   "69a9e65601820976": "Nästa assistentsvar",
   "701b0308b5631681": "Föregående assistentsvar",
+  "1b0d23643b8040f4": "Äldre markering",
+  "7f71a3612d099762": "Nyare markering",
+  "2ff1a4c6c030d64b": "Rensa markering vid markören",
   "83a60d0bf19816e7": "Nästa kodblock eller arbetslogg",
   "d35e220dfede1b47": "Föregående kodblock eller arbetslogg",
   "e7f5332e38e86c90": "Sök i tråd eller sidofält",
@@ -13491,8 +13506,6 @@
   "51ea0410e42159e1": "Fokusera sidofält",
   "cb1b8a5096f07758": "Fokusera chattens tidslinje",
   "aefd64a9d277526b": "Öppna och fokusera tråddetaljer",
-  "c29fccabf0e4e05f": "Växla förhandsgranskning av Nästa",
-  "bf679e0bb35c9cd2": "Öppna nästa triageobjekt",
   "7a48cfcf7874524b": "Bakåt",
   "be1e716fc1201e27": "Framåt",
   "e1bb8dd93a8c2c91": "Stoppa",
@@ -17821,8 +17834,6 @@
   "31e20d68f170d9b3": "Vaknar för trådar i valda projekt om ingen annan bot redan bevakar dem, samt trådar på sin väntelista.",
   "7e9fc3262da46d13": "Vaknar för trådar i alla projekt om ingen annan bot redan bevakar dem, samt trådar på sin väntelista.",
   "0ac810b46f5b8bc7": "Vaknar bara för trådar på sin väntelista, inklusive trådar den själv startar.",
-  "dc504548c03ee874": "Triagekö",
-  "cfa977e3d29c8496": "Visar ett ämne per väckning i taget; resten väntar i Näst på tur, högst prioritet först.",
   "96fd7b15a8863857": [["environment"], " föredra"],
   "bf2c60bedab84daa": [["environment"], " mer sällan"],
   "5013d99244264f02": [["environment"], " endast manuellt"],
@@ -23881,37 +23892,8 @@
   "e89a79d23ca39b91": "Slå på ljudet",
   "4b7c261bed05981a": "Sluta bevaka",
   "e0fb34b27527cb4d": "Tystad · aviseringar tystade",
-  "a82582eb0a904a85": "Visa botens fästa objekt",
-  "deb01784de51d32e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " aktivt fäst objekt"],
-        "other": [["count"], " aktiva fästa objekt"]
-      }
-    ]
-  ],
   "876df69859454633": [["count"], " bevakas"],
-  "99e618b6e7f2dc4e": [["count"], " fästa"],
-  "a5a970be8e870836": "Kunde inte återställa det fästa objektet",
-  "50ea7fb75981b0c0": "Kunde inte ta bort det fästa objektet",
-  "9e134f4672efdbc6": ["Markera \"", ["title"], "\" som klar"],
-  "5ace6facfcb63760": ["Återställ \"", ["title"], "\""],
-  "1488584bd0f8cc8f": "Fästa",
-  "bc884d96b7233154": "Hoppa till fäst meddelande",
   "ef125284fb6d275a": "Öppna bevakad tråd",
-  "316c1643b11ff73f": "Fästa",
   "e11f7253ae68c247": "Bot",
-  "26e97448a98da88d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fäst objekt"],
-        "other": [["count"], " fästa objekt"]
-      }
-    ]
-  ],
   "da914895d0fd0bdb": ["Tystad, hanteras av ", ["bot"]]
 }

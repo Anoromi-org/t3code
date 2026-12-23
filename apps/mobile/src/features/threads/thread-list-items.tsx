@@ -37,6 +37,7 @@ import {
   type EnvironmentMachineKind,
   type ThreadGroup,
 } from "@t3tools/contracts";
+import { openBotHighlights } from "@t3tools/shared/botHighlights";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
@@ -2231,7 +2232,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
   const mutedRow = thread.muted === true;
-  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || mutedRow || hostPressure);
+  const botHighlightCount = thread.bot ? openBotHighlights(thread.bot).length : 0;
+  const hasTopTrailing = Boolean(
+    props.hasQueuedMessages || pinnedRow || mutedRow || hostPressure || botHighlightCount > 0,
+  );
   const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>
   ) : showsWoke ? (
@@ -2320,6 +2324,18 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       topTrailing={
         hasTopTrailing ? (
           <>
+            {botHighlightCount > 0 ? (
+              <Text
+                className={cn(
+                  "text-xs font-t3-medium tabular-nums",
+                  selected
+                    ? selectedThreadRowColors.foregroundClassName
+                    : "text-warning-foreground",
+                )}
+              >
+                {botHighlightCount}
+              </Text>
+            ) : null}
             {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
             {pinnedRow ? (
               <SymbolView
@@ -2639,6 +2655,16 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           {showsSlimIssues
             ? threadRowItemNode({ id: "issues", form: null, key: "issues" }, rowItemContent, m)
             : null}
+          {botHighlightCount > 0 ? (
+            <Text
+              className={cn(
+                "text-xs font-t3-medium tabular-nums",
+                selected ? selectedThreadRowColors.foregroundClassName : "text-warning-foreground",
+              )}
+            >
+              {botHighlightCount}
+            </Text>
+          ) : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
           {inFolder && statusNode ? (
             fadeCard ? (

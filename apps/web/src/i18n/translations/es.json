@@ -6723,6 +6723,17 @@
   "5480cdeb9795f7a1": "Ningún entorno conectado puede añadir un proyecto",
   "abd95723403df0ca": ["Nuevo hilo en ", ["project"]],
   "7ad1ff3a368cfe88": "Nuevo hilo en...",
+  "e8d1ebf8cc9966eb": "Mostrar destacados del bot",
+  "f7f526abcdb7f032": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " destacado"],
+        "other": [["count"], " destacados"]
+      }
+    ]
+  ],
   "571ffaa4bc0b1432": "Nuevo hilo sin proyecto",
   "9a9813c9ac981d18": "Analizar un problema",
   "e11e974339bb75ad": "Un agente investiga un problema de T3 Code y te ayuda a abrir una issue",
@@ -8084,6 +8095,7 @@
   ],
   "2f664754d005d9a7": "No se encontraron hilos activos.",
   "6095e59daf8ac2d6": "Vinculado",
+  "5e035ca378d0c394": ["Destacado · ", ["title"]],
   "957f597e50409e51": "Hilo completado",
   "641b628eee739c41": "Se necesita aprobación",
   "c49b9856256d0529": "El hilo falló",
@@ -9502,6 +9514,7 @@
   "f93da03652b8fe10": "Copiado al portapapeles",
   "323525395ba5bcff": "No se pudo copiar al portapapeles",
   "91cfd95ea4d8d0b4": "Mueve el cursor a una respuesta del asistente para responder",
+  "af41631703bc477d": "Mueve el cursor a un destacado para borrarlo",
   "9e1e62e0dcb6c4a6": "Citar la selección en el cuadro de mensaje",
   "3f14c9a413fb5094": "Acortar selección",
   "66181bbbc33b88fc": "Citar",
@@ -9517,14 +9530,6 @@
   "2188eee8f81b0f51": "Abrir subagente",
   "b90e87f4b7125237": "Detalles",
   "16dc67f5429d8bae": "Trabajo en segundo plano",
-  "45d378bd6b4dd711": "No se pudo abrir el siguiente elemento",
-  "e78d14badf1b2e11": "Alta",
-  "72e6afb38d34183a": "Media",
-  "55dd5007d2ba296f": "Baja",
-  "a4a40b94034cda98": [["count"], " más ·"],
-  "3ea004bdba8eda1f": ["+", ["count"], " nuevos"],
-  "162e646fc88baa7e": "Ver",
-  "2769ade1e5eccf30": "Nuevo",
   "cd4d7b3556bc9fdf": "La imagen pegada aún no ha terminado de copiarse. Vuelve a pegarla en un momento.",
   "3a630343c380cc91": "La salida de la terminal no se puede añadir a la respuesta de una pregunta.",
   "f18898795b277134": "Responde o descarta primero la pregunta y luego añádelo al chat.",
@@ -10605,6 +10610,13 @@
   "bc4f9e0dbf9ed78b": [["item"], " devuelto a su lugar."],
   "0e88ab9f5175886c": [["item"], " se soltó en ", ["target"], "."],
   "01c4c228140e4c4d": ["Mover ", ["name"]],
+  "f4390357ac525b18": "No se pudieron borrar los destacados",
+  "5e1c0163d802b9ad": "Destacados",
+  "8bcb725402f1e39e": "Destacados",
+  "5d752cc831ed7f34": "Destacado anterior",
+  "7f2fda0faf157209": "Destacado más reciente",
+  "5f6e70948d3415ed": "Borrar destacado actual",
+  "1f1ded3ff7f121c2": "Borrar todos los destacados",
   "3ed9c97f8d57c3ee": "Detalles del hilo",
   "43c5fbd02c6f330a": "Mostrar menos",
   "28d123ab4d64cf98": [
@@ -11479,6 +11491,7 @@
   "782f53e41d8cb118": "Acceso completo",
   "6420d1b544e25bc0": "Permite comandos y ediciones sin preguntar.",
   "f3e628efe079a3fc": [["organization"], " limita los hilos a ", ["mode"], "."],
+  "d66f7228676dd148": "Destacados",
   "d7cb45af5c78b157": "Checkout local o worktree",
   "4a5b2fa42b4f00e5": "Rama y pull request",
   "aa3c0b142e86e0b7": "Cambios",
@@ -11549,6 +11562,7 @@
   ],
   "34c0716e0a543b58": "Descartar el aviso de actualización",
   "fb8b1585e3724cda": "Se necesita una actualización manual",
+  "303ba38eca130674": "No se pudo borrar el destacado",
   "9d12409279d83ea5": ["No se pudo ejecutar el script \"", ["name"], "\"."],
   "0a58171324dc365f": "No se pudo abrir la vista previa",
   "d20f79d41609a48e": "Bloque de código del chat",
@@ -12031,8 +12045,6 @@
   "830c0d59f168e295": "Conecta tus dispositivos entre sí. Publica este entorno y conecta el resto, todo en un mismo lugar.",
   "caaf2ca5395728f5": "No volver a mostrar",
   "fb4516dffeebe159": "Terminado",
-  "f510356291976f4f": "Deshacer",
-  "f8fe50a11486cff7": "Elemento fijado quitado",
   "a4461ecfdea68985": "Aún no hay otros entornos publicados en tu cuenta. Publica uno desde otro dispositivo y aparecerá aquí.",
   "1a8f76b3aee18b3c": "Comprobando la instalación actual",
   "eff1b91c43c2b398": "Esperando al instalador",
@@ -13540,6 +13552,9 @@
   "2e896867bed42d38": "Saltos y búsqueda",
   "69a9e65601820976": "Siguiente respuesta del asistente",
   "701b0308b5631681": "Respuesta anterior del asistente",
+  "1b0d23643b8040f4": "Destacado anterior",
+  "7f71a3612d099762": "Destacado más reciente",
+  "2ff1a4c6c030d64b": "Borrar destacado en el cursor",
   "83a60d0bf19816e7": "Siguiente bloque de código o registro de trabajo",
   "d35e220dfede1b47": "Bloque de código o registro de trabajo anterior",
   "e7f5332e38e86c90": "Buscar en el hilo o la barra lateral",
@@ -13555,8 +13570,6 @@
   "51ea0410e42159e1": "Enfocar barra lateral",
   "cb1b8a5096f07758": "Enfocar cronología del chat",
   "aefd64a9d277526b": "Abrir y enfocar detalles del hilo",
-  "c29fccabf0e4e05f": "Alternar vista previa de Siguiente",
-  "bf679e0bb35c9cd2": "Abrir el siguiente elemento de triaje",
   "7a48cfcf7874524b": "Atrás",
   "be1e716fc1201e27": "Adelante",
   "e1bb8dd93a8c2c91": "Detener",
@@ -17917,8 +17930,6 @@
   "31e20d68f170d9b3": "Se activa con hilos en los proyectos seleccionados, salvo que otro bot ya los vigile, además de su lista de espera.",
   "7e9fc3262da46d13": "Se activa con hilos en cualquier proyecto, salvo que otro bot ya los vigile, además de su lista de espera.",
   "0ac810b46f5b8bc7": "Solo se activa con hilos de su lista de espera, incluidos los que inicia.",
-  "dc504548c03ee874": "Cola de triaje",
-  "cfa977e3d29c8496": "Muestra un tema de cada aviso a la vez; el resto espera en A continuación, por prioridad.",
   "96fd7b15a8863857": [["environment"], " preferir"],
   "bf2c60bedab84daa": [["environment"], " con menos frecuencia"],
   "5013d99244264f02": [["environment"], " solo manual"],
@@ -24044,37 +24055,8 @@
   "e89a79d23ca39b91": "Dejar de silenciar",
   "4b7c261bed05981a": "Dejar de supervisar",
   "e0fb34b27527cb4d": "Silenciado · notificaciones desactivadas",
-  "a82582eb0a904a85": "Mostrar elementos fijados del bot",
-  "deb01784de51d32e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " elemento fijado activo"],
-        "other": [["count"], " elementos fijados activos"]
-      }
-    ]
-  ],
   "876df69859454633": [["count"], " supervisados"],
-  "99e618b6e7f2dc4e": [["count"], " fijados"],
-  "a5a970be8e870836": "No se pudo restaurar el elemento fijado",
-  "50ea7fb75981b0c0": "No se pudo quitar el elemento fijado",
-  "9e134f4672efdbc6": ["Marcar «", ["title"], "» como hecho"],
-  "5ace6facfcb63760": ["Restaurar «", ["title"], "»"],
-  "1488584bd0f8cc8f": "Fijados",
-  "bc884d96b7233154": "Ir al mensaje fijado",
   "ef125284fb6d275a": "Abrir hilo supervisado",
-  "316c1643b11ff73f": "Fijados",
   "e11f7253ae68c247": "Bot",
-  "26e97448a98da88d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " elemento fijado"],
-        "other": [["count"], " elementos fijados"]
-      }
-    ]
-  ],
   "da914895d0fd0bdb": ["Silenciado, gestionado por ", ["bot"]]
 }

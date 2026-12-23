@@ -16,8 +16,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { T, useGT, Var } from "gt-react";
-import { BotIcon, ChevronDownIcon, PinIcon, SlidersHorizontalIcon } from "lucide-react";
+import { part, plural, T, useGT, Var } from "gt-react";
+import { openBotHighlights } from "@t3tools/shared/botHighlights";
+import { BotIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -65,7 +66,7 @@ interface ChatHeaderProps {
   activeProject: EnvironmentProject | null;
   activeThreadBot?: OrchestrationV2ThreadBotConfig | null | undefined;
   onConfigureBot?: (() => void) | undefined;
-  onShowBotPins?: (() => void) | undefined;
+  onShowBotHighlights?: (() => void) | undefined;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
@@ -94,7 +95,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeProject,
   activeThreadBot,
   onConfigureBot,
-  onShowBotPins,
+  onShowBotHighlights,
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
@@ -478,21 +479,29 @@ export const ChatHeader = memo(function ChatHeader({
               </span>
             </Button>
           ) : null}
-          {activeThreadBot && onShowBotPins
+          {activeThreadBot && onShowBotHighlights
             ? (() => {
-                const pinCount = activeThreadBot.pins?.length ?? 0;
-                if (pinCount === 0) return null;
+                const highlightCount = openBotHighlights(activeThreadBot).length;
+                if (highlightCount === 0) return null;
+                const highlightLabel = gt`${plural(
+                  { count: highlightCount },
+                  {
+                    one: part`${{ count: highlightCount }} highlight`,
+                    other: part`${{ count: highlightCount }} highlights`,
+                  },
+                )}`;
                 return (
                   <Button
                     type="button"
                     size="xs"
                     variant="ghost-muted"
-                    onClick={onShowBotPins}
-                    data-testid="chat-header-bot-pins"
+                    onClick={onShowBotHighlights}
+                    aria-label={highlightLabel}
+                    data-testid="chat-header-bot-highlights"
                     className="ml-0.5 shrink-0"
                   >
-                    <PinIcon aria-hidden className="size-3.5" />
-                    <span>{gt`${{ count: pinCount }} pinned`}</span>
+                    <span aria-hidden className="h-3 w-0.5 shrink-0 rounded-full bg-warning" />
+                    <span className="tabular-nums">{highlightCount}</span>
                   </Button>
                 );
               })()

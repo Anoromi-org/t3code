@@ -729,17 +729,13 @@ describe("BotWatchReactor", () => {
       }),
   );
 
-  it("formats 3-tier bot hierarchy, launch override, pin guidance, and active pin ages in bot turn context", () => {
-    const now = DateTime.makeUnsafe("2026-12-14T12:00:00.000Z");
-    const empty = formatBotTurnContext(
-      {
-        instructions: "",
-        subscription: { kind: "none" },
-        watchedThreadIds: [],
-        ignoredThreadIds: [],
-      },
-      now,
-    );
+  it("formats 3-tier bot hierarchy, launch override, highlight guidance, and open highlight count in bot turn context", () => {
+    const empty = formatBotTurnContext({
+      instructions: "",
+      subscription: { kind: "none" },
+      watchedThreadIds: [],
+      ignoredThreadIds: [],
+    });
     assert.include(empty, "inbox and coordinator only");
     assert.include(empty, "Bot → Top-level Task Thread → Task Subagents");
     assert.include(empty, "t3_thread_list");
@@ -748,37 +744,37 @@ describe("BotWatchReactor", () => {
     assert.include(empty, "automatically added to your waiting list");
     assert.include(empty, "only when the user asks for a new thread");
     assert.include(empty, "delegate_task");
-    assert.include(empty, "t3_bot_pins");
-    assert.include(empty, "Pin the action, not the news.");
-    assert.include(empty, "- Pins (0/12): none");
+    assert.include(empty, "<!-- t3:highlight -->");
+    assert.include(empty, "<!-- /t3:highlight -->");
+    assert.include(empty, "- Open highlights: 0");
 
-    const withPins = formatBotTurnContext(
-      {
-        instructions: "Track release readiness.",
-        subscription: { kind: "all_projects" },
-        watchedThreadIds: [],
-        ignoredThreadIds: [],
-        pins: [
-          {
-            id: "p1",
-            title: "Test uncommitted Bots WIP on main",
-            runId: RunId.make("run:turn-1"),
-            createdAt: DateTime.makeUnsafe("2026-12-14T10:00:00.000Z"),
-          },
-          {
-            id: "p4",
-            title: "Run vp run migrate-dev-db after merging",
-            messageId: MessageId.make("msg:turn-4"),
-            createdAt: DateTime.makeUnsafe("2026-12-09T12:00:00.000Z"),
-          },
-        ],
-      },
-      now,
-    );
-    assert.include(
-      withPins,
-      '- Pins (2/12): p1 "Test uncommitted Bots WIP on main" (run run:turn-1, 2h old); p4 "Run vp run migrate-dev-db after merging" (message msg:turn-4, 5d old)',
-    );
+    const withHighlights = formatBotTurnContext({
+      instructions: "Track release readiness.",
+      subscription: { kind: "all_projects" },
+      watchedThreadIds: [],
+      ignoredThreadIds: [],
+      highlights: [
+        {
+          id: "msg:turn-1#0",
+          messageId: MessageId.make("msg:turn-1"),
+          runId: RunId.make("run:turn-1"),
+          index: 0,
+          snippet: "Approve overnight PR #42 merge?",
+          createdAt: DateTime.makeUnsafe("2026-12-14T10:00:00.000Z"),
+        },
+        {
+          id: "msg:turn-2#0",
+          messageId: MessageId.make("msg:turn-2"),
+          runId: RunId.make("run:turn-2"),
+          index: 0,
+          snippet: "Already resolved item",
+          createdAt: DateTime.makeUnsafe("2026-12-14T10:30:00.000Z"),
+          resolvedAt: DateTime.makeUnsafe("2026-12-14T11:00:00.000Z"),
+        },
+      ],
+    });
+    assert.include(withHighlights, "- Open highlights: 1");
+    assert.include(withHighlights, "Track release readiness.");
   });
 
   it.effect(

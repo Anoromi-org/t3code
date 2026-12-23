@@ -17,11 +17,9 @@ import {
   OrchestratorMcpModelSelection,
   OrchestrationV2DispatchCommandResult,
   ThreadGroup,
-  OrchestrationV2BotPinJson,
   OrchestrationV2BotSubscriptionScope,
   ThreadId,
   RunId,
-  MessageId,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
@@ -336,27 +334,6 @@ const BotAskUserTool = Tool.make("t3_bot_ask_user", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-const BotPinsTool = Tool.make("t3_bot_pins", {
-  ...commandTool,
-  description:
-    "Bookmark a point in this bot thread so the user can jump back to it later (`list`, `pin`, `unpin`). `pin` without `id` adds a pin anchored to the current turn (or an explicit earlier `runId`/`messageId` in this thread); with `id` it updates that pin. Give a short `title` and optional `detail` explaining what the user needs to act on. At most 12 pins.",
-  parameters: Schema.Struct({
-    action: Schema.Literals(["list", "pin", "unpin"]),
-    id: Schema.optional(TrimmedNonEmptyString),
-    title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
-    detail: Schema.optional(Schema.String.check(Schema.isMaxLength(280))),
-    runId: Schema.optional(RunId),
-    messageId: Schema.optional(MessageId),
-  }),
-  success: Schema.Struct({
-    pins: Schema.Array(OrchestrationV2BotPinJson),
-  }),
-})
-  .annotate(Tool.Title, "Manage bot pins")
-  .annotate(Tool.Strict, true)
-  .annotate(Tool.Destructive, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
@@ -369,5 +346,4 @@ export const ThreadToolkit = Toolkit.make(
   SubmitOutputTool,
   BotWatchlistTool,
   BotAskUserTool,
-  BotPinsTool,
 );

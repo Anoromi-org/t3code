@@ -124,7 +124,8 @@ import {
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
-import { showBotPinsPanel } from "./chat/botPinJumpStore";
+import { openBotHighlights } from "@t3tools/shared/botHighlights";
+import { showBotHighlightsPanel } from "./chat/botHighlightStore";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -1631,26 +1632,26 @@ function OpenCommandPaletteDialog(props: {
 
   if (activeThread?.bot !== undefined) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
-    const pinCount = activeThread.bot.pins?.length ?? 0;
+    const highlightCount = openBotHighlights(activeThread.bot).length;
     actionItems.push({
       kind: "action",
-      value: "action:bot-show-pins",
-      searchTerms: ["bot", "pins", "pinned", "handoffs", "details"],
-      title: gt`Show bot pins`,
-      ...(pinCount > 0
+      value: "action:bot-show-highlights",
+      searchTerms: ["bot", "highlights", "attention", "blockers", "details"],
+      title: gt`Show bot highlights`,
+      ...(highlightCount > 0
         ? {
             description: gt`${plural(
-              { count: pinCount },
+              { count: highlightCount },
               {
-                one: part`${{ count: pinCount }} active pin`,
-                other: part`${{ count: pinCount }} active pins`,
+                one: part`${{ count: highlightCount }} highlight`,
+                other: part`${{ count: highlightCount }} highlights`,
               },
             )}`,
           }
         : {}),
-      icon: <PinIcon className={ITEM_ICON_CLASS} />,
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        showBotPinsPanel(threadRef);
+        showBotHighlightsPanel(threadRef);
       },
     });
   }

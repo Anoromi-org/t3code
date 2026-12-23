@@ -32,7 +32,8 @@ export function statusForPhase(phase: RelayAgentActivityState["phase"]): string 
   }
 }
 
-function aggregateRowForState(state: RelayAgentActivityState) {
+export function aggregateRowForState(state: RelayAgentActivityState) {
+  const isHighlight = state.phase === "completed" && state.headline === "Highlight";
   return {
     environmentId: state.environmentId,
     threadId: state.threadId,
@@ -40,7 +41,8 @@ function aggregateRowForState(state: RelayAgentActivityState) {
     threadTitle: state.threadTitle,
     modelTitle: state.modelTitle,
     phase: state.phase,
-    status: statusForPhase(state.phase),
+    status: isHighlight ? "Highlight" : statusForPhase(state.phase),
+    ...(isHighlight && state.detail !== undefined ? { detail: state.detail } : {}),
     updatedAt: state.updatedAt,
     deepLink: state.deepLink,
   };

@@ -3,10 +3,12 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { RelayAgentActivityState } from "@t3tools/contracts/relay";
 import { makeAggregateState } from "./agentActivityAggregate.ts";
 import {
+  alertForActivityRows,
   attentionTransitionRows,
   terminalTransitionRows,
   shouldAlertForActivity,
 } from "./agentActivityAlerts.ts";
+import { notificationForActivity } from "./agentActivityPayloads.ts";
 
 const state: RelayAgentActivityState = {
   environmentId: EnvironmentId.make("env"),
@@ -89,5 +91,45 @@ describe("shared agent activity policy", () => {
       }),
     ).toBe(false);
     expect(shouldAlertForActivity({ ...input, nowMs: 180_000 })).toBe(false);
+  });
+
+  it("carries highlighted bot completion snippet into mobile push and Live Activity alert bodies", () => {
+    const highlighted = aggregate([
+      {
+        ...state,
+        phase: "completed",
+        headline: "Highlight",
+        detail: "Approve overnight PR #42 merge before deploy?",
+      },
+    ]);
+    const row = highlighted.activities[0]!;
+    expect(row.status).toBe("Highlight");
+    expect(row.detail).toBe("Approve overnight PR #42 merge before deploy?");
+    expect(notificationForActivity(row).body).toBe("Approve overnight PR #42 merge before deploy?");
+    expect(alertForActivityRows([row])).toEqual({
+      title: "Thread",
+      body: "Approve overnight PR #42 merge before deploy?",
+    });
+
+    // Ordinary completed rows must keep status + projectTitle even when detail is populated.
+    const ordinary = aggregate([
+      {
+        ...state,
+        phase: "completed",
+        headline: "Task completed",
+        detail: "Review the completed task.",
+      },
+    ]);
+    const ordinaryRow = ordinary.activities[0]!;
+    expect(ordinaryRow.status).toBe("Done");
+    expect(
+      notificationForActivity({ ...ordinaryRow, detail: "Review the completed task." }).body,
+    ).toBe("Done: Project");
+    expect(
+      alertForActivityRows([{ ...ordinaryRow, detail: "Review the completed task." }]),
+    ).toEqual({
+      title: "Thread",
+      body: "Done: Project",
+    });
   });
 });

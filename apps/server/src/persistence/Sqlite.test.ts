@@ -116,7 +116,7 @@ it.effect("runs pending fork migrations when a database is already at BUILD_MIGR
       `;
       assert.deepStrictEqual(
         forkRows.map((row) => row.key),
-        [1, 2, 3, 4, 5],
+        [1, 2, 3, 4, 5, 6],
       );
     }).pipe(
       Effect.provide(

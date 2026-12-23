@@ -63,10 +63,12 @@ struct AgentActivityRow: Codable, Hashable, Sendable, Identifiable {
   var modelTitle: String
   var phase: String
   var status: String
+  var detail: String?
   var updatedAt: String
   var deepLink: String
 
   var id: String { "\(environmentId):\(threadId):\(phase):\(status)" }
+  var subtitleText: String { status == "Highlight" ? (detail?.nilIfEmpty ?? projectTitle) : projectTitle }
 }
 
 struct AgentActivityText: Codable, Hashable, Sendable {

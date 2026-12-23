@@ -200,11 +200,6 @@ export interface SetThreadBotInput extends ThreadCommandInput {
   readonly subscription?: import("@t3tools/contracts").OrchestrationV2BotSubscriptionScope;
   readonly watchedThreadIds?: ReadonlyArray<ThreadId>;
   readonly ignoredThreadIds?: ReadonlyArray<ThreadId>;
-  readonly triageQueueEnabled?: boolean;
-}
-
-export interface OpenThreadBotTriageItemInput extends ThreadCommandInput {
-  readonly itemId: string;
 }
 
 export interface UpdateThreadBotWatchlistInput extends ThreadCommandInput {
@@ -212,14 +207,9 @@ export interface UpdateThreadBotWatchlistInput extends ThreadCommandInput {
   readonly targetThreadId: ThreadId;
 }
 
-export interface UpdateThreadBotPinsInput extends ThreadCommandInput {
-  readonly action: "pin" | "unpin";
-  readonly id?: string;
-  readonly title?: string;
-  readonly detail?: string;
-  readonly runId?: RunId;
-  readonly messageId?: MessageId;
-  readonly pinCreatedAt?: import("effect/DateTime").Utc;
+export interface ResolveThreadBotHighlightsInput extends ThreadCommandInput {
+  readonly highlightId?: string;
+  readonly all?: true;
 }
 
 interface StartThreadBootstrap {
@@ -937,22 +927,8 @@ export const setThreadBot = Effect.fn("EnvironmentCommands.setThreadBot")(functi
     ...(input.subscription === undefined ? {} : { subscription: input.subscription }),
     ...(input.watchedThreadIds === undefined ? {} : { watchedThreadIds: input.watchedThreadIds }),
     ...(input.ignoredThreadIds === undefined ? {} : { ignoredThreadIds: input.ignoredThreadIds }),
-    ...(input.triageQueueEnabled === undefined
-      ? {}
-      : { triageQueueEnabled: input.triageQueueEnabled }),
   });
 });
-
-export const openThreadBotTriageItem = Effect.fn("EnvironmentCommands.openThreadBotTriageItem")(
-  function* (input: OpenThreadBotTriageItemInput) {
-    return yield* dispatch({
-      type: "thread.bot.triage.open",
-      commandId: yield* allocateCommandId(input),
-      threadId: input.threadId,
-      itemId: input.itemId,
-    });
-  },
-);
 
 export const updateThreadBotWatchlist = Effect.fn("EnvironmentCommands.updateThreadBotWatchlist")(
   function* (input: UpdateThreadBotWatchlistInput) {
@@ -966,20 +942,15 @@ export const updateThreadBotWatchlist = Effect.fn("EnvironmentCommands.updateThr
   },
 );
 
-export const updateThreadBotPins = Effect.fn("EnvironmentCommands.updateThreadBotPins")(function* (
-  input: UpdateThreadBotPinsInput,
-) {
+export const resolveThreadBotHighlights = Effect.fn(
+  "EnvironmentCommands.resolveThreadBotHighlights",
+)(function* (input: ResolveThreadBotHighlightsInput) {
   return yield* dispatch({
-    type: "thread.bot.pins.update",
+    type: "thread.bot.highlights.resolve",
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
-    action: input.action,
-    ...(input.id === undefined ? {} : { id: input.id }),
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.detail === undefined ? {} : { detail: input.detail }),
-    ...(input.runId === undefined ? {} : { runId: input.runId }),
-    ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
-    ...(input.pinCreatedAt === undefined ? {} : { createdAt: input.pinCreatedAt }),
+    ...(input.highlightId === undefined ? {} : { highlightId: input.highlightId }),
+    ...(input.all === true ? { all: true as const } : {}),
   });
 });
 // Servers without native resume dispatch command.text verbatim; newer ones clear

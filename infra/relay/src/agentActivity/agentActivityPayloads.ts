@@ -75,12 +75,16 @@ function sanitizeDeepLink(value: string): string {
 function sanitizeAgentActivityAggregateRow(
   row: RelayAgentActivityAggregateRow,
 ): RelayAgentActivityAggregateRow {
+  const { detail: rawDetail, ...rest } = row;
+  const detail =
+    rawDetail === undefined ? undefined : truncateText(rawDetail, MAX_SUMMARY_TEXT_LENGTH);
   return {
-    ...row,
+    ...rest,
     projectTitle: truncateText(row.projectTitle, MAX_SUMMARY_TEXT_LENGTH),
     threadTitle: truncateText(row.threadTitle, MAX_SUMMARY_TEXT_LENGTH),
     modelTitle: truncateText(row.modelTitle, MAX_SUMMARY_TEXT_LENGTH),
     status: truncateText(row.status, MAX_STATUS_TEXT_LENGTH),
+    ...(detail ? { detail } : {}),
     deepLink: sanitizeDeepLink(row.deepLink),
   };
 }
@@ -115,7 +119,10 @@ export function notificationForActivity(
   const activity = sanitizeAgentActivityAggregateRow(row);
   return sanitizeApnsNotificationPayload({
     title: activity.threadTitle,
-    body: `${activity.status}: ${activity.projectTitle}`,
+    body:
+      activity.status === "Highlight" && activity.detail
+        ? activity.detail
+        : `${activity.status}: ${activity.projectTitle}`,
     environmentId: activity.environmentId,
     threadId: activity.threadId,
     deepLink: activity.deepLink,

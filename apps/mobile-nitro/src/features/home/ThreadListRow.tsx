@@ -56,6 +56,7 @@ import {
   type ThreadGroup,
 } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import { openBotHighlights } from "@t3tools/shared/botHighlights";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
 import { msg, type Msg } from "gt-i18n";
 import { memo, type ReactNode } from "react";
@@ -833,6 +834,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
   const fadeOpacity = card.fade ? FADE_OPACITY : 1;
   const fadeStyle = card.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE;
   const hostPressure = live?.hostPressure ?? null;
+  const botHighlightCount = thread.bot ? openBotHighlights(thread.bot).length : 0;
   const project = context.project;
   const tone = props.tone ?? themeRowStyles(theme).screenTone;
   const statusColor =
@@ -918,11 +920,22 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         ) : undefined
       }
       topTrailing={
+        botHighlightCount > 0 ||
         props.hasQueuedMessages ||
         props.pinned ||
         thread.muted === true ||
         hostPressure !== null ? (
           <>
+            {botHighlightCount > 0 ? (
+              <Text
+                fontSize={12}
+                fontWeight="medium"
+                color={tone.status ?? theme.warningForeground}
+                style={fadeStyle}
+              >
+                {String(botHighlightCount)}
+              </Text>
+            ) : null}
             {props.hasQueuedMessages ? (
               <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
             ) : null}
@@ -1034,6 +1047,7 @@ function defaultThreadCard(
   const project = context.project;
   const tone = props.tone ?? themeRowStyles(theme).screenTone;
   const error = threadCardError(thread, card.status, theme, tone);
+  const botHighlightCount = thread.bot ? openBotHighlights(thread.bot).length : 0;
   return (
     <>
       <View layout={TOP_ROW_LAYOUT}>
@@ -1069,6 +1083,16 @@ function defaultThreadCard(
           {thread.title}
         </Text>
         <View layout={STATUS_CLUSTER_LAYOUT}>
+          {botHighlightCount > 0 ? (
+            <Text
+              fontSize={12}
+              fontWeight="medium"
+              color={tone.status ?? theme.warningForeground}
+              style={fadeStyle}
+            >
+              {String(botHighlightCount)}
+            </Text>
+          ) : null}
           {props.hasQueuedMessages ? (
             <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
           ) : null}
@@ -1773,6 +1797,11 @@ function ThreadListRowView(props: ThreadRowData) {
               theme,
             )
           : null}
+        {thread.bot && openBotHighlights(thread.bot).length > 0 ? (
+          <Text fontSize={12} fontWeight="medium" color={tone.status ?? theme.warningForeground}>
+            {String(openBotHighlights(thread.bot).length)}
+          </Text>
+        ) : null}
         {item.hasQueuedMessages ? (
           <Icon name="tray.and.arrow.up" size={12} color={tone.muted} />
         ) : null}

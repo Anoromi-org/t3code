@@ -6,7 +6,7 @@ import { msg } from "gt-react";
 export const THREAD_DETAILS_ITEMS = [
   {
     id: "pins",
-    label: msg({ context: "thread details item: bot pinned handoffs" })`Pins`,
+    label: msg({ context: "thread details item: bot attention highlights" })`Highlights`,
     defaultVisible: true,
   },
   { id: "environment", label: msg("Environment"), defaultVisible: true },
@@ -99,7 +99,7 @@ export const THREAD_DETAILS_BLOCKS = [
   {
     id: "pins",
     group: null,
-    label: msg({ context: "thread details item: bot pinned handoffs" })`Pins`,
+    label: msg({ context: "thread details item: bot attention highlights" })`Highlights`,
   },
   { id: "environment", group: "workspace", label: msg("Environment") },
   { id: "workspace", group: "workspace", label: msg("Local checkout or worktree") },

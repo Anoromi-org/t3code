@@ -6797,6 +6797,17 @@
   "5480cdeb9795f7a1": "Keine verbundene Umgebung kann ein Projekt hinzufügen",
   "abd95723403df0ca": ["Neuer Thread in ", ["project"]],
   "7ad1ff3a368cfe88": "Neuer Thread in...",
+  "e8d1ebf8cc9966eb": "Bot-Highlights anzeigen",
+  "f7f526abcdb7f032": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Highlight"],
+        "other": [["count"], " Highlights"]
+      }
+    ]
+  ],
   "571ffaa4bc0b1432": "Neuer Thread ohne Projekt",
   "9a9813c9ac981d18": "Ein Issue einordnen",
   "e11e974339bb75ad": "Ein Agent untersucht ein Problem mit T3 Code und hilft beim Erstellen eines Issues",
@@ -8147,6 +8158,7 @@
   ],
   "2f664754d005d9a7": "Keine aktiven Threads gefunden.",
   "6095e59daf8ac2d6": "Verknüpft",
+  "5e035ca378d0c394": ["Highlight · ", ["title"]],
   "957f597e50409e51": "Thread abgeschlossen",
   "641b628eee739c41": "Genehmigung erforderlich",
   "c49b9856256d0529": "Thread fehlgeschlagen",
@@ -9588,6 +9600,7 @@
   "f93da03652b8fe10": "In die Zwischenablage kopiert",
   "323525395ba5bcff": "Konnte nicht in die Zwischenablage kopiert werden",
   "91cfd95ea4d8d0b4": "Cursor zum Antworten auf eine Assistentenantwort bewegen",
+  "af41631703bc477d": "Cursor auf ein Highlight bewegen, um es zu entfernen",
   "9e1e62e0dcb6c4a6": "Auswahl im Eingabefeld zitieren",
   "3f14c9a413fb5094": "Auswahl kürzen",
   "66181bbbc33b88fc": "Zitieren",
@@ -9603,14 +9616,6 @@
   "2188eee8f81b0f51": "Subagent öffnen",
   "b90e87f4b7125237": "Details",
   "16dc67f5429d8bae": "Hintergrundarbeit",
-  "45d378bd6b4dd711": "Nächstes Element konnte nicht geöffnet werden",
-  "e78d14badf1b2e11": "Hoch",
-  "72e6afb38d34183a": "Mittel",
-  "55dd5007d2ba296f": "Niedrig",
-  "a4a40b94034cda98": [["count"], " weitere ·"],
-  "3ea004bdba8eda1f": ["+", ["count"], " neu"],
-  "162e646fc88baa7e": "Vorschau",
-  "2769ade1e5eccf30": "Neu",
   "cd4d7b3556bc9fdf": "Das eingefügte Bild ist noch nicht vollständig kopiert. Füge es gleich noch einmal ein.",
   "3a630343c380cc91": "Terminal-Ausgabe kann nicht zu einer Antwort auf eine Frage hinzugefügt werden.",
   "f18898795b277134": "Beantworte oder verwirf zuerst die Frage und füge sie dann zum Chat hinzu.",
@@ -10713,6 +10718,13 @@
   "bc4f9e0dbf9ed78b": [["item"], " zurückgelegt."],
   "0e88ab9f5175886c": [["item"], " bei ", ["target"], " abgelegt."],
   "01c4c228140e4c4d": [["name"], " verschieben"],
+  "f4390357ac525b18": "Highlights konnten nicht entfernt werden",
+  "5e1c0163d802b9ad": "Highlights",
+  "8bcb725402f1e39e": "Highlights",
+  "5d752cc831ed7f34": "Älteres Highlight",
+  "7f2fda0faf157209": "Neueres Highlight",
+  "5f6e70948d3415ed": "Aktuelles Highlight entfernen",
+  "1f1ded3ff7f121c2": "Alle Highlights entfernen",
   "3ed9c97f8d57c3ee": "Thread-Details",
   "43c5fbd02c6f330a": "Weniger anzeigen",
   "28d123ab4d64cf98": [
@@ -11610,6 +11622,7 @@
   "782f53e41d8cb118": "Vollzugriff",
   "6420d1b544e25bc0": "Befehle und Änderungen ohne Nachfrage erlauben.",
   "f3e628efe079a3fc": [["organization"], " beschränkt Threads auf ", ["mode"], "."],
+  "d66f7228676dd148": "Highlights",
   "d7cb45af5c78b157": "Lokaler Checkout oder Worktree",
   "4a5b2fa42b4f00e5": "Branch und Pull Request",
   "aa3c0b142e86e0b7": "Änderungen",
@@ -11680,6 +11693,7 @@
   ],
   "34c0716e0a543b58": "Update-Hinweis schließen",
   "fb8b1585e3724cda": "Manuelles Update erforderlich",
+  "303ba38eca130674": "Highlight konnte nicht entfernt werden",
   "9d12409279d83ea5": ["Skript „", ["name"], "“ konnte nicht ausgeführt werden."],
   "0a58171324dc365f": "Vorschau konnte nicht geöffnet werden",
   "d20f79d41609a48e": "Codeblock im Chat",
@@ -12159,8 +12173,6 @@
   "830c0d59f168e295": "Vernetze deine Geräte. Veröffentliche diese Umgebung und verbinde die übrigen, alles an einem Ort.",
   "caaf2ca5395728f5": "Nicht mehr anzeigen",
   "fb4516dffeebe159": "Fertig",
-  "f510356291976f4f": "Rückgängig",
-  "f8fe50a11486cff7": "Pin entfernt",
   "a4461ecfdea68985": "In deinem Konto sind noch keine anderen Umgebungen veröffentlicht. Veröffentliche eine von einem anderen Gerät, dann erscheint sie hier.",
   "1a8f76b3aee18b3c": "Aktuelle Installation wird geprüft",
   "eff1b91c43c2b398": "Warte auf das Installationsprogramm",
@@ -13677,6 +13689,9 @@
   "2e896867bed42d38": "Sprünge & Suche",
   "69a9e65601820976": "Nächste Assistentenantwort",
   "701b0308b5631681": "Vorherige Assistentenantwort",
+  "1b0d23643b8040f4": "Älteres Highlight",
+  "7f71a3612d099762": "Neueres Highlight",
+  "2ff1a4c6c030d64b": "Highlight am Cursor entfernen",
   "83a60d0bf19816e7": "Nächster Codeblock oder Arbeitsprotokoll",
   "d35e220dfede1b47": "Vorheriger Codeblock oder Arbeitsprotokoll",
   "e7f5332e38e86c90": "Im Thread oder in der Seitenleiste suchen",
@@ -13692,8 +13707,6 @@
   "51ea0410e42159e1": "Seitenleiste fokussieren",
   "cb1b8a5096f07758": "Chat-Verlauf fokussieren",
   "aefd64a9d277526b": "Thread-Details öffnen & fokussieren",
-  "c29fccabf0e4e05f": "„Als Nächstes“-Vorschau umschalten",
-  "bf679e0bb35c9cd2": "Nächsten Triage-Eintrag öffnen",
   "7a48cfcf7874524b": "Zurück",
   "be1e716fc1201e27": "Vorwärts",
   "e1bb8dd93a8c2c91": "Stoppen",
@@ -17997,8 +18010,6 @@
   "31e20d68f170d9b3": "Wacht bei Threads in den ausgewählten Projekten auf, sofern sie nicht schon ein anderer Bot beobachtet, plus seiner Warteliste.",
   "7e9fc3262da46d13": "Wacht bei Threads in jedem Projekt auf, sofern sie nicht schon ein anderer Bot beobachtet, plus seiner Warteliste.",
   "0ac810b46f5b8bc7": "Wacht nur bei Threads auf seiner Warteliste auf, einschließlich selbst gestarteter Threads.",
-  "dc504548c03ee874": "Triage-Warteschlange",
-  "cfa977e3d29c8496": "Zeigt pro Weckruf ein Thema; der Rest wartet in „Als Nächstes“, höchste Priorität zuerst.",
   "96fd7b15a8863857": [["environment"], " bevorzugen"],
   "bf2c60bedab84daa": [["environment"], " seltener"],
   "5013d99244264f02": [["environment"], " nur manuell"],
@@ -24107,37 +24118,8 @@
   "e89a79d23ca39b91": "Stummschaltung aufheben",
   "4b7c261bed05981a": "Nicht mehr beobachten",
   "e0fb34b27527cb4d": "Stummgeschaltet · Benachrichtigungen stumm",
-  "a82582eb0a904a85": "Bot-Pins anzeigen",
-  "deb01784de51d32e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " aktiver Pin"],
-        "other": [["count"], " aktive Pins"]
-      }
-    ]
-  ],
   "876df69859454633": [["count"], " beobachtet"],
-  "99e618b6e7f2dc4e": [["count"], " angeheftet"],
-  "a5a970be8e870836": "Pin konnte nicht wiederhergestellt werden",
-  "50ea7fb75981b0c0": "Pin konnte nicht entfernt werden",
-  "9e134f4672efdbc6": ["„", ["title"], "“ als erledigt markieren"],
-  "5ace6facfcb63760": ["„", ["title"], "“ wiederherstellen"],
-  "1488584bd0f8cc8f": "Pins",
-  "bc884d96b7233154": "Zur angehefteten Nachricht springen",
   "ef125284fb6d275a": "Beobachteten Thread öffnen",
-  "316c1643b11ff73f": "Pins",
   "e11f7253ae68c247": "Bot",
-  "26e97448a98da88d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Pin"],
-        "other": [["count"], " Pins"]
-      }
-    ]
-  ],
   "da914895d0fd0bdb": ["Stummgeschaltet, verwaltet von ", ["bot"]]
 }

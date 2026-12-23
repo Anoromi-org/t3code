@@ -118,14 +118,9 @@ import {
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
-import { botTriageCardMessageId } from "@t3tools/shared/botTriage";
-import { clearBotPinJump, useBotPinJumpRequest } from "./botPinJumpStore";
-import {
-  BotTriagePreviewSlot,
-  clearBotTriageReveal,
-  useBotTriageRevealRequest,
-} from "./BotTriageQueue";
-import { resolveBotPinJumpTarget } from "./ThreadDetailsBotPins.logic";
+import { clearBotHighlightJump, useBotHighlightJumpRequest } from "./botHighlightStore";
+import { stripBotMarkers } from "@t3tools/shared/botHighlights";
+import { resolveBotHighlightJumpTarget } from "./ThreadDetailsBotHighlights.logic";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
@@ -185,7 +180,11 @@ import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from 
 import { BackgroundThreadContext } from "./backgroundThread";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cancelActiveScrollSpring } from "~/lib/scrollSpring";
-import { notifyVimTriageItemOpened, registerTimelineVimBridge } from "~/vim/vimActionsBridge";
+import {
+  notifyVimHighlightBottomLanded,
+  notifyVimHighlightLanded,
+  registerTimelineVimBridge,
+} from "~/vim/vimActionsBridge";
 import { getVimPinnedRowIdsStore } from "~/vim/vimEngine";
 import { useVimStore } from "~/vim/useVimCommands";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -296,7 +295,7 @@ interface MessagesTimelineProps {
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
-  botTriageWaitingItemIds?: ReadonlySet<string> | null;
+  openBotHighlightIds?: ReadonlySet<string> | null;
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
   syncing?: boolean;
@@ -440,7 +439,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   getShortcutContext,
   onAskAssistantTextInSideChat,
   onReplyToResponse,
-  botTriageWaitingItemIds = null,
+  openBotHighlightIds = null,
   isWorking,
   syncing = false,
   runlessWorkActive = false,
@@ -682,7 +681,45 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const toolCallVisibility =
     findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
-  const revealedMessageId = citationRequest?.citation.messageId ?? null;
+  const botHighlightJumpRequest = useBotHighlightJumpRequest(routeThreadKey);
+  const [observedCitationKeyForReveal, setObservedCitationKeyForReveal] = useState<string | null>(
+    citationRequest?.key ?? null,
+  );
+  const [revealedHighlightMessage, setRevealedHighlightMessage] = useState<{
+    readonly threadKey: string;
+    readonly messageId: MessageId;
+  } | null>(null);
+  const nextCitationKey = citationRequest?.key ?? null;
+  if (observedCitationKeyForReveal !== nextCitationKey) {
+    setObservedCitationKeyForReveal(nextCitationKey);
+    if (nextCitationKey !== null && revealedHighlightMessage !== null) {
+      setRevealedHighlightMessage(null);
+    }
+  }
+  if (
+    revealedHighlightMessage !== null &&
+    (revealedHighlightMessage.threadKey !== routeThreadKey ||
+      botHighlightJumpRequest?.action === "bottom")
+  ) {
+    setRevealedHighlightMessage(null);
+  } else if (
+    botHighlightJumpRequest?.action === "highlight" &&
+    (revealedHighlightMessage?.threadKey !== routeThreadKey ||
+      revealedHighlightMessage.messageId !== botHighlightJumpRequest.messageId)
+  ) {
+    setRevealedHighlightMessage({
+      threadKey: routeThreadKey,
+      messageId: botHighlightJumpRequest.messageId,
+    });
+  }
+  const activeRevealedHighlightMessageId =
+    botHighlightJumpRequest?.action === "highlight"
+      ? botHighlightJumpRequest.messageId
+      : revealedHighlightMessage?.threadKey === routeThreadKey
+        ? revealedHighlightMessage.messageId
+        : null;
+  const revealedMessageId =
+    activeRevealedHighlightMessageId ?? citationRequest?.citation.messageId ?? null;
   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
   const findFoldRunIds = findActive
     ? timelineTurnFoldRunIdsByEntryId(
@@ -850,12 +887,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     const row = rows.find(
       (candidate) => candidate.kind === "message" && candidate.message.id === messageId,
     );
-    return row?.kind === "message" &&
-      row.message.role === "assistant" &&
-      !row.message.streaming &&
-      row.message.text.trim()
-      ? row.message.text
-      : null;
+    if (row?.kind !== "message" || row.message.role !== "assistant" || row.message.streaming) {
+      return null;
+    }
+    const clean = stripBotMarkers(row.message.text);
+    return clean.trim() ? clean : null;
   };
   const readFromHere =
     readAloudSettings.provider === "off"
@@ -889,34 +925,37 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
-  const botPinJumpRequest = useBotPinJumpRequest(routeThreadKey);
-  const [expandedPinJumpKey, setExpandedPinJumpKey] = useState<string | null>(null);
-  if (botPinJumpRequest === null && expandedPinJumpKey !== null) setExpandedPinJumpKey(null);
-  const [pinJumpHistoryExhaustedId, setPinJumpHistoryExhaustedId] = useState<number | null>(null);
-  if (
-    pinJumpHistoryExhaustedId !== null &&
-    botPinJumpRequest?.requestId !== pinJumpHistoryExhaustedId
-  ) {
-    setPinJumpHistoryExhaustedId(null);
+  const [expandedHighlightJumpKey, setExpandedHighlightJumpKey] = useState<string | null>(null);
+  if (botHighlightJumpRequest === null && expandedHighlightJumpKey !== null) {
+    setExpandedHighlightJumpKey(null);
   }
-  const canLoadMoreForPinJump =
+  const [highlightJumpHistoryExhaustedId, setHighlightJumpHistoryExhaustedId] = useState<
+    number | null
+  >(null);
+  if (
+    highlightJumpHistoryExhaustedId !== null &&
+    botHighlightJumpRequest?.requestId !== highlightJumpHistoryExhaustedId
+  ) {
+    setHighlightJumpHistoryExhaustedId(null);
+  }
+  const canLoadMoreForHighlightJump =
     historyControls !== undefined &&
-    pinJumpHistoryExhaustedId !== botPinJumpRequest?.requestId &&
+    highlightJumpHistoryExhaustedId !== botHighlightJumpRequest?.requestId &&
     (historyControls.hasMoreHistory || (historyControls.gaps?.length ?? 0) > 0);
-  const botPinJumpTarget =
-    botPinJumpRequest !== null
-      ? resolveBotPinJumpTarget({
-          request: botPinJumpRequest,
+  const botHighlightJumpTarget =
+    botHighlightJumpRequest !== null && botHighlightJumpRequest.action === "highlight"
+      ? resolveBotHighlightJumpTarget({
+          request: botHighlightJumpRequest,
           entries: timelineEntries,
           rows,
-          canLoadMoreHistory: canLoadMoreForPinJump,
+          canLoadMoreHistory: canLoadMoreForHighlightJump,
         })
       : null;
-  if (botPinJumpRequest !== null && botPinJumpTarget?.status === "folded") {
-    const foldKey = `${botPinJumpRequest.requestId}:${botPinJumpTarget.entryId}`;
-    if (expandedPinJumpKey !== foldKey) {
-      setExpandedPinJumpKey(foldKey);
-      const pinFoldRunId = (
+  if (botHighlightJumpRequest !== null && botHighlightJumpTarget?.status === "folded") {
+    const foldKey = `${botHighlightJumpRequest.requestId}:${botHighlightJumpTarget.entryId}`;
+    if (expandedHighlightJumpKey !== foldKey) {
+      setExpandedHighlightJumpKey(foldKey);
+      const highlightFoldRunId = (
         findFoldRunIds ??
         timelineTurnFoldRunIdsByEntryId(
           {
@@ -930,30 +969,21 @@ const ConversationTimeline = memo(function ConversationTimeline({
           },
           m,
         )
-      ).get(botPinJumpTarget.entryId);
-      if (pinFoldRunId) {
+      ).get(botHighlightJumpTarget.entryId);
+      if (highlightFoldRunId) {
         setExpandedRunIds((previous) =>
-          previous.has(pinFoldRunId) ? previous : new Set(previous).add(pinFoldRunId),
+          previous.has(highlightFoldRunId) ? previous : new Set(previous).add(highlightFoldRunId),
         );
       }
-      if (botPinJumpTarget.attemptId) {
-        const attemptId = botPinJumpTarget.attemptId;
+      if (botHighlightJumpTarget.attemptId) {
+        const attemptId = botHighlightJumpTarget.attemptId;
         setExpandedAttemptIds((previous) =>
           previous.has(attemptId) ? previous : new Set(previous).add(attemptId),
         );
       }
     }
   }
-  const [botPinHighlight, setBotPinHighlight] = useState<{
-    readonly threadKey: string;
-    readonly rowId: string;
-    readonly variant: "a" | "b";
-  } | null>(null);
-  const activeBotPinHighlight =
-    botPinHighlight !== null && botPinHighlight.threadKey === routeThreadKey
-      ? botPinHighlight
-      : null;
-  const botPinPositioning = botPinJumpRequest !== null;
+  const botHighlightPositioning = botHighlightJumpRequest !== null;
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex = restoringThreadPosition
@@ -1180,8 +1210,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     ...(firstMessageRow ? [firstMessageRow.id] : []),
     ...(lastMessageRow && lastMessageRow !== firstMessageRow ? [lastMessageRow.id] : []),
     ...(citationAlwaysRender?.keys ?? []),
-    ...(botPinJumpTarget?.status === "found" ? [botPinJumpTarget.rowId] : []),
-    ...(activeBotPinHighlight !== null ? [activeBotPinHighlight.rowId] : []),
+    ...(botHighlightJumpTarget?.status === "found" ? [botHighlightJumpTarget.rowId] : []),
     ...(fullscreenAppRowId === null ? [] : [fullscreenAppRowId]),
     ...new Set(
       [...playingAudioRows].filter(([audio]) => audio.isConnected).map(([, rowId]) => rowId),
@@ -1356,7 +1385,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     settlingListIdentity !== null ||
     findActive ||
     citationPositioning ||
-    botPinPositioning ||
+    botHighlightPositioning ||
     anchoredEndSpace !== undefined;
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
     INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
@@ -1556,7 +1585,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   });
   const maintainScrollAtEnd =
     citationPositioning ||
-    botPinPositioning ||
+    botHighlightPositioning ||
     (restoringThreadPosition && opensAwayFromEnd) ||
     anchoredEndSpace ||
     !liveFollowEnabled ||
@@ -1674,7 +1703,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onRespondToApproval,
     citationRequest: readyCitationRequest,
     onReplyToResponse,
-    botTriageWaitingItemIds,
+    openBotHighlightIds,
     listRef,
     timestampFormat,
     routeThreadKey,
@@ -1809,7 +1838,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       !anchoredEndSpace &&
       !findActive &&
       !citationPositioning &&
-      !botPinPositioning &&
+      !botHighlightPositioning &&
       !restoringThreadPosition,
   );
   // Stable so the list attaches once per mount, not on every render.
@@ -1941,82 +1970,124 @@ const ConversationTimeline = memo(function ConversationTimeline({
     contentInsetEndAdjustment,
   });
 
-  const handledBotPinJumpIdRef = useRef<number | null>(null);
-  const botPinHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const botPinHistoryPagesRef = useRef<{ requestId: number; cursors: Set<string> }>({
+  const handledBotHighlightJumpIdRef = useRef<number | null>(null);
+  const botHighlightHistoryPagesRef = useRef<{ requestId: number; cursors: Set<string> }>({
     requestId: -1,
     cursors: new Set(),
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears any pending bot pin highlight timer on unmount
-  useEffect(
-    () => () => {
-      if (botPinHighlightTimerRef.current !== null) {
-        clearTimeout(botPinHighlightTimerRef.current);
-        botPinHighlightTimerRef.current = null;
-      }
-    },
-    [],
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pages history and scrolls LegendList to a jumped-to bot pin row, then flashes a highlight
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pages history, scrolls smoothly to a stepped bot highlight (or bottom), and hands Vim cursor focus to its first block
   useEffect(() => {
-    if (botPinJumpRequest === null || restoringThreadPosition) return;
-    if (botPinHistoryPagesRef.current.requestId !== botPinJumpRequest.requestId) {
-      botPinHistoryPagesRef.current = {
-        requestId: botPinJumpRequest.requestId,
+    if (botHighlightJumpRequest === null || restoringThreadPosition) return;
+    if (botHighlightJumpRequest.action === "bottom") {
+      if (!findListReady) return;
+      if (handledBotHighlightJumpIdRef.current === botHighlightJumpRequest.requestId) return;
+      handledBotHighlightJumpIdRef.current = botHighlightJumpRequest.requestId;
+      const requestId = botHighlightJumpRequest.requestId;
+      const list = listRef.current;
+      const scrollNode = list?.getScrollableNode() ?? timelineViewportElement;
+      cancelActiveScrollSpring(scrollNode ?? null);
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const finishBottomLanding = () => {
+        if (handledBotHighlightJumpIdRef.current !== requestId) return;
+        notifyVimHighlightBottomLanded(view);
+        clearBotHighlightJump(requestId);
+      };
+      if (list) {
+        void list.scrollToEnd({ animated: !reducedMotion }).finally(finishBottomLanding);
+      } else {
+        if (scrollNode) {
+          scrollNode.scrollTo({
+            top: scrollNode.scrollHeight,
+            behavior: reducedMotion ? "auto" : "smooth",
+          });
+        }
+        finishBottomLanding();
+      }
+      return;
+    }
+
+    if (botHighlightHistoryPagesRef.current.requestId !== botHighlightJumpRequest.requestId) {
+      botHighlightHistoryPagesRef.current = {
+        requestId: botHighlightJumpRequest.requestId,
         cursors: new Set(),
       };
     }
-    if (botPinJumpTarget === null || botPinJumpTarget.status === "missing") {
-      clearBotPinJump(botPinJumpRequest.requestId);
+    if (botHighlightJumpTarget === null || botHighlightJumpTarget.status === "missing") {
+      clearBotHighlightJump(botHighlightJumpRequest.requestId);
       return;
     }
-    if (botPinJumpTarget.status === "folded") {
+    if (botHighlightJumpTarget.status === "folded") {
+      const foldKey = `${botHighlightJumpRequest.requestId}:${botHighlightJumpTarget.entryId}`;
+      if (
+        expandedHighlightJumpKey === foldKey &&
+        expandedRunIds === paintedExpandedRunIds &&
+        expandedAttemptIds === paintedExpandedAttemptIds
+      ) {
+        clearBotHighlightJump(botHighlightJumpRequest.requestId);
+      }
       return;
     }
-    if (botPinJumpTarget.status === "unloaded") {
+    if (botHighlightJumpTarget.status === "unloaded") {
       if (!historyControls || historyControls.loading) return;
       const cursor = `${rows[0]?.id ?? "empty"}:${rows.length}:${historyControls.gaps?.length ?? 0}`;
-      const seen = botPinHistoryPagesRef.current.cursors;
+      const seen = botHighlightHistoryPagesRef.current.cursors;
       if (historyControls.error !== null || seen.has(cursor) || seen.size >= 20) {
-        setPinJumpHistoryExhaustedId(botPinJumpRequest.requestId);
+        setHighlightJumpHistoryExhaustedId(botHighlightJumpRequest.requestId);
         return;
       }
       seen.add(cursor);
       historyControls.onLoadEarlier(
-        botPinJumpRequest.messageId ?? botPinJumpRequest.runId,
-        botPinJumpRequest.runId ?? null,
+        botHighlightJumpRequest.messageId,
+        botHighlightJumpRequest.runId ?? null,
       );
       return;
     }
     if (!findListReady) return;
-    if (handledBotPinJumpIdRef.current === botPinJumpRequest.requestId) return;
-    handledBotPinJumpIdRef.current = botPinJumpRequest.requestId;
+    if (handledBotHighlightJumpIdRef.current === botHighlightJumpRequest.requestId) return;
+    handledBotHighlightJumpIdRef.current = botHighlightJumpRequest.requestId;
 
-    const { rowIndex, rowId } = botPinJumpTarget;
-    const requestId = botPinJumpRequest.requestId;
-    const threadKey = routeThreadKey;
+    const { rowIndex, rowId } = botHighlightJumpTarget;
+    const requestId = botHighlightJumpRequest.requestId;
+    const highlightId = botHighlightJumpRequest.highlightId;
     viewportRef.current?.navigate({ releasesFollow: true });
     const list = listRef.current;
-    cancelActiveScrollSpring(list?.getScrollableNode() ?? null);
+    const scrollNode = list?.getScrollableNode() ?? timelineViewportElement;
+    cancelActiveScrollSpring(scrollNode ?? null);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const triggerHighlight = () => {
-      if (handledBotPinJumpIdRef.current !== requestId) return;
-      setBotPinHighlight({
-        threadKey,
-        rowId,
-        variant: requestId % 2 === 0 ? "a" : "b",
-      });
-      if (botPinHighlightTimerRef.current !== null) {
-        clearTimeout(botPinHighlightTimerRef.current);
+    const finishLanding = () => {
+      if (handledBotHighlightJumpIdRef.current !== requestId) return;
+      const node = listRef.current?.getScrollableNode() ?? timelineViewportElement;
+      const highlightEl = node?.querySelector<HTMLElement>(
+        `[data-bot-highlight-id="${CSS.escape(highlightId)}"]`,
+      );
+      if (node && highlightEl) {
+        const rect = highlightEl.getBoundingClientRect();
+        const viewportRect = node.getBoundingClientRect();
+        const marginTop = 64;
+        const marginBottom = Math.max(64, contentInsetEndAdjustment + 24);
+        if (
+          rect.top < viewportRect.top + marginTop ||
+          rect.bottom > viewportRect.bottom - marginBottom
+        ) {
+          const desiredTop = node.scrollTop + (rect.top - viewportRect.top) - marginTop;
+          node.scrollTo({
+            top: Math.max(0, desiredTop),
+            behavior: reducedMotion ? "auto" : "smooth",
+          });
+        }
       }
-      botPinHighlightTimerRef.current = setTimeout(() => {
-        botPinHighlightTimerRef.current = null;
-        setBotPinHighlight((current) =>
-          current?.threadKey === threadKey && current.rowId === rowId ? null : current,
-        );
-        clearBotPinJump(requestId);
-      }, 1850);
+      notifyVimHighlightLanded(rowId, highlightId, view);
+      clearBotHighlightJump(requestId);
     };
+
+    const mountedHighlight = scrollNode?.querySelector<HTMLElement>(
+      `[data-bot-highlight-id="${CSS.escape(highlightId)}"]`,
+    );
+    if (scrollNode && mountedHighlight) {
+      finishLanding();
+      return;
+    }
+
     if (list) {
       void list
         .scrollToIndex({
@@ -2025,7 +2096,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
         })
         .then(() => {
-          if (handledBotPinJumpIdRef.current !== requestId) return;
+          if (handledBotHighlightJumpIdRef.current !== requestId) return;
           const viewport = timelineViewportElement;
           const rowElement = viewport?.querySelector<HTMLElement>(
             `[data-timeline-row-id="${CSS.escape(rowId)}"]`,
@@ -2037,129 +2108,26 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 animated: false,
                 viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
               })
-              .then(triggerHighlight);
+              .then(finishLanding);
             return;
           }
-          if (viewport && rowElement) {
-            const rect = rowElement.getBoundingClientRect();
-            const viewportRect = viewport.getBoundingClientRect();
-            if (rect.bottom < viewportRect.top || rect.top > viewportRect.bottom) {
-              void listRef.current
-                ?.scrollToIndex({
-                  index: rowIndex,
-                  animated: false,
-                  viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-                })
-                .then(triggerHighlight);
-              return;
-            }
-          }
-          triggerHighlight();
+          finishLanding();
         });
     } else {
-      triggerHighlight();
+      finishLanding();
     }
   }, [
-    botPinJumpRequest,
-    botPinJumpTarget,
+    botHighlightJumpRequest,
+    botHighlightJumpTarget,
+    contentInsetEndAdjustment,
+    expandedAttemptIds,
+    expandedHighlightJumpKey,
+    expandedRunIds,
     findListReady,
     historyControls,
     listRef,
-    restoringThreadPosition,
-    routeThreadKey,
-    rows,
-    timelineViewportElement,
-  ]);
-
-  const botTriageRevealRequest = useBotTriageRevealRequest(routeThreadKey);
-  const handledBotTriageRevealIdRef = useRef<number | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings a newly appended bottom triage card into view without backward scroll and hands Vim focus to it
-  useEffect(() => {
-    if (botTriageRevealRequest === null || restoringThreadPosition || !findListReady) return;
-    const expectedMessageId = botTriageCardMessageId(botTriageRevealRequest.itemId);
-    const rowIndex = rows.findIndex(
-      (row) =>
-        row.kind === "message" &&
-        (row.message.id === expectedMessageId ||
-          (row.projectedItem?.item.type === "assistant_message" &&
-            row.projectedItem.item.triageItemId === botTriageRevealRequest.itemId)),
-    );
-    if (rowIndex === -1) return;
-    if (handledBotTriageRevealIdRef.current === botTriageRevealRequest.requestId) return;
-    handledBotTriageRevealIdRef.current = botTriageRevealRequest.requestId;
-
-    const row = rows[rowIndex]!;
-    const requestId = botTriageRevealRequest.requestId;
-    const itemId = botTriageRevealRequest.itemId;
-    const list = listRef.current;
-    const scrollNode = list?.getScrollableNode() ?? timelineViewportElement;
-    cancelActiveScrollSpring(scrollNode ?? null);
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const finishReveal = () => {
-      if (handledBotTriageRevealIdRef.current !== requestId) return;
-      notifyVimTriageItemOpened(row.id, itemId, view);
-      clearBotTriageReveal(requestId);
-    };
-    const scrollDownToCard = (cardElement: HTMLElement, viewport: HTMLElement) => {
-      const viewportRect = viewport.getBoundingClientRect();
-      let bottomLimit = viewportRect.bottom - contentInsetEndAdjustment;
-      for (const edge of viewport.ownerDocument.querySelectorAll(
-        '[data-bot-triage-edge], [data-chat-composer-stack="true"]',
-      )) {
-        const edgeRect = edge.getBoundingClientRect();
-        if (
-          edgeRect.height > 0 &&
-          edgeRect.right > viewportRect.left &&
-          edgeRect.left < viewportRect.right
-        ) {
-          bottomLimit = Math.min(bottomLimit, edgeRect.top);
-        }
-      }
-      const rect = cardElement.getBoundingClientRect();
-      const neededDown = Math.min(
-        rect.bottom - (bottomLimit - 12),
-        rect.top - (viewportRect.top + 48),
-      );
-      if (neededDown > 1) {
-        viewport.scrollTo({
-          top: viewport.scrollTop + neededDown,
-          behavior: reducedMotion ? "auto" : "smooth",
-        });
-      }
-    };
-
-    const mountedCard = scrollNode?.querySelector<HTMLElement>(
-      `[data-triage-item-id="${CSS.escape(itemId)}"]`,
-    );
-    if (scrollNode && mountedCard) {
-      scrollDownToCard(mountedCard, scrollNode);
-      finishReveal();
-      return;
-    }
-    if (list) {
-      void list
-        .scrollToIndex({
-          index: rowIndex,
-          animated: !reducedMotion,
-          viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-        })
-        .then(() => {
-          if (handledBotTriageRevealIdRef.current !== requestId) return;
-          const node = listRef.current?.getScrollableNode() ?? timelineViewportElement;
-          const card = node?.querySelector<HTMLElement>(
-            `[data-triage-item-id="${CSS.escape(itemId)}"]`,
-          );
-          if (node && card) scrollDownToCard(card, node);
-          finishReveal();
-        });
-      return;
-    }
-    finishReveal();
-  }, [
-    botTriageRevealRequest,
-    contentInsetEndAdjustment,
-    findListReady,
-    listRef,
+    paintedExpandedAttemptIds,
+    paintedExpandedRunIds,
     restoringThreadPosition,
     rows,
     timelineViewportElement,
@@ -2213,16 +2181,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
         <div
           ref={observeLaneWidth}
           // An HTML preview can run wider than this lane, which stays the chat column's width.
-          className={cn("chat-content-lane", item.kind !== "html-render" && "overflow-x-clip")}
+          // Both axes must use `overflow-clip` so browsers honor `overflow-clip-margin` for
+          // bot highlight left-margin bars.
+          className={cn(
+            "chat-content-lane",
+            item.kind !== "html-render" && "overflow-clip [overflow-clip-margin:1rem]",
+          )}
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent
-              row={item}
-              botPinHighlight={
-                activeBotPinHighlight?.rowId === item.id ? activeBotPinHighlight.variant : undefined
-              }
-            />
+            <TimelineRowContent row={item} />
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -2234,29 +2202,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
-    botPinHighlightKey:
-      activeBotPinHighlight === null
-        ? ""
-        : `${activeBotPinHighlight.rowId}:${activeBotPinHighlight.variant}`,
   };
-  const getTimelineScrollNode = useStableCallback(
-    (): HTMLElement | null => listRef.current?.getScrollableNode() ?? null,
-  );
   const timelineListFooter = (
     <TimelineListFooter
       composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
       onGrow={onFooterGrow}
       status={footerStatus}
-      preview={
-        botTriageWaitingItemIds === null ? null : (
-          <TimelineRowCtx value={sharedState}>
-            <BotTriagePreviewSlot
-              threadKey={routeThreadKey}
-              getScrollNode={getTimelineScrollNode}
-            />
-          </TimelineRowCtx>
-        )
-      }
     >
       {gapControls(null)}
       {footer}
@@ -2363,7 +2314,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
               // A restore owns the scroll position until it lands. Anchoring would
               // move it for the previous thread's header as the list swaps threads.
               maintainVisibleContentPosition={
-                findActive || citationPositioning || botPinPositioning || restoringThreadPosition
+                findActive ||
+                citationPositioning ||
+                botHighlightPositioning ||
+                restoringThreadPosition
                   ? false
                   : maintainVisibleContentPosition
               }
@@ -2559,13 +2513,7 @@ function getItemType(item: MessagesTimelineRow) {
     : `message:${item.message.id}`;
 }
 
-const TimelineRowContent = memo(function TimelineRowContent({
-  row,
-  botPinHighlight,
-}: {
-  row: TimelineRow;
-  botPinHighlight?: "a" | "b" | undefined;
-}) {
+const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&
@@ -2614,7 +2562,7 @@ const TimelineRowContent = memo(function TimelineRowContent({
       }
       data-message-role={row.kind === "message" ? row.message.role : undefined}
     >
-      <div data-bot-pin-highlighted={botPinHighlight}>
+      <div>
         {isWorkLogRow ? (
           <WorkLogBlock
             continues={row.continuesWorkLog}

@@ -5,19 +5,17 @@ import { observeResize } from "~/lib/observeResize";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { toastManager } from "~/components/ui/toast";
 import {
-  getBotTriageVimBridge,
+  getBotHighlightsVimBridge,
   getChatVimBridge,
   getThreadFindVimBridge,
   getTimelineVimBridge,
   subscribeTimelineBridgeChange,
-  subscribeVimTriageItemOpened,
-  subscribeVimTriageStepUp,
-  type VimTriageOpenedTarget,
+  subscribeVimHighlightLanded,
+  type VimHighlightLandedTarget,
 } from "./vimActionsBridge";
 import {
   clearThreadComposerFocusSuppression,
   getVimRuntimeStore,
-  getVimTriagePeekOpenStore,
   isEditableVimTarget,
   isVimOverlayOpen,
   setVimMode,
@@ -99,8 +97,6 @@ const TIMELINE_INTERACTIVE_CLICK_SELECTOR = [
   '[role="textbox"]',
   '[contenteditable]:not([contenteditable="false"])',
   "[data-assistant-citation-chip]",
-  "[data-bot-triage-edge]",
-  '[data-testid="bot-triage-thread-preview"]',
 ].join(", ");
 
 const CLICK_DRAG_THRESHOLD_PX = 5;
@@ -206,7 +202,6 @@ export function useVimTimelineController(enabled: boolean): {
   const doc = view.document;
   const runtimeStore = getVimRuntimeStore(view);
   const runtime = useVimStore(runtimeStore);
-  const triagePeekOpen = useVimStore(getVimTriagePeekOpenStore(view));
   const memoryRef = useRef<TimelineCursorMemory>({ ...INITIAL_CURSOR_MEMORY });
   const lastThreadKeyRef = useRef<string | null>(null);
   const deferredFrameRef = useRef<number | null>(null);
@@ -413,16 +408,7 @@ export function useVimTimelineController(enabled: boolean): {
     if (!viewport) return;
     syncMemoryThreadKey();
     const blocks = discoverTimelineBlocks(viewport);
-    if (blocks.length === 0) {
-      if (delta > 0 && runtimeStore.get().mode === "normal") {
-        const triageBridge = getBotTriageVimBridge(view);
-        if (triageBridge?.isAvailable() && !triageBridge.isPeekOpen()) {
-          scrollAnimatorRef.current?.cancel();
-          triageBridge.openPeek();
-        }
-      }
-      return;
-    }
+    if (blocks.length === 0) return;
     const bridge = getTimelineVimBridge(view);
     const bottomInset = bridge?.getBottomInset?.() ?? 0;
     const mem = memoryRef.current;
@@ -439,44 +425,6 @@ export function useVimTimelineController(enabled: boolean): {
       ? (animator.getTargetTop(scroller) ?? scroller.scrollTop)
       : 0;
     const maxScroll = scroller ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : 0;
-
-    // Stepping down past the very last timeline block in Normal mode enters the Bot Triage Up-Next cards.
-    if (delta > 0 && currentIndex === blocks.length - 1 && runtimeStore.get().mode === "normal") {
-      const triageBridge = getBotTriageVimBridge(view);
-      if (triageBridge?.isAvailable() && !triageBridge.isPeekOpen()) {
-        const rows = bridge?.getRows() ?? [];
-        const lastBlock = blocks[blocks.length - 1]!;
-        let hasMoreBelow = false;
-        if (rows.length > 0) {
-          const lastBlockRowIdx = rows.findIndex((row) => row.id === lastBlock.rowId);
-          if (lastBlockRowIdx !== -1) {
-            for (let i = lastBlockRowIdx + 1; i < rows.length; i += 1) {
-              const candidateRow = rows[i]!;
-              if (candidateRow.kind === "assistant-meta") continue;
-              const mounted = viewport.querySelector(
-                `[data-timeline-row-id="${CSS.escape(candidateRow.id)}"]`,
-              );
-              if (!mounted) {
-                hasMoreBelow = true;
-                break;
-              }
-            }
-          }
-        }
-        if (!hasMoreBelow && scroller) {
-          const band = measureTimelineVisibleBand(viewport, scroller, bottomInset);
-          const lastRect = lastBlock.element.getBoundingClientRect();
-          const projectedBottom = lastRect.bottom - (effectiveScrollTop - scroller.scrollTop);
-          hasMoreBelow =
-            projectedBottom > band.scrollerBottom + 8 && effectiveScrollTop < maxScroll - 2;
-        }
-        if (!hasMoreBelow) {
-          scrollAnimatorRef.current?.cancel();
-          triageBridge.openPeek();
-          return;
-        }
-      }
-    }
     if (
       scroller &&
       ((targetIndex < 0 && effectiveScrollTop > 2) ||
@@ -1610,23 +1558,52 @@ export function useVimTimelineController(enabled: boolean): {
       run: () => getThreadFindVimBridge(view)?.previousMatch(),
     },
     {
-      id: "triagePeek",
-      group: "panes",
-      keys: ["g p"],
-      enabled: () => hasActiveViewport() && getBotTriageVimBridge(view)?.isAvailable() === true,
+      id: "highlightPrevious",
+      group: "jump",
+      keys: ["[ h"],
+      enabled: () =>
+        hasActiveViewport() && getBotHighlightsVimBridge(view)?.hasHighlights() === true,
       run: () => {
         scrollAnimatorRef.current?.cancel();
-        getBotTriageVimBridge(view)?.togglePeek();
+        getBotHighlightsVimBridge(view)?.stepOlder();
       },
     },
     {
-      id: "triageNext",
-      group: "panes",
-      keys: ["g n"],
-      enabled: () => hasActiveViewport() && getBotTriageVimBridge(view)?.isAvailable() === true,
+      id: "highlightNext",
+      group: "jump",
+      keys: ["] h"],
+      enabled: () =>
+        hasActiveViewport() && getBotHighlightsVimBridge(view)?.hasHighlights() === true,
       run: () => {
         scrollAnimatorRef.current?.cancel();
-        getBotTriageVimBridge(view)?.openNext();
+        getBotHighlightsVimBridge(view)?.stepNewer();
+      },
+    },
+    {
+      id: "highlightDismiss",
+      group: "jump",
+      keys: ["d h"],
+      enabled: () =>
+        hasActiveViewport() &&
+        runtimeStore.get().mode === "normal" &&
+        getBotHighlightsVimBridge(view)?.hasHighlights() === true,
+      run: () => {
+        const viewport = getActiveViewport();
+        if (!viewport) return;
+        syncMemoryThreadKey();
+        const blocks = discoverTimelineBlocks(viewport);
+        if (blocks.length === 0) return;
+        const mem = memoryRef.current;
+        const index = resolveBlockIndex(blocks, mem.key, mem.index);
+        const highlightId = blocks[index]?.highlightId ?? null;
+        if (highlightId === null) {
+          toastManager.add({
+            type: "info",
+            title: m(msg("Move cursor onto a highlight to clear it")),
+          });
+          return;
+        }
+        getBotHighlightsVimBridge(view)?.dismissHighlight(highlightId);
       },
     },
     {
@@ -1664,7 +1641,7 @@ export function useVimTimelineController(enabled: boolean): {
     },
   ];
 
-  const timelineCursorVisible = timelineActive && !triagePeekOpen;
+  const timelineCursorVisible = timelineActive;
 
   useVimCommands(commands, timelineCursorVisible);
 
@@ -1672,50 +1649,49 @@ export function useVimTimelineController(enabled: boolean): {
     syncTimelineHighlight(false);
   });
 
-  const landOnOpenedTriageItem = useEffectEvent((target: VimTriageOpenedTarget) => {
+  const landOnHighlight = useEffectEvent((target: VimHighlightLandedTarget) => {
     const viewport = getActiveViewport();
     if (!viewport) return;
     scrollAnimatorRef.current?.cancel();
     cancelDeferredFrame();
     const opId = asyncOpIdRef.current;
 
-    const tryFocusOpened = (attemptsLeft: number) => {
+    const tryFocusHighlight = (attemptsLeft: number) => {
       deferredFrameRef.current = requestAnimationFrame(() => {
         deferredFrameRef.current = null;
         if (opId !== asyncOpIdRef.current) return;
+        syncMemoryThreadKey();
         const blocks = discoverTimelineBlocks(viewport);
-        const targetIndex =
-          target.sectionId !== undefined
-            ? blocks.findIndex((block) => block.triageItemId === target.sectionId)
-            : blocks.findIndex((block) => block.rowId === target.rowId);
-        if (targetIndex !== -1) {
-          selectBlock(viewport, blocks, targetIndex, {
+        const resolvedIndex =
+          target.kind === "bottom"
+            ? blocks.length - 1
+            : (() => {
+                const targetIndex = blocks.findIndex(
+                  (block) => block.highlightId === target.highlightId,
+                );
+                return targetIndex !== -1
+                  ? targetIndex
+                  : blocks.findIndex((block) => block.rowId === target.rowId);
+              })();
+        if (resolvedIndex !== -1) {
+          isEditableVimTarget(doc.activeElement)?.blur();
+          const scroller = viewport.querySelector<HTMLElement>(".messages-timeline-scroll");
+          if (scroller && (!doc.activeElement || !viewport.contains(doc.activeElement))) {
+            scroller.focus({ preventScroll: true });
+          }
+          setVimModeAndPane("normal", "timeline", view);
+          selectBlock(viewport, blocks, resolvedIndex, {
             column: 0,
             showCaret: false,
             scroll: false,
           });
           return;
         }
-        if (attemptsLeft > 0) tryFocusOpened(attemptsLeft - 1);
+        if (attemptsLeft > 0) tryFocusHighlight(attemptsLeft - 1);
       });
     };
 
-    tryFocusOpened(6);
-  });
-
-  const landOnLastTimelineBlock = useEffectEvent(() => {
-    const viewport = getActiveViewport();
-    if (!viewport) return;
-    scrollAnimatorRef.current?.cancel();
-    cancelDeferredFrame();
-    syncMemoryThreadKey();
-    const blocks = discoverTimelineBlocks(viewport);
-    if (blocks.length === 0) return;
-    selectBlock(viewport, blocks, blocks.length - 1, {
-      column: 0,
-      showCaret: false,
-      scroll: true,
-    });
+    tryFocusHighlight(8);
   });
 
   const handleTimelineClick = useEffectEvent(
@@ -1762,7 +1738,7 @@ export function useVimTimelineController(enabled: boolean): {
     },
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to owner-window timeline clicks and Bot Triage cursor handoffs while Vim mode is enabled
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to owner-window timeline clicks and highlight cursor handoffs while Vim mode is enabled
   useEffect(() => {
     if (!enabled) return;
     let pointerDownPos: { readonly x: number; readonly y: number } | null = null;
@@ -1776,17 +1752,13 @@ export function useVimTimelineController(enabled: boolean): {
     };
     doc.addEventListener("pointerdown", onPointerDown, true);
     doc.addEventListener("click", onClick);
-    const unsubscribeTriageOpened = subscribeVimTriageItemOpened((target) => {
-      landOnOpenedTriageItem(target);
-    }, view);
-    const unsubscribeTriageStepUp = subscribeVimTriageStepUp(() => {
-      landOnLastTimelineBlock();
+    const unsubscribeHighlightLanded = subscribeVimHighlightLanded((target) => {
+      landOnHighlight(target);
     }, view);
     return () => {
       doc.removeEventListener("pointerdown", onPointerDown, true);
       doc.removeEventListener("click", onClick);
-      unsubscribeTriageOpened();
-      unsubscribeTriageStepUp();
+      unsubscribeHighlightLanded();
     };
   }, [doc, enabled, view]);
 

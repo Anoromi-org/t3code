@@ -7458,6 +7458,19 @@
   "5480cdeb9795f7a1": "Żadne połączone środowisko nie może dodać projektu",
   "abd95723403df0ca": ["Nowy wątek w ", ["project"]],
   "7ad1ff3a368cfe88": "Nowy wątek w...",
+  "e8d1ebf8cc9966eb": "Pokaż wyróżnienia bota",
+  "f7f526abcdb7f032": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wyróżnienie"],
+        "few": [["count"], " wyróżnienia"],
+        "many": [["count"], " wyróżnień"],
+        "other": [["count"], " wyróżnień"]
+      }
+    ]
+  ],
   "571ffaa4bc0b1432": "Nowy wątek bez projektu",
   "9a9813c9ac981d18": "Klasyfikuj zgłoszenie",
   "e11e974339bb75ad": "Agent bada problem z T3 Code i pomaga utworzyć zgłoszenie",
@@ -8858,6 +8871,7 @@
   ],
   "2f664754d005d9a7": "Nie znaleziono aktywnych wątków.",
   "6095e59daf8ac2d6": "Powiązane",
+  "5e035ca378d0c394": ["Wyróżnienie · ", ["title"]],
   "957f597e50409e51": "Wątek ukończony",
   "641b628eee739c41": "Wymagane zatwierdzenie",
   "c49b9856256d0529": "Wątek nie powiódł się",
@@ -10488,6 +10502,7 @@
   "f93da03652b8fe10": "Skopiowano do schowka",
   "323525395ba5bcff": "Nie udało się skopiować do schowka",
   "91cfd95ea4d8d0b4": "Przesuń kursor na odpowiedź asystenta, aby odpowiedzieć",
+  "af41631703bc477d": "Przesuń kursor na wyróżnienie, aby je wyczyścić",
   "9e1e62e0dcb6c4a6": "Zacytuj zaznaczenie w kompozytorze",
   "3f14c9a413fb5094": "Skróć zaznaczenie",
   "66181bbbc33b88fc": "Zacytuj",
@@ -10503,14 +10518,6 @@
   "2188eee8f81b0f51": "Otwórz subagenta",
   "b90e87f4b7125237": "Szczegóły",
   "16dc67f5429d8bae": "Praca w tle",
-  "45d378bd6b4dd711": "Nie można otworzyć następnego elementu",
-  "e78d14badf1b2e11": "Wysoki",
-  "72e6afb38d34183a": "Średni",
-  "55dd5007d2ba296f": "Niski",
-  "a4a40b94034cda98": [["count"], " więcej ·"],
-  "3ea004bdba8eda1f": ["+", ["count"], " nowe"],
-  "162e646fc88baa7e": "Podgląd",
-  "2769ade1e5eccf30": "Nowe",
   "cd4d7b3556bc9fdf": "Wklejony obraz nie został jeszcze w pełni skopiowany. Wklej go ponownie za chwilę.",
   "3a630343c380cc91": "Wyjścia terminala nie można dodać do odpowiedzi na pytanie.",
   "f18898795b277134": "Najpierw odpowiedz na pytanie albo je odrzuć, a następnie dodaj je do czatu.",
@@ -11625,6 +11632,13 @@
   "bc4f9e0dbf9ed78b": ["Odłożono z powrotem: ", ["item"], "."],
   "0e88ab9f5175886c": ["Upuszczono ", ["item"], " na ", ["target"], "."],
   "01c4c228140e4c4d": ["Przenieś: ", ["name"]],
+  "f4390357ac525b18": "Nie udało się wyczyścić wyróżnień",
+  "5e1c0163d802b9ad": "Wyróżnienia",
+  "8bcb725402f1e39e": "Wyróżnienia",
+  "5d752cc831ed7f34": "Starsze wyróżnienie",
+  "7f2fda0faf157209": "Nowsze wyróżnienie",
+  "5f6e70948d3415ed": "Wyczyść bieżące wyróżnienie",
+  "1f1ded3ff7f121c2": "Wyczyść wszystkie wyróżnienia",
   "3ed9c97f8d57c3ee": "Szczegóły wątku",
   "43c5fbd02c6f330a": "Pokaż mniej",
   "28d123ab4d64cf98": [
@@ -12537,6 +12551,7 @@
   "782f53e41d8cb118": "Pełny dostęp",
   "6420d1b544e25bc0": "Zezwalaj na polecenia i edycje bez pytań.",
   "f3e628efe079a3fc": [["organization"], " ogranicza wątki do trybu ", ["mode"], "."],
+  "d66f7228676dd148": "Wyróżnienia",
   "d7cb45af5c78b157": "Lokalny checkout lub worktree",
   "4a5b2fa42b4f00e5": "Gałąź i pull request",
   "aa3c0b142e86e0b7": "Zmiany",
@@ -12617,6 +12632,7 @@
   ],
   "34c0716e0a543b58": "Zamknij powiadomienie o aktualizacji",
   "fb8b1585e3724cda": "Wymagana ręczna aktualizacja",
+  "303ba38eca130674": "Nie udało się wyczyścić wyróżnienia",
   "9d12409279d83ea5": ["Nie udało się uruchomić skryptu \\\"", ["name"], "\\\"."],
   "0a58171324dc365f": "Nie udało się otworzyć podglądu",
   "d20f79d41609a48e": "Blok kodu w czacie",
@@ -13121,8 +13137,6 @@
   "830c0d59f168e295": "Połącz swoje urządzenia w siatkę. Opublikuj to środowisko i podłącz pozostałe, wszystko w jednym miejscu.",
   "caaf2ca5395728f5": "Nie pokazuj tego ponownie",
   "fb4516dffeebe159": "Gotowe",
-  "f510356291976f4f": "Cofnij",
-  "f8fe50a11486cff7": "Usunięto przypięcie",
   "a4461ecfdea68985": "Żadne inne środowiska nie są jeszcze publikowane na Twoje konto. Opublikuj jedno z innego urządzenia, a pojawi się tutaj.",
   "1a8f76b3aee18b3c": "Sprawdzanie bieżącej instalacji",
   "eff1b91c43c2b398": "Oczekiwanie na instalator",
@@ -14690,6 +14704,9 @@
   "2e896867bed42d38": "Skoki i wyszukiwanie",
   "69a9e65601820976": "Następna odpowiedź asystenta",
   "701b0308b5631681": "Poprzednia odpowiedź asystenta",
+  "1b0d23643b8040f4": "Starsze wyróżnienie",
+  "7f71a3612d099762": "Nowsze wyróżnienie",
+  "2ff1a4c6c030d64b": "Wyczyść wyróżnienie pod kursorem",
   "83a60d0bf19816e7": "Następny blok kodu lub dziennik pracy",
   "d35e220dfede1b47": "Poprzedni blok kodu lub dziennik pracy",
   "e7f5332e38e86c90": "Szukaj w wątku lub pasku bocznym",
@@ -14705,8 +14722,6 @@
   "51ea0410e42159e1": "Przejdź do paska bocznego",
   "cb1b8a5096f07758": "Przejdź do osi czasu czatu",
   "aefd64a9d277526b": "Otwórz i aktywuj szczegóły wątku",
-  "c29fccabf0e4e05f": "Przełącz podgląd Następne",
-  "bf679e0bb35c9cd2": "Otwórz następny element triage",
   "7a48cfcf7874524b": "Wstecz",
   "be1e716fc1201e27": "Dalej",
   "e1bb8dd93a8c2c91": "Zatrzymaj",
@@ -19385,8 +19400,6 @@
   "31e20d68f170d9b3": "Budzi się dla wątków w wybranych projektach, chyba że obserwuje je już inny bot, oraz dla wątków z listy oczekujących.",
   "7e9fc3262da46d13": "Budzi się dla wątków w dowolnym projekcie, chyba że obserwuje je już inny bot, oraz dla wątków z listy oczekujących.",
   "0ac810b46f5b8bc7": "Budzi się tylko dla wątków z listy oczekujących, w tym tych, które sam uruchamia.",
-  "dc504548c03ee874": "Kolejka priorytetów",
-  "cfa977e3d29c8496": "Pokazuje jeden temat z każdego wybudzenia naraz; reszta czeka w Następne według priorytetu.",
   "96fd7b15a8863857": [["environment"], ": preferuj"],
   "bf2c60bedab84daa": [["environment"], ": rzadziej"],
   "5013d99244264f02": [["environment"], ": tylko ręcznie"],
@@ -25733,41 +25746,8 @@
   "e89a79d23ca39b91": "Wyłącz wyciszenie",
   "4b7c261bed05981a": "Przestań obserwować",
   "e0fb34b27527cb4d": "Wyciszono · powiadomienia wyciszone",
-  "a82582eb0a904a85": "Pokaż przypięcia bota",
-  "deb01784de51d32e": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " aktywne przypięcia"],
-        "many": [["count"], " aktywnych przypięć"],
-        "one": [["count"], " aktywne przypięcie"],
-        "other": [["count"], " aktywnych przypięć"]
-      }
-    ]
-  ],
   "876df69859454633": ["Obserwowane: ", ["count"]],
-  "99e618b6e7f2dc4e": ["Przypięte: ", ["count"]],
-  "a5a970be8e870836": "Nie udało się przywrócić przypięcia",
-  "50ea7fb75981b0c0": "Nie udało się usunąć przypięcia",
-  "9e134f4672efdbc6": ["Oznacz „", ["title"], "” jako gotowe"],
-  "5ace6facfcb63760": ["Przywróć „", ["title"], "”"],
-  "1488584bd0f8cc8f": "Przypięcia",
-  "bc884d96b7233154": "Przejdź do przypiętej wiadomości",
   "ef125284fb6d275a": "Otwórz obserwowany wątek",
-  "316c1643b11ff73f": "Przypięcia",
   "e11f7253ae68c247": "Bot",
-  "26e97448a98da88d": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " przypięcia"],
-        "many": [["count"], " przypięć"],
-        "one": [["count"], " przypięcie"],
-        "other": [["count"], " przypięć"]
-      }
-    ]
-  ],
   "da914895d0fd0bdb": ["Wyciszono, zarządza ", ["bot"]]
 }

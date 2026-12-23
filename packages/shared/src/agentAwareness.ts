@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { latestRunOpenBotHighlights } from "./botHighlights.ts";
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,
@@ -100,7 +101,7 @@ export interface AgentAwarenessState {
   readonly deepLink: string;
 }
 
-function buildAgentAwarenessDeepLink(input: {
+export function buildAgentAwarenessDeepLink(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }): string {
@@ -128,7 +129,9 @@ export interface ProjectThreadAwarenessV2Input {
     | "status"
     | "title"
     | "updatedAt"
-  >;
+  > & {
+    readonly latestRunId?: OrchestrationV2ThreadShell["latestRunId"];
+  };
   /** What a live subagent below this thread is waiting on the user for. */
   readonly pendingSubagentRequest?: SubagentRequestAwareness | null;
 }
@@ -166,9 +169,13 @@ export function projectThreadAwarenessV2(
   ) {
     return null;
   }
+  const botHighlightSnippet =
+    phase === "completed" && thread.bot !== undefined
+      ? latestRunOpenBotHighlights(thread.bot, thread.latestRunId).at(-1)?.snippet
+      : undefined;
   const detail =
     phase === "completed"
-      ? "Review the completed task."
+      ? (botHighlightSnippet ?? "Review the completed task.")
       : phase === "failed"
         ? "The agent run failed."
         : undefined;
@@ -178,7 +185,7 @@ export function projectThreadAwarenessV2(
     projectTitle: project.title,
     threadTitle: thread.title,
     phase,
-    headline: headlineForPhase(phase),
+    headline: botHighlightSnippet !== undefined ? "Highlight" : headlineForPhase(phase),
     ...(detail === undefined ? {} : { detail }),
     modelTitle: thread.modelSelection.model,
     // A child's request leaves the parent's own timestamp alone. Alerts are
@@ -222,8 +229,10 @@ function resolveThreadAwarenessPhaseV2(
       if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) {
         return "running";
       }
-      if (thread.bot !== undefined && thread.latestRunBackgroundWake === true) {
-        return null;
+      if (thread.bot !== undefined) {
+        return latestRunOpenBotHighlights(thread.bot, thread.latestRunId).length > 0
+          ? "completed"
+          : null;
       }
       return monitorHoldsWakeCompletion(thread) ? "running" : "completed";
     case "failed":

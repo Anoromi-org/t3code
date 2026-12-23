@@ -6771,6 +6771,17 @@
   "5480cdeb9795f7a1": "Aucun environnement connecté ne peut ajouter de projet",
   "abd95723403df0ca": ["Nouveau fil dans ", ["project"]],
   "7ad1ff3a368cfe88": "Nouveau fil dans...",
+  "e8d1ebf8cc9966eb": "Afficher les éléments mis en avant du bot",
+  "f7f526abcdb7f032": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " élément mis en avant"],
+        "other": [["count"], " éléments mis en avant"]
+      }
+    ]
+  ],
   "571ffaa4bc0b1432": "Nouveau fil sans projet",
   "9a9813c9ac981d18": "Trier un ticket",
   "e11e974339bb75ad": "Un agent examine un problème de T3 Code et vous aide à ouvrir un ticket",
@@ -8131,6 +8142,7 @@
   ],
   "2f664754d005d9a7": "Aucun fil actif trouvé.",
   "6095e59daf8ac2d6": "Associé",
+  "5e035ca378d0c394": ["Mis en avant · ", ["title"]],
   "957f597e50409e51": "Fil terminé",
   "641b628eee739c41": "Approbation requise",
   "c49b9856256d0529": "Échec du fil",
@@ -9564,6 +9576,7 @@
   "f93da03652b8fe10": "Copié dans le presse-papiers",
   "323525395ba5bcff": "Impossible de copier dans le presse-papiers",
   "91cfd95ea4d8d0b4": "Placez le curseur sur une réponse de l’assistant pour répondre",
+  "af41631703bc477d": "Déplacez le curseur sur un élément mis en avant pour l'effacer",
   "9e1e62e0dcb6c4a6": "Citer la sélection dans la zone de saisie",
   "3f14c9a413fb5094": "Raccourcir la sélection",
   "66181bbbc33b88fc": "Citer",
@@ -9579,14 +9592,6 @@
   "2188eee8f81b0f51": "Ouvrir le sous-agent",
   "b90e87f4b7125237": "Détails",
   "16dc67f5429d8bae": "Travail en arrière-plan",
-  "45d378bd6b4dd711": "Impossible d’ouvrir l’élément suivant",
-  "e78d14badf1b2e11": "Haute",
-  "72e6afb38d34183a": "Moyenne",
-  "55dd5007d2ba296f": "Basse",
-  "a4a40b94034cda98": [["count"], " de plus ·"],
-  "3ea004bdba8eda1f": ["+", ["count"], " nouveaux"],
-  "162e646fc88baa7e": "Aperçu",
-  "2769ade1e5eccf30": "Nouveau",
   "cd4d7b3556bc9fdf": "L’image collée n’a pas fini d’être copiée. Collez-la à nouveau dans un instant.",
   "3a630343c380cc91": "La sortie du terminal ne peut pas être ajoutée à la réponse à une question.",
   "f18898795b277134": "Répondez à la question ou ignorez-la d’abord, puis ajoutez-la à la discussion.",
@@ -10682,6 +10687,13 @@
   "bc4f9e0dbf9ed78b": [["item"], " remis à sa place."],
   "0e88ab9f5175886c": [["item"], " déposé sur ", ["target"], "."],
   "01c4c228140e4c4d": ["Déplacer ", ["name"]],
+  "f4390357ac525b18": "Impossible d'effacer les éléments mis en avant",
+  "5e1c0163d802b9ad": "Mis en avant",
+  "8bcb725402f1e39e": "Mis en avant",
+  "5d752cc831ed7f34": "Élément précédent",
+  "7f2fda0faf157209": "Élément suivant",
+  "5f6e70948d3415ed": "Effacer l'élément actuel",
+  "1f1ded3ff7f121c2": "Tout effacer",
   "3ed9c97f8d57c3ee": "Détails du fil",
   "43c5fbd02c6f330a": "Afficher moins",
   "28d123ab4d64cf98": [
@@ -11556,6 +11568,7 @@
   "782f53e41d8cb118": "Accès complet",
   "6420d1b544e25bc0": "Autoriser les commandes et les modifications sans demander.",
   "f3e628efe079a3fc": [["organization"], " limite les fils au mode ", ["mode"], "."],
+  "d66f7228676dd148": "Mis en avant",
   "d7cb45af5c78b157": "Checkout local ou worktree",
   "4a5b2fa42b4f00e5": "Branche et pull request",
   "aa3c0b142e86e0b7": "Modifications",
@@ -11626,6 +11639,7 @@
   ],
   "34c0716e0a543b58": "Ignorer l’avis de mise à jour",
   "fb8b1585e3724cda": "Mise à jour manuelle requise",
+  "303ba38eca130674": "Impossible d'effacer l'élément mis en avant",
   "9d12409279d83ea5": ["Échec de l’exécution du script « ", ["name"], " »."],
   "0a58171324dc365f": "Impossible d’ouvrir l’aperçu",
   "d20f79d41609a48e": "Bloc de code de la discussion",
@@ -12115,8 +12129,6 @@
   "830c0d59f168e295": "Reliez vos appareils en réseau. Publiez cet environnement et connectez les autres, au même endroit.",
   "caaf2ca5395728f5": "Ne plus afficher",
   "fb4516dffeebe159": "Terminé",
-  "f510356291976f4f": "Annuler",
-  "f8fe50a11486cff7": "Épingle retirée",
   "a4461ecfdea68985": "Aucun autre environnement n’est encore publié sur votre compte. Publiez-en un depuis un autre appareil et il apparaîtra ici.",
   "1a8f76b3aee18b3c": "Vérification de l’installation actuelle",
   "eff1b91c43c2b398": "En attente de l’installateur",
@@ -13612,6 +13624,9 @@
   "2e896867bed42d38": "Sauts et recherche",
   "69a9e65601820976": "Réponse suivante de l’assistant",
   "701b0308b5631681": "Réponse précédente de l’assistant",
+  "1b0d23643b8040f4": "Élément précédent",
+  "7f71a3612d099762": "Élément suivant",
+  "2ff1a4c6c030d64b": "Effacer l'élément sous le curseur",
   "83a60d0bf19816e7": "Bloc de code ou journal suivant",
   "d35e220dfede1b47": "Bloc de code ou journal précédent",
   "e7f5332e38e86c90": "Rechercher dans le fil ou la barre latérale",
@@ -13627,8 +13642,6 @@
   "51ea0410e42159e1": "Focus sur la barre latérale",
   "cb1b8a5096f07758": "Focus sur le fil de discussion",
   "aefd64a9d277526b": "Ouvrir et focus les détails du fil",
-  "c29fccabf0e4e05f": "Afficher/masquer l’aperçu À suivre",
-  "bf679e0bb35c9cd2": "Ouvrir l’élément de triage suivant",
   "7a48cfcf7874524b": "Précédent",
   "be1e716fc1201e27": "Suivant",
   "e1bb8dd93a8c2c91": "Arrêter",
@@ -18008,8 +18021,6 @@
   "31e20d68f170d9b3": "Se réveille pour les fils des projets sélectionnés, sauf si un autre bot les suit déjà, ainsi que sa liste d’attente.",
   "7e9fc3262da46d13": "Se réveille pour les fils de n’importe quel projet, sauf si un autre bot les suit déjà, ainsi que sa liste d’attente.",
   "0ac810b46f5b8bc7": "Se réveille uniquement pour les fils de sa liste d’attente, y compris ceux qu’il lance.",
-  "dc504548c03ee874": "File de tri",
-  "cfa977e3d29c8496": "Affiche un sujet de chaque réveil à la fois ; le reste attend dans À suivre, par priorité.",
   "96fd7b15a8863857": [["environment"], " privilégié"],
   "bf2c60bedab84daa": [["environment"], " moins souvent"],
   "5013d99244264f02": [["environment"], " manuel uniquement"],
@@ -24152,37 +24163,8 @@
   "e89a79d23ca39b91": "Réactiver",
   "4b7c261bed05981a": "Ne plus suivre",
   "e0fb34b27527cb4d": "En sourdine · notifications désactivées",
-  "a82582eb0a904a85": "Afficher les épingles du bot",
-  "deb01784de51d32e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " épingle active"],
-        "other": [["count"], " épingles actives"]
-      }
-    ]
-  ],
   "876df69859454633": [["count"], " suivis"],
-  "99e618b6e7f2dc4e": [["count"], " épinglés"],
-  "a5a970be8e870836": "Impossible de restaurer l’épingle",
-  "50ea7fb75981b0c0": "Impossible de retirer l’épingle",
-  "9e134f4672efdbc6": ["Marquer « ", ["title"], " » comme terminé"],
-  "5ace6facfcb63760": ["Restaurer « ", ["title"], " »"],
-  "1488584bd0f8cc8f": "Épingles",
-  "bc884d96b7233154": "Aller au message épinglé",
   "ef125284fb6d275a": "Ouvrir le fil suivi",
-  "316c1643b11ff73f": "Épingles",
   "e11f7253ae68c247": "Bot",
-  "26e97448a98da88d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " épingle"],
-        "other": [["count"], " épingles"]
-      }
-    ]
-  ],
   "da914895d0fd0bdb": ["En sourdine, géré par ", ["bot"]]
 }

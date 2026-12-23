@@ -358,7 +358,7 @@ private struct AgentActivityCompactRow: View {
         .font(.system(size: 13, weight: .semibold))
         .foregroundStyle(.primary)
         .lineLimit(1)
-      Text(row.projectTitle)
+      Text(row.subtitleText)
         .font(.system(size: 11))
         .foregroundStyle(.secondary)
         .lineLimit(1)
