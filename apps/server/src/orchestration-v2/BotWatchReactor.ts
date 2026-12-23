@@ -17,9 +17,23 @@ import * as Stream from "effect/Stream";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
 import { forkParked } from "../serverActivation.ts";
+import {
+  BOT_WATCH_MESSAGE_ID_PREFIX,
+  botMatchesThread,
+  formatBotWatchWake,
+  hasActionablePendingRequest,
+  isBotShellBusy,
+  shouldSkipCompletedTurnWake,
+} from "./botWatchWake.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import {
+  isOrchestrationV2WorkActive,
+  type MonitorBotWatchEntry,
+  type MonitorBotWatchKind,
+} from "@t3tools/contracts/orchestrationV2";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
+import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 export class BotWatchReactor extends Context.Service<
   BotWatchReactor,
@@ -31,43 +45,12 @@ export class BotWatchReactor extends Context.Service<
 
 const MAX_TRACKED_FOLLOWUP_KEYS = 1_000;
 
-function isBotShellBusy(shell: OrchestrationV2ThreadShell): boolean {
-  return (
-    shell.activeRunId !== null ||
-    shell.status === "queued" ||
-    shell.status === "preparing" ||
-    shell.status === "starting" ||
-    shell.status === "running"
-  );
-}
-
-function hasActionablePendingRequest(shell: OrchestrationV2ThreadShell): boolean {
-  return (
-    shell.pendingRuntimeRequest !== null && shell.pendingRuntimeRequest.kind !== "auth_refresh"
-  );
-}
-
-function botMatchesThread(
-  bot: OrchestrationV2ThreadBotConfig,
-  thread: Pick<OrchestrationV2AppThread, "id" | "projectId">,
-): "watched" | "subscribed" | null {
-  if (bot.watchedThreadIds.includes(thread.id)) return "watched";
-  if (bot.ignoredThreadIds.includes(thread.id)) return null;
-  if (bot.subscription.kind === "all_projects") return "subscribed";
-  if (
-    bot.subscription.kind === "projects" &&
-    bot.subscription.projectIds.includes(thread.projectId)
-  ) {
-    return "subscribed";
-  }
-  return null;
-}
-
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const reactions = yield* KeyedLock.makeRunner<string>();
   const followupDispatched = new Set<string>();
+  const deferredCompletionByThread = new Map<ThreadId, RunId>();
 
   const recordFollowupDispatched = (key: string): void => {
     followupDispatched.add(key);
@@ -77,14 +60,23 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const recordDeferredCompletion = (threadId: ThreadId, runId: RunId): void => {
+    deferredCompletionByThread.delete(threadId);
+    deferredCompletionByThread.set(threadId, runId);
+    if (deferredCompletionByThread.size > MAX_TRACKED_FOLLOWUP_KEYS) {
+      const oldest = deferredCompletionByThread.keys().next().value;
+      if (oldest !== undefined) deferredCompletionByThread.delete(oldest);
+    }
+  };
+
   const wakeBot = Effect.fnUntraced(function* (input: {
     readonly botThreadId: ThreadId;
     readonly sourceThread: Pick<OrchestrationV2AppThread, "id">;
     readonly eventKey: string;
-    readonly summary: string;
-    readonly text: string;
+    readonly entry: MonitorBotWatchEntry;
   }) {
     const key = `${input.botThreadId}:${input.eventKey}`;
+    const wake = formatBotWatchWake([input.entry]);
     yield* reactions.run(
       key,
       engine
@@ -92,13 +84,9 @@ const make = Effect.gen(function* () {
           type: "message.dispatch",
           commandId: CommandId.make(`server:bot-watch:${key}`),
           threadId: input.botThreadId,
-          messageId: MessageId.make(`message:bot-watch:${key}`),
-          text: input.text,
-          notification: {
-            source: { kind: "monitor" },
-            outcome: "updated",
-            summary: input.summary,
-          },
+          messageId: MessageId.make(`${BOT_WATCH_MESSAGE_ID_PREFIX}${key}`),
+          text: wake.text,
+          notification: wake.notification,
           attachments: [],
           dispatchMode: { type: "queue_after_active" },
           createdBy: "agent",
@@ -153,26 +141,29 @@ const make = Effect.gen(function* () {
       const dedupeKey = `${botThread.id}:${eventKey}`;
       if (
         followupDispatched.has(dedupeKey) ||
-        run.userMessageId === MessageId.make(`message:bot-watch:${dedupeKey}`)
+        run.userMessageId === MessageId.make(`${BOT_WATCH_MESSAGE_ID_PREFIX}${dedupeKey}`)
       ) {
         continue;
       }
 
       recordFollowupDispatched(dedupeKey);
-      const isUserInput = pending.kind === "user_input";
-      const summary = isUserInput
-        ? `${watchedShell.title}: Still awaiting user input`
-        : `${watchedShell.title}: Still waiting for approval`;
-      const text = isUserInput
-        ? `[Bot watch] Follow-up: watched thread "${watchedShell.title}" (threadId: ${watchedShell.id}, projectId: ${watchedShell.projectId}) is still awaiting user input (requestId ${pending.id}) after your previous turn finished. Read it with t3_pending_request action read, threadId ${watchedShell.id}, and requestId ${pending.id}. Answer it with t3_pending_request action respond (using answers or answerItems) when your instructions cover it, or call t3_bot_ask_user now so the user is prompted.`
-        : `[Bot watch] Follow-up: watched thread "${watchedShell.title}" (threadId: ${watchedShell.id}, projectId: ${watchedShell.projectId}) is still waiting for approval (requestId ${pending.id}) after your previous turn finished. Approvals cannot be answered with t3_pending_request; call t3_bot_ask_user now so the user is notified to open the thread and approve or decline it.`;
+      const kind: MonitorBotWatchKind =
+        pending.kind === "user_input"
+          ? "unresolved_user_input_followup"
+          : "unresolved_approval_followup";
 
       yield* wakeBot({
         botThreadId: botThread.id,
         sourceThread: { id: watchedShell.id },
         eventKey,
-        summary,
-        text,
+        entry: {
+          sourceThreadId: watchedShell.id,
+          sourceProjectId: watchedShell.projectId,
+          sourceThreadTitle: watchedShell.title,
+          kind,
+          relationship: "watched",
+          requestId: pending.id,
+        },
       });
       return;
     }
@@ -180,27 +171,41 @@ const make = Effect.gen(function* () {
 
   const handle: BotWatchReactor["Service"]["handle"] = Effect.fnUntraced(function* (event) {
     let eventKey: string | null = null;
-    let summary = "";
-    let detailPrompt = "";
+    let kind: MonitorBotWatchKind | null = null;
+    let runId: MonitorBotWatchEntry["runId"];
+    let requestId: MonitorBotWatchEntry["requestId"];
+    let fromDeferredSettlement = false;
 
     if (
       event.type === "run.updated" &&
       (event.payload.status === "completed" || event.payload.status === "failed")
     ) {
+      deferredCompletionByThread.delete(event.threadId);
       eventKey = `run:${event.payload.id}:${event.payload.status}`;
-      const outcome = event.payload.status === "failed" ? "failed" : "finished a turn";
-      summary = `Thread ${outcome}`;
-      detailPrompt = `Thread "${event.threadId}" ${outcome} (run ${event.payload.id}).`;
+      kind = event.payload.status === "failed" ? "turn_failed" : "turn_finished";
+      runId = event.payload.id;
     } else if (
       event.type === "runtime-request.updated" &&
       event.payload.status === "pending" &&
       event.payload.kind !== "auth_refresh"
     ) {
       eventKey = `request:${event.payload.id}`;
-      const kindLabel =
-        event.payload.kind === "user_input" ? "is awaiting user input" : "needs approval";
-      summary = `Thread ${kindLabel}`;
-      detailPrompt = `Thread "${event.threadId}" ${kindLabel} (requestId ${event.payload.id}). Read it with t3_pending_request action read, threadId ${event.threadId}, and requestId ${event.payload.id}.`;
+      kind = event.payload.kind === "user_input" ? "pending_user_input" : "pending_approval";
+      requestId = event.payload.id;
+    } else if (
+      (event.type === "provider-thread.updated" ||
+        event.type === "thread.pull-request-synced" ||
+        event.type === "thread.pull-request-link-updated" ||
+        (event.type === "turn-item.updated" && turnItemUpdateCanEndBackgroundWork(event.payload)) ||
+        (event.type === "subagent.updated" &&
+          !isOrchestrationV2WorkActive(event.payload.status))) &&
+      deferredCompletionByThread.has(event.threadId)
+    ) {
+      const deferredRunId = deferredCompletionByThread.get(event.threadId)!;
+      eventKey = `run:${deferredRunId}:completed`;
+      kind = "turn_finished";
+      runId = deferredRunId;
+      fromDeferredSettlement = true;
     } else {
       return;
     }
@@ -214,11 +219,13 @@ const make = Effect.gen(function* () {
       sourceThread.deletedAt !== null ||
       !isListedThreadLineage(sourceThread.lineage)
     ) {
+      deferredCompletionByThread.delete(event.threadId);
       return;
     }
 
     const completedBotConfig = effectiveThreadBot(sourceThread);
     if (completedBotConfig !== undefined) {
+      deferredCompletionByThread.delete(event.threadId);
       if (event.type === "run.updated" && event.payload.status === "completed") {
         yield* handleCompletedBotRun(sourceThread, completedBotConfig, event.payload);
       }
@@ -226,7 +233,39 @@ const make = Effect.gen(function* () {
     }
 
     if (sourceThread.bot !== undefined) {
+      deferredCompletionByThread.delete(event.threadId);
       return;
+    }
+
+    // Do not spam bots on intermediate turn completions while the watched thread is still waiting
+    // on its own completion-holding background work (subagents, awaited commands, queued runs).
+    // Defer the completion wake so if background work settles without a new run, the bot still wakes.
+    if (kind === "turn_finished" && runId !== undefined) {
+      const sourceShell = yield* projections
+        .getThreadShell(sourceThread.id)
+        .pipe(Effect.catchCause(() => Effect.succeed(null)));
+      if (sourceShell !== null) {
+        if (
+          fromDeferredSettlement &&
+          (sourceShell.latestRunId !== runId || sourceShell.status !== "completed")
+        ) {
+          deferredCompletionByThread.delete(sourceThread.id);
+          return;
+        }
+        const hasReadyQueuedRun =
+          typeof projections.canStartQueuedRun === "function"
+            ? yield* projections
+                .canStartQueuedRun(sourceThread.id)
+                .pipe(Effect.catchCause(() => Effect.succeed(false)))
+            : false;
+        if (shouldSkipCompletedTurnWake(sourceShell, hasReadyQueuedRun)) {
+          recordDeferredCompletion(sourceThread.id, runId);
+          return;
+        }
+        deferredCompletionByThread.delete(sourceThread.id);
+      } else if (fromDeferredSettlement) {
+        return;
+      }
     }
 
     const bots = yield* projections
@@ -256,26 +295,90 @@ const make = Effect.gen(function* () {
       if (match === null) continue;
       if (match === "subscribed" && isWatchedByActiveBot) continue;
 
-      const relationshipNote =
-        match === "watched"
-          ? "This thread is on your waiting list."
-          : "This thread is in your subscribed scope and not yet triaged; call t3_bot_watchlist with action watch to track it or ignore to stop waking on it.";
-      const text = [
-        `[Bot watch] ${detailPrompt}`,
-        `Title: "${sourceThread.title}" (threadId: ${sourceThread.id}, projectId: ${sourceThread.projectId}).`,
-        relationshipNote,
-        "Read it with t3_thread_read if needed. Handle or steer it quietly when your instructions cover it; otherwise call t3_bot_ask_user with a concise question and options for the user.",
-      ].join(" ");
-
       yield* wakeBot({
         botThreadId: botThread.id,
         sourceThread,
         eventKey,
-        summary: `${sourceThread.title}: ${summary}`,
-        text,
+        entry: {
+          sourceThreadId: sourceThread.id,
+          sourceProjectId: sourceThread.projectId,
+          sourceThreadTitle: sourceThread.title,
+          kind,
+          relationship: match,
+          ...(runId === undefined ? {} : { runId }),
+          ...(requestId === undefined ? {} : { requestId }),
+        },
       });
     }
   });
+
+  const seedDeferredCompletions = Effect.fn("BotWatchReactor.seedDeferredCompletions")(
+    function* () {
+      const bots = yield* projections
+        .listBotThreads()
+        .pipe(
+          Effect.catchCause(() => Effect.succeed([] as ReadonlyArray<OrchestrationV2AppThread>)),
+        );
+      const activeBots = bots.flatMap((botThread) => {
+        if (botThread.archivedAt !== null || botThread.deletedAt !== null) return [];
+        const config = effectiveThreadBot(botThread);
+        return config === undefined ? [] : [{ thread: botThread, config }];
+      });
+      if (activeBots.length === 0) return;
+
+      const watchedIds = new Set<ThreadId>();
+      let hasSubscribedBot = false;
+      for (const { config } of activeBots) {
+        for (const id of config.watchedThreadIds) watchedIds.add(id);
+        if (config.subscription.kind !== "none") hasSubscribedBot = true;
+      }
+
+      const considerShell = Effect.fnUntraced(function* (
+        shell: NonNullable<Effect.Success<ReturnType<typeof projections.getThreadShell>>>,
+      ) {
+        if (
+          shell.archivedAt !== null ||
+          shell.deletedAt != null ||
+          shell.bot !== undefined ||
+          !isListedThreadLineage(shell.lineage) ||
+          shell.status !== "completed" ||
+          shell.latestRunId === null
+        ) {
+          return;
+        }
+        const hasReadyQueuedRun =
+          typeof projections.canStartQueuedRun === "function"
+            ? yield* projections
+                .canStartQueuedRun(shell.id)
+                .pipe(Effect.catchCause(() => Effect.succeed(false)))
+            : false;
+        if (shouldSkipCompletedTurnWake(shell, hasReadyQueuedRun)) {
+          recordDeferredCompletion(shell.id, shell.latestRunId);
+        }
+      });
+
+      if (hasSubscribedBot && typeof projections.getShellSnapshot === "function") {
+        const snapshot = yield* projections
+          .getShellSnapshot({ location: "active" })
+          .pipe(Effect.catchCause(() => Effect.succeed(null)));
+        if (snapshot !== null) {
+          for (const shell of snapshot.threads) {
+            if (activeBots.some(({ config }) => botMatchesThread(config, shell) !== null)) {
+              yield* considerShell(shell);
+            }
+          }
+          return;
+        }
+      }
+
+      for (const threadId of watchedIds) {
+        const shell = yield* projections
+          .getThreadShell(threadId)
+          .pipe(Effect.catchCause(() => Effect.succeed(null)));
+        if (shell !== null) yield* considerShell(shell);
+      }
+    },
+  );
 
   const start: BotWatchReactor["Service"]["start"] = Effect.fn("BotWatchReactor.start")(
     function* () {
@@ -292,6 +395,13 @@ const make = Effect.gen(function* () {
         ).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("BotWatchReactor event stream failed", { cause }),
+          ),
+        ),
+      );
+      yield* forkParked(
+        seedDeferredCompletions().pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("BotWatchReactor startup deferred-completion seed failed", { cause }),
           ),
         ),
       );

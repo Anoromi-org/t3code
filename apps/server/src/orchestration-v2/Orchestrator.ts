@@ -293,6 +293,17 @@ import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import {
+  botMatchesThread,
+  botWatchEntriesEqual,
+  collapseTurnFinishedUnderPendingRequest,
+  extractBotWatchEntries,
+  formatBotWatchWake,
+  isBotWatchPendingRequestKind,
+  isBotWatchTrigger,
+  mergeBotWatchEntries,
+  shouldSkipCompletedTurnWake,
+} from "./botWatchWake.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
   endOrphanedNativeSubagent,
@@ -326,6 +337,7 @@ import type {
   OrchestrationV2BotTriageItem,
   OrchestrationV2ThreadBotConfig,
 } from "@t3tools/contracts/orchestrationV2";
+import type { MonitorBotWatchEntry } from "@t3tools/contracts/orchestrationV2";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -795,12 +807,16 @@ function wakeWorkStartedAt(
     OrchestrationV2ConversationMessage,
     "createdBy" | "creationSource" | "senderThreadId"
   > & {
-    readonly notification?: unknown;
+    readonly messageId?: MessageId | undefined;
+    readonly notification?: OrchestrationV2Notification | undefined;
     readonly delegatedCompletion?: unknown;
     readonly restartContinuationOfRunId?: RunId | undefined;
   },
   delivery: "immediate" | "automatic-queue" | "explicit-queue" = "immediate",
 ): Pick<OrchestrationV2Run, "workStartedAt"> {
+  if (isBotWatchTrigger(trigger)) {
+    return {};
+  }
   if (
     trigger.notification === undefined &&
     trigger.delegatedCompletion === undefined &&
@@ -3226,6 +3242,261 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       : { ...thread, lastResultAt: previous.completedAt };
   });
 
+  const reconcileQueuedBotWatchRuns = Effect.fn("Orchestrator.reconcileQueuedBotWatchRuns")(
+    function* (projection: OrchestrationV2ThreadProjection, onlyRunId?: RunId) {
+      const candidateRuns =
+        onlyRunId === undefined
+          ? queuedRunsInDeliveryOrder(projection)
+          : projection.runs.filter((run) => run.id === onlyRunId && run.status === "queued");
+      if (candidateRuns.length === 0) return false;
+
+      const missingMessageIds = candidateRuns
+        .map((run) => run.userMessageId)
+        .filter((id) => !projection.messages.some((message) => message.id === id));
+      const extraMessages =
+        missingMessageIds.length === 0
+          ? new Map<MessageId, OrchestrationV2ConversationMessage>()
+          : yield* projectionStore
+              .getMessagesById(projection.thread.id, missingMessageIds)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestratorProjectionError({ threadId: projection.thread.id, cause }),
+                ),
+              );
+      const messageById = new Map<MessageId, OrchestrationV2ConversationMessage>([
+        ...projection.messages.map((message) => [message.id, message] as const),
+        ...extraMessages,
+      ]);
+
+      const queuedBotWatchRuns = candidateRuns.flatMap((run) => {
+        const message = messageById.get(run.userMessageId);
+        if (message === undefined) return [];
+        const entries = extractBotWatchEntries(message);
+        return entries.length === 0 ? [] : [{ run, message, entries }];
+      });
+      if (queuedBotWatchRuns.length === 0) return false;
+
+      const now = yield* DateTime.now;
+      const botConfig = effectiveThreadBot(projection.thread);
+      if (botConfig === undefined) {
+        const cancellations = queuedBotWatchRuns.flatMap((item) =>
+          queuedRunCancellationEvents(projection, item.run, now),
+        );
+        yield* writeSystemEvents(cancellations);
+        return true;
+      }
+
+      const merged = queuedBotWatchRuns.reduce<ReadonlyArray<MonitorBotWatchEntry>>(
+        (acc, item) => mergeBotWatchEntries(acc, item.entries),
+        [],
+      );
+      const shellCache = new Map<ThreadId, OrchestrationV2ThreadShell | null>();
+      const queuedCache = new Map<ThreadId, boolean>();
+      const pendingRequestsCache = new Map<
+        ThreadId,
+        ReadonlyArray<OrchestrationV2ThreadProjection["runtimeRequests"][number]>
+      >();
+      let otherActiveBots: ReadonlyArray<OrchestrationV2ThreadBotConfig> | undefined;
+
+      const readSourceShell = Effect.fnUntraced(function* (sourceThreadId: ThreadId) {
+        if (shellCache.has(sourceThreadId)) {
+          return { ok: true as const, shell: shellCache.get(sourceThreadId) ?? null };
+        }
+        const result = yield* projectionStore.getThreadShell(sourceThreadId).pipe(
+          Effect.map((shell) => ({ ok: true as const, shell })),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to verify queued bot-watch source thread", {
+              botThreadId: projection.thread.id,
+              sourceThreadId,
+              cause,
+            }).pipe(Effect.as({ ok: false as const, shell: null })),
+          ),
+        );
+        if (result.ok) shellCache.set(sourceThreadId, result.shell);
+        return result;
+      });
+
+      const readSourcePendingRequests = Effect.fnUntraced(function* (sourceThreadId: ThreadId) {
+        const cached = pendingRequestsCache.get(sourceThreadId);
+        if (cached !== undefined) return { ok: true as const, requests: cached };
+        const result = yield* projectionStore
+          .getThreadRecords(sourceThreadId, ["runtimeRequests"], {
+            runtimeRequestStatuses: ["pending"],
+          })
+          .pipe(
+            Effect.map(({ runtimeRequests }) => ({ ok: true as const, requests: runtimeRequests })),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to verify queued bot-watch source requests", {
+                botThreadId: projection.thread.id,
+                sourceThreadId,
+                cause,
+              }).pipe(
+                Effect.as({
+                  ok: false as const,
+                  requests: [] as ReadonlyArray<
+                    OrchestrationV2ThreadProjection["runtimeRequests"][number]
+                  >,
+                }),
+              ),
+            ),
+          );
+        if (result.ok) pendingRequestsCache.set(sourceThreadId, result.requests);
+        return result;
+      });
+
+      const readSourceHasQueuedRun = Effect.fnUntraced(function* (sourceThreadId: ThreadId) {
+        const cached = queuedCache.get(sourceThreadId);
+        if (cached !== undefined) return cached;
+        const hasQueued = yield* projectionStore
+          .canStartQueuedRun(sourceThreadId)
+          .pipe(Effect.catchCause(() => Effect.succeed(false)));
+        queuedCache.set(sourceThreadId, hasQueued);
+        return hasQueued;
+      });
+
+      const readOtherActiveBots = Effect.gen(function* () {
+        if (otherActiveBots !== undefined) return otherActiveBots;
+        const bots = yield* projectionStore
+          .listBotThreads()
+          .pipe(
+            Effect.catchCause(() => Effect.succeed([] as ReadonlyArray<OrchestrationV2AppThread>)),
+          );
+        otherActiveBots = bots.flatMap((candidate) => {
+          if (
+            candidate.id === projection.thread.id ||
+            candidate.archivedAt !== null ||
+            candidate.deletedAt !== null
+          ) {
+            return [];
+          }
+          const config = effectiveThreadBot(candidate);
+          return config === undefined ? [] : [config];
+        });
+        return otherActiveBots;
+      });
+
+      const surviving: Array<MonitorBotWatchEntry> = [];
+      for (const entry of merged) {
+        const read = yield* readSourceShell(entry.sourceThreadId);
+        if (!read.ok) {
+          surviving.push(entry);
+          continue;
+        }
+        const sourceShell = read.shell;
+        if (
+          sourceShell === null ||
+          sourceShell.archivedAt !== null ||
+          sourceShell.deletedAt != null ||
+          sourceShell.bot !== undefined ||
+          !isListedThreadLineage(sourceShell.lineage)
+        ) {
+          continue;
+        }
+        const match = botMatchesThread(botConfig, sourceShell);
+        if (match === null) continue;
+        if (match === "subscribed") {
+          const others = yield* readOtherActiveBots;
+          if (others.some((config) => config.watchedThreadIds.includes(sourceShell.id))) {
+            continue;
+          }
+        }
+        if (isBotWatchPendingRequestKind(entry.kind)) {
+          // Synthesized user-only shell requests (such as secret_request / link_request) have no
+          // runtimeRequests row, so accept a matching live shell request before checking the table.
+          const matchesLiveShellRequest =
+            sourceShell.pendingRuntimeRequest !== null &&
+            sourceShell.pendingRuntimeRequest.kind !== "auth_refresh" &&
+            (entry.requestId === undefined ||
+              sourceShell.pendingRuntimeRequest.id === entry.requestId);
+          if (!matchesLiveShellRequest) {
+            const pendingRead = yield* readSourcePendingRequests(sourceShell.id);
+            if (pendingRead.ok) {
+              const stillPending = pendingRead.requests.some(
+                (request) =>
+                  request.status === "pending" &&
+                  request.kind !== "auth_refresh" &&
+                  (entry.requestId === undefined || request.id === entry.requestId),
+              );
+              if (!stillPending) {
+                continue;
+              }
+            }
+          }
+        } else if (entry.kind === "turn_finished") {
+          const sourceHasQueuedRun = yield* readSourceHasQueuedRun(sourceShell.id);
+          if (shouldSkipCompletedTurnWake(sourceShell, sourceHasQueuedRun)) {
+            continue;
+          }
+        }
+        surviving.push({
+          ...entry,
+          sourceProjectId: sourceShell.projectId,
+          sourceThreadTitle: sourceShell.title,
+          relationship: match,
+        });
+      }
+
+      const finalEntries = collapseTurnFinishedUnderPendingRequest(surviving);
+      const pendingEvents: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
+      if (finalEntries.length === 0) {
+        for (const item of queuedBotWatchRuns) {
+          pendingEvents.push(...queuedRunCancellationEvents(projection, item.run, now));
+        }
+      } else {
+        const [target, ...duplicates] = queuedBotWatchRuns;
+        const wake = formatBotWatchWake([finalEntries[0]!, ...finalEntries.slice(1)]);
+        if (
+          duplicates.length > 0 ||
+          !botWatchEntriesEqual(target!.entries, finalEntries) ||
+          target!.message.text !== wake.text ||
+          target!.message.notification?.summary !== wake.summary
+        ) {
+          pendingEvents.push({
+            type: "message.updated",
+            threadId: projection.thread.id,
+            runId: target!.run.id,
+            ...(target!.run.rootNodeId === null ? {} : { nodeId: target!.run.rootNodeId }),
+            providerInstanceId: target!.run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...target!.message,
+              text: wake.text,
+              notification: wake.notification,
+              updatedAt: now,
+            },
+          });
+          const queuedTurnItem = projection.turnItems.find(
+            (candidate) =>
+              candidate.type === "user_message" && candidate.messageId === target!.message.id,
+          );
+          if (queuedTurnItem?.type === "user_message") {
+            pendingEvents.push({
+              type: "turn-item.updated",
+              threadId: projection.thread.id,
+              runId: target!.run.id,
+              ...(target!.run.rootNodeId === null ? {} : { nodeId: target!.run.rootNodeId }),
+              providerInstanceId: target!.run.providerInstanceId,
+              occurredAt: now,
+              payload: {
+                ...queuedTurnItem,
+                text: wake.text,
+                updatedAt: now,
+              },
+            });
+          }
+        }
+        for (const dup of duplicates) {
+          pendingEvents.push(...queuedRunCancellationEvents(projection, dup.run, now));
+        }
+      }
+
+      if (pendingEvents.length === 0) return false;
+      yield* writeSystemEvents(pendingEvents);
+      return true;
+    },
+  );
+
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -3266,6 +3537,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.runs.some((run) => run.id === deferred.runId && run.status === "queued")
       ) {
         return;
+      }
+      if (yield* reconcileQueuedBotWatchRuns(projection, options?.queuedRunId)) {
+        projection = yield* readCommandProjection(threadId, recentRuns);
       }
       let storedQueuedRun =
         options?.queuedRunId === undefined
@@ -3921,6 +4195,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ))
           ? "explicit-queue"
           : "automatic-queue";
+      const inheritedWorkStart = wakeWorkStartedAt(
+        projection,
+        {
+          messageId: queuedMessage.id,
+          createdBy: queuedMessage.createdBy,
+          creationSource: queuedMessage.creationSource,
+          senderThreadId: queuedMessage.senderThreadId,
+          notification: queuedMessage.notification,
+          delegatedCompletion: queuedMessage.delegatedCompletion,
+          restartContinuationOfRunId: queuedRun.restartContinuationOfRunId,
+        },
+        queueDelivery,
+      );
       const startingRun: OrchestrationV2Run = {
         ...queuedRun,
         providerThreadId: queuedProviderThread.id,
@@ -3929,18 +4216,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuePosition: null,
         startedAt: null,
         contextHandoffId: activeHandoff?.id ?? null,
-        ...wakeWorkStartedAt(
-          projection,
-          {
-            createdBy: queuedMessage.createdBy,
-            creationSource: queuedMessage.creationSource,
-            senderThreadId: queuedMessage.senderThreadId,
-            notification: queuedMessage.notification,
-            delegatedCompletion: queuedMessage.delegatedCompletion,
-            restartContinuationOfRunId: queuedRun.restartContinuationOfRunId,
-          },
-          queueDelivery,
-        ),
+        // A queued run starting new work times from execution start (`now`), never queue time (`requestedAt`).
+        workStartedAt: inheritedWorkStart.workStartedAt ?? now,
       };
       const userTurnItem: OrchestrationV2TurnItem = {
         ...(legacyQueuedTurnItem ?? {
@@ -7989,6 +8266,129 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (command.type === "thread.pull-request.watch" && command.watching) {
       yield* resumeQueuedPullRequestWakes(command, thread, updatedThread, now, events);
     }
+    if (command.type === "thread.bot.set" || command.type === "thread.bot.watchlist.update") {
+      const { runs: queuedRuns } = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs"], { runStatuses: ["queued"] })
+        .pipe(mapDispatchError(command));
+      const queuedRecords =
+        queuedRuns.length === 0
+          ? null
+          : yield* projectionStore
+              .getThreadRecords(command.threadId, ["messages", "nodes", "attempts", "turnItems"], {
+                messageIds: queuedRuns.map((run) => run.userMessageId),
+                nodeIds: queuedRuns.flatMap((run) =>
+                  run.rootNodeId === null ? [] : [run.rootNodeId],
+                ),
+                attemptIds: queuedRuns.flatMap((run) =>
+                  run.activeAttemptId === null ? [] : [run.activeAttemptId],
+                ),
+                turnItemRunIds: queuedRuns.map((run) => run.id),
+                turnItemTypes: ["user_message"],
+              })
+              .pipe(mapDispatchError(command));
+      const queuedBotWatchRuns =
+        queuedRecords === null
+          ? []
+          : queuedRunsInDeliveryOrder({
+              runs: queuedRuns,
+              messages: queuedRecords.messages,
+            }).flatMap((run) => {
+              const message = queuedRecords.messages.find(
+                (candidate) => candidate.id === run.userMessageId,
+              );
+              if (message === undefined) return [];
+              const entries = extractBotWatchEntries(message);
+              return entries.length === 0 ? [] : [{ run, message, entries }];
+            });
+      if (queuedRecords !== null && queuedBotWatchRuns.length > 0) {
+        const nextBot = effectiveThreadBot(updatedThread);
+        const merged = queuedBotWatchRuns.reduce<ReadonlyArray<MonitorBotWatchEntry>>(
+          (acc, item) => mergeBotWatchEntries(acc, item.entries),
+          [],
+        );
+        const surviving: Array<MonitorBotWatchEntry> = [];
+        if (nextBot !== undefined) {
+          const sourceProjectByThreadId = new Map<ThreadId, ProjectId>();
+          for (const entry of merged) {
+            let currentProjectId = sourceProjectByThreadId.get(entry.sourceThreadId);
+            if (currentProjectId === undefined) {
+              const sourceShell = yield* projectionStore
+                .getThreadShell(entry.sourceThreadId)
+                .pipe(Effect.catchCause(() => Effect.succeed(null)));
+              currentProjectId = sourceShell?.projectId ?? entry.sourceProjectId;
+              sourceProjectByThreadId.set(entry.sourceThreadId, currentProjectId);
+            }
+            const match = botMatchesThread(nextBot, {
+              id: entry.sourceThreadId,
+              projectId: currentProjectId,
+            });
+            if (match !== null) {
+              surviving.push({
+                ...entry,
+                sourceProjectId: currentProjectId,
+                relationship: match,
+              });
+            }
+          }
+        }
+        const emitEvent = emit(events, command);
+        if (surviving.length === 0) {
+          for (const item of queuedBotWatchRuns) {
+            for (const cancelEvent of queuedRunCancellationEvents(queuedRecords, item.run, now)) {
+              yield* emitEvent(cancelEvent);
+            }
+          }
+        } else {
+          const [target, ...duplicates] = queuedBotWatchRuns;
+          const wake = formatBotWatchWake([surviving[0]!, ...surviving.slice(1)]);
+          if (
+            duplicates.length > 0 ||
+            !botWatchEntriesEqual(target!.entries, surviving) ||
+            target!.message.text !== wake.text ||
+            target!.message.notification?.summary !== wake.summary
+          ) {
+            yield* emitEvent({
+              type: "message.updated",
+              threadId: command.threadId,
+              runId: target!.run.id,
+              ...(target!.run.rootNodeId === null ? {} : { nodeId: target!.run.rootNodeId }),
+              providerInstanceId: target!.run.providerInstanceId,
+              occurredAt: now,
+              payload: {
+                ...target!.message,
+                text: wake.text,
+                notification: wake.notification,
+                updatedAt: now,
+              },
+            });
+            const queuedTurnItem = queuedRecords.turnItems.find(
+              (candidate) =>
+                candidate.type === "user_message" && candidate.messageId === target!.message.id,
+            );
+            if (queuedTurnItem?.type === "user_message") {
+              yield* emitEvent({
+                type: "turn-item.updated",
+                threadId: command.threadId,
+                runId: target!.run.id,
+                ...(target!.run.rootNodeId === null ? {} : { nodeId: target!.run.rootNodeId }),
+                providerInstanceId: target!.run.providerInstanceId,
+                occurredAt: now,
+                payload: {
+                  ...queuedTurnItem,
+                  text: wake.text,
+                  updatedAt: now,
+                },
+              });
+            }
+          }
+          for (const dup of duplicates) {
+            for (const cancelEvent of queuedRunCancellationEvents(queuedRecords, dup.run, now)) {
+              yield* emitEvent(cancelEvent);
+            }
+          }
+        }
+      }
+    }
     // Archiving ends the guest share, so its waiting files go too.
     yield* releaseGuestAttachments(command, thread.guestShare, updatedThread.guestShare, effects);
 
@@ -10856,6 +11256,104 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: releasedAt,
         payload: { ...held, queueHeld: false },
       });
+    }
+    const incomingBotWatchEntries =
+      startsOrQueuesRun && notification !== undefined
+        ? extractBotWatchEntries({
+            id: command.messageId,
+            text: dispatchText,
+            notification,
+          })
+        : [];
+    if (incomingBotWatchEntries.length > 0) {
+      const queuedRuns = projection.runs.filter((run) => run.status === "queued");
+      if (queuedRuns.length > 0) {
+        const missingMessageIds = queuedRuns
+          .map((run) => run.userMessageId)
+          .filter((id) => !projection.messages.some((message) => message.id === id));
+        const extraMessages =
+          missingMessageIds.length === 0
+            ? new Map<MessageId, OrchestrationV2ConversationMessage>()
+            : yield* projectionStore
+                .getMessagesById(command.threadId, missingMessageIds)
+                .pipe(mapDispatchError(command));
+        const messageById = new Map<MessageId, OrchestrationV2ConversationMessage>([
+          ...projection.messages.map((message) => [message.id, message] as const),
+          ...extraMessages,
+        ]);
+        const orderedQueued = queuedRunsInDeliveryOrder({
+          runs: projection.runs,
+          messages: [...messageById.values()],
+        });
+        const existingBotWatchRuns = orderedQueued.flatMap((run) => {
+          const message = messageById.get(run.userMessageId);
+          if (message === undefined) return [];
+          const entries = extractBotWatchEntries(message);
+          return entries.length === 0 ? [] : [{ run, message, entries }];
+        });
+        const [target, ...duplicates] = existingBotWatchRuns;
+        if (target !== undefined) {
+          const now = yield* DateTime.now;
+          const mergedEntries = existingBotWatchRuns.reduce<ReadonlyArray<MonitorBotWatchEntry>>(
+            (acc, item) => mergeBotWatchEntries(acc, item.entries),
+            [],
+          );
+          const finalEntries = mergeBotWatchEntries(mergedEntries, incomingBotWatchEntries);
+          const wake = formatBotWatchWake([finalEntries[0]!, ...finalEntries.slice(1)]);
+          const emitEvent = emit(events, command);
+          yield* emitEvent({
+            type: "message.updated",
+            threadId: command.threadId,
+            runId: target.run.id,
+            ...(target.run.rootNodeId === null ? {} : { nodeId: target.run.rootNodeId }),
+            providerInstanceId: target.run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...target.message,
+              text: wake.text,
+              notification: wake.notification,
+              updatedAt: now,
+            },
+          });
+          const targetTurnItem = projection.turnItems.find(
+            (candidate) =>
+              candidate.type === "user_message" && candidate.messageId === target.message.id,
+          );
+          if (targetTurnItem?.type === "user_message") {
+            yield* emitEvent({
+              type: "turn-item.updated",
+              threadId: command.threadId,
+              runId: target.run.id,
+              ...(target.run.rootNodeId === null ? {} : { nodeId: target.run.rootNodeId }),
+              providerInstanceId: target.run.providerInstanceId,
+              occurredAt: now,
+              payload: {
+                ...targetTurnItem,
+                text: wake.text,
+                updatedAt: now,
+              },
+            });
+          }
+          if (duplicates.length > 0) {
+            const dupRecords = yield* projectionStore
+              .getThreadRecords(command.threadId, ["nodes", "attempts"], {
+                nodeIds: duplicates.flatMap((dup) =>
+                  dup.run.rootNodeId === null ? [] : [dup.run.rootNodeId],
+                ),
+                attemptIds: duplicates.flatMap((dup) =>
+                  dup.run.activeAttemptId === null ? [] : [dup.run.activeAttemptId],
+                ),
+              })
+              .pipe(mapDispatchError(command));
+            for (const dup of duplicates) {
+              for (const cancelEvent of queuedRunCancellationEvents(dupRecords, dup.run, now)) {
+                yield* emitEvent(cancelEvent);
+              }
+            }
+          }
+          return;
+        }
+      }
     }
     if (shouldQueue) {
       if (pendingMergeBackTransfers.length > 0) {

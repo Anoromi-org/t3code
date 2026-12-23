@@ -1835,6 +1835,27 @@ const MonitorPullRequestStamp = Schema.Struct({
   /** Set on a wake covering several pull requests. */
   section: Schema.optional(PullRequestWakeSection),
 });
+export const MonitorBotWatchKind = Schema.Literals([
+  "turn_finished",
+  "turn_failed",
+  "pending_user_input",
+  "pending_approval",
+  "unresolved_user_input_followup",
+  "unresolved_approval_followup",
+]);
+export type MonitorBotWatchKind = typeof MonitorBotWatchKind.Type;
+export const MonitorBotWatchRelationship = Schema.Literals(["watched", "subscribed"]);
+export type MonitorBotWatchRelationship = typeof MonitorBotWatchRelationship.Type;
+export const MonitorBotWatchEntry = Schema.Struct({
+  sourceThreadId: ThreadId,
+  sourceProjectId: ProjectId,
+  sourceThreadTitle: Schema.String,
+  kind: MonitorBotWatchKind,
+  relationship: MonitorBotWatchRelationship,
+  runId: Schema.optional(RunId),
+  requestId: Schema.optional(RuntimeRequestId),
+});
+export type MonitorBotWatchEntry = typeof MonitorBotWatchEntry.Type;
 
 /** Encode legacy background_command/background_task shapes first so older clients accept command/subagent sources. */
 export const OrchestrationV2NotificationSource = kindUnionWithFallback(
@@ -1880,6 +1901,8 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
       ),
       /** The other pull requests one wake covers; outdated ones leave it before it starts. */
       otherPullRequests: Schema.optional(Schema.Array(MonitorPullRequestStamp)),
+      /** Watched/subscribed thread updates batched into one bot wake; superseded or unwatched entries leave before start. */
+      botWatch: Schema.optional(Schema.Array(MonitorBotWatchEntry)),
     }),
     Schema.Struct({ kind: Schema.Literal("background_task") }),
     Schema.Struct({

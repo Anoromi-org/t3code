@@ -23,10 +23,18 @@ import * as Ref from "effect/Ref";
 
 import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 import * as BotWatchReactor from "./BotWatchReactor.ts";
+import {
+  collapseTurnFinishedUnderPendingRequest,
+  extractBotWatchEntries,
+  formatBotWatchWake,
+  mergeBotWatchEntries,
+} from "./botWatchWake.ts";
 import { formatBotTurnContext } from "./botInstructions.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ProviderThreadId } from "@t3tools/contracts/baseSchemas";
 
 const NOW = DateTime.makeUnsafe("2026-12-09T08:00:00.000Z");
 const PROJECT_A = ProjectId.make("project-a");
@@ -110,6 +118,7 @@ function makeThreadShell(
 function runScenario(input: {
   readonly threads: ReadonlyArray<OrchestrationV2AppThread>;
   readonly shells?: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
+  readonly readyQueuedThreadIds?: ReadonlySet<ThreadId>;
   readonly event?: OrchestrationV2DomainEvent;
   readonly events?: ReadonlyArray<OrchestrationV2DomainEvent>;
 }) {
@@ -133,6 +142,8 @@ function runScenario(input: {
           getThread: (threadId: ThreadId) => Effect.succeed(threadMap.get(threadId) ?? null),
           getThreadShell: (threadId: ThreadId) =>
             Effect.succeed(input.shells?.get(threadId) ?? null),
+          canStartQueuedRun: (threadId: ThreadId) =>
+            Effect.succeed(input.readyQueuedThreadIds?.has(threadId) ?? false),
           listBotThreads: () => Effect.succeed(bots),
         } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
       ),
@@ -771,4 +782,376 @@ describe("BotWatchReactor", () => {
       '- Pins (2/12): p1 "Test uncommitted Bots WIP on main" (run run:turn-1, 2h old); p4 "Run vp run migrate-dev-db after merging" (message msg:turn-4, 5d old)',
     );
   });
+
+  it.effect(
+    "skips intermediate turn-finished wakes while watched thread waits on completion-holding background work or queued turns, but still wakes on failure, pending requests, or unawaited commands",
+    () =>
+      Effect.gen(function* () {
+        const botId = ThreadId.make("bot-bg-filter");
+        const workerId = ThreadId.make("worker-bg-filter");
+        const botThread = makeThread(botId, PROJECT_A, "Bonsai experiments", {
+          instructions: "",
+          subscription: { kind: "none" },
+          watchedThreadIds: [workerId],
+          ignoredThreadIds: [],
+        });
+        const workerThread = makeThread(workerId, PROJECT_A, "irtsc");
+        const completedRunEvent = (
+          runId: string,
+          status: "completed" | "failed" = "completed",
+        ): OrchestrationV2DomainEvent => ({
+          id: EventId.make(`evt-${runId}`),
+          type: "run.updated",
+          threadId: workerId,
+          runId: RunId.make(runId),
+          occurredAt: NOW,
+          payload: {
+            id: RunId.make(runId),
+            threadId: workerId,
+            ordinal: 1,
+            userMessageId: MessageId.make(`msg-${runId}`),
+            rootNodeId: NodeId.make(`node-${runId}`),
+            activeAttemptId: null,
+            providerInstanceId: PROVIDER_INSTANCE,
+            providerThreadId: null,
+            modelSelection: { instanceId: PROVIDER_INSTANCE, model: "gpt-5" },
+            status,
+            checkpointId: null,
+            contextHandoffId: null,
+            requestedAt: NOW,
+            startedAt: NOW,
+            completedAt: NOW,
+          },
+        });
+
+        // 1. Delegated subagent holding completion -> skip turn_finished wake.
+        const whileSubagentRunning = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells: new Map([
+            [
+              workerId,
+              makeThreadShell(workerThread, {
+                status: "completed",
+                pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" }],
+                runningSubagentCount: 1,
+              }),
+            ],
+          ]),
+          event: completedRunEvent("run-subagent"),
+        });
+        assert.equal(whileSubagentRunning.length, 0);
+
+        // 2. Awaited command (e.g. codex review) holding completion -> skip.
+        const whileAwaitedCmd = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells: new Map([
+            [
+              workerId,
+              makeThreadShell(workerThread, {
+                status: "completed",
+                pendingBackgroundTasks: [{ taskId: "cmd-1", kind: "command", awaited: true }],
+              }),
+            ],
+          ]),
+          event: completedRunEvent("run-awaited-cmd"),
+        });
+        assert.equal(whileAwaitedCmd.length, 0);
+
+        // 3. Another queued turn ready on the watched thread -> skip intermediate completion.
+        const whileQueuedNext = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells: new Map([[workerId, makeThreadShell(workerThread, { status: "completed" })]]),
+          readyQueuedThreadIds: new Set([workerId]),
+          event: completedRunEvent("run-queued-next"),
+        });
+        assert.equal(whileQueuedNext.length, 0);
+
+        // 4. Unawaited dev server command does NOT hold completion -> wake bot.
+        const withDevServer = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells: new Map([
+            [
+              workerId,
+              makeThreadShell(workerThread, {
+                status: "completed",
+                pendingBackgroundTasks: [{ taskId: "dev-1", kind: "command" }],
+              }),
+            ],
+          ]),
+          event: completedRunEvent("run-dev-server"),
+        });
+        assert.equal(withDevServer.length, 1);
+
+        // 5. Background task needing user action (e.g. sign-in link) -> ALWAYS wake.
+        const withUserAction = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells: new Map([
+            [
+              workerId,
+              makeThreadShell(workerThread, {
+                status: "completed",
+                pendingBackgroundTasks: [
+                  { taskId: "auth-1", kind: "background_task", needsUserAction: true },
+                ],
+              }),
+            ],
+          ]),
+          event: completedRunEvent("run-user-action"),
+        });
+        assert.equal(withUserAction.length, 1);
+
+        // 6. Failed run with subagent still recorded -> ALWAYS wake.
+        const onFailure = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells: new Map([
+            [
+              workerId,
+              makeThreadShell(workerThread, {
+                status: "failed",
+                pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" }],
+              }),
+            ],
+          ]),
+          event: completedRunEvent("run-failed", "failed"),
+        });
+        assert.equal(onFailure.length, 1);
+
+        // 7. Pending runtime request while holding background work -> ALWAYS wake.
+        const withPendingReq = yield* runScenario({
+          threads: [botThread, workerThread],
+          shells: new Map([
+            [
+              workerId,
+              makeThreadShell(workerThread, {
+                status: "waiting",
+                pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" }],
+                pendingRuntimeRequest: {
+                  id: RuntimeRequestId.make("req-hold"),
+                  kind: "user_input",
+                  createdAt: NOW,
+                },
+              }),
+            ],
+          ]),
+          event: completedRunEvent("run-pending-req"),
+        });
+        assert.equal(withPendingReq.length, 1);
+      }),
+  );
+
+  it("merges cross-thread bot-watch entries, preserves pending requests, formats batches, and parses legacy wakes", () => {
+    const workerA = ThreadId.make("worker-a");
+    const workerB = ThreadId.make("worker-b");
+    const merged = mergeBotWatchEntries(
+      [
+        {
+          sourceThreadId: workerA,
+          sourceProjectId: PROJECT_A,
+          sourceThreadTitle: "irtsc",
+          kind: "turn_finished",
+          relationship: "watched",
+          runId: RunId.make("run:a:1"),
+        },
+        {
+          sourceThreadId: workerA,
+          sourceProjectId: PROJECT_A,
+          sourceThreadTitle: "irtsc",
+          kind: "pending_user_input",
+          relationship: "watched",
+          requestId: RuntimeRequestId.make("req:a:1"),
+        },
+      ],
+      [
+        {
+          sourceThreadId: workerA,
+          sourceProjectId: PROJECT_A,
+          sourceThreadTitle: "irtsc",
+          kind: "turn_finished",
+          relationship: "watched",
+          runId: RunId.make("run:a:2"),
+        },
+        {
+          sourceThreadId: workerA,
+          sourceProjectId: PROJECT_A,
+          sourceThreadTitle: "irtsc",
+          kind: "pending_approval",
+          relationship: "watched",
+          requestId: RuntimeRequestId.make("req:a:2"),
+        },
+        {
+          sourceThreadId: workerB,
+          sourceProjectId: PROJECT_B,
+          sourceThreadTitle: "irui",
+          kind: "turn_finished",
+          relationship: "subscribed",
+          runId: RunId.make("run:b:1"),
+        },
+      ],
+    );
+    assert.equal(merged.length, 4);
+    assert.equal(
+      merged.find((e) => e.sourceThreadId === workerA && e.kind === "turn_finished")?.runId,
+      "run:a:2",
+    );
+    assert.equal(
+      merged.find((e) => e.sourceThreadId === workerA && e.requestId === "req:a:1")?.kind,
+      "pending_user_input",
+    );
+    assert.equal(
+      merged.find((e) => e.sourceThreadId === workerA && e.requestId === "req:a:2")?.kind,
+      "pending_approval",
+    );
+
+    const collapsed = collapseTurnFinishedUnderPendingRequest(merged);
+    assert.equal(collapsed.length, 3);
+    const wake = formatBotWatchWake([collapsed[0]!, ...collapsed.slice(1)]);
+    assert.include(wake.text, "[Bot watch] 2 watched threads have updates:");
+    assert.include(wake.text, "irtsc");
+    assert.include(wake.text, "req:a:1");
+    assert.include(wake.text, "req:a:2");
+    assert.include(wake.text, "irui");
+    assert.include(wake.text, "t3_bot_watchlist");
+
+    const legacyParsed = extractBotWatchEntries({
+      id: MessageId.make("message:bot-watch:bot-1:run:run-legacy:completed"),
+      text: '[Bot watch] Thread "worker-a" finished a turn (run run:legacy:7). Title: "irtsc" (threadId: worker-a, projectId: project-a). This thread is on your waiting list. Read it with t3_thread_read if needed.',
+      notification: {
+        source: { kind: "monitor" },
+        outcome: "updated",
+        summary: "irtsc: Thread finished a turn",
+      },
+    });
+    assert.deepEqual(legacyParsed, [
+      {
+        sourceThreadId: workerA,
+        sourceProjectId: PROJECT_A,
+        sourceThreadTitle: "irtsc",
+        kind: "turn_finished",
+        relationship: "watched",
+        runId: RunId.make("run:legacy:7"),
+      },
+    ]);
+  });
+
+  it.effect(
+    "delivers a deferred completion wake once completion-holding background work settles without a new run",
+    () =>
+      Effect.gen(function* () {
+        const botId = ThreadId.make("bot-deferred");
+        const workerId = ThreadId.make("worker-deferred");
+        const runId = RunId.make("run-deferred-1");
+        const botThread = makeThread(botId, PROJECT_A, "Bonsai experiments", {
+          instructions: "",
+          subscription: { kind: "none" },
+          watchedThreadIds: [workerId],
+          ignoredThreadIds: [],
+        });
+        const workerThread = makeThread(workerId, PROJECT_A, "irtsc");
+
+        const dispatched = yield* Ref.make<Array<OrchestrationV2Command>>([]);
+        let workerShell = makeThreadShell(workerThread, {
+          latestRunId: runId,
+          status: "completed",
+          pendingBackgroundTasks: [{ taskId: "cmd-review", kind: "command", awaited: true }],
+        });
+
+        const layer = BotWatchReactor.layer.pipe(
+          Layer.provide(
+            Layer.succeed(Orchestrator.OrchestratorV2, {
+              dispatch: (command: OrchestrationV2Command) =>
+                Ref.update(dispatched, (list) => [...list, command]).pipe(
+                  Effect.as({ sequence: 1 } as never),
+                ),
+            } as unknown as Orchestrator.OrchestratorV2["Service"]),
+          ),
+          Layer.provide(
+            Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+              getThread: (threadId: ThreadId) =>
+                Effect.succeed(
+                  threadId === botId ? botThread : threadId === workerId ? workerThread : null,
+                ),
+              getThreadShell: (threadId: ThreadId) =>
+                Effect.succeed(threadId === workerId ? workerShell : null),
+              canStartQueuedRun: () => Effect.succeed(false),
+              listBotThreads: () => Effect.succeed([botThread]),
+            } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+          ),
+        );
+
+        yield* BotWatchReactor.BotWatchReactor.pipe(
+          Effect.flatMap((reactor) =>
+            Effect.gen(function* () {
+              // Run completes while awaited command is still running -> deferred (0 wakes yet).
+              yield* reactor.handle({
+                id: EventId.make("evt-deferred-complete"),
+                type: "run.updated",
+                threadId: workerId,
+                runId,
+                occurredAt: NOW,
+                payload: {
+                  id: runId,
+                  threadId: workerId,
+                  ordinal: 1,
+                  userMessageId: MessageId.make("msg-deferred-1"),
+                  rootNodeId: NodeId.make("node-deferred-1"),
+                  activeAttemptId: null,
+                  providerInstanceId: PROVIDER_INSTANCE,
+                  providerThreadId: null,
+                  modelSelection: { instanceId: PROVIDER_INSTANCE, model: "gpt-5" },
+                  status: "completed",
+                  checkpointId: null,
+                  contextHandoffId: null,
+                  requestedAt: NOW,
+                  startedAt: NOW,
+                  completedAt: NOW,
+                },
+              });
+              assert.equal((yield* Ref.get(dispatched)).length, 0);
+
+              // Background command settles silently via provider-thread.updated -> deferred wake delivers.
+              workerShell = makeThreadShell(workerThread, {
+                latestRunId: runId,
+                status: "completed",
+                pendingBackgroundTasks: [],
+              });
+              yield* reactor.handle({
+                id: EventId.make("evt-deferred-settled"),
+                type: "provider-thread.updated",
+                threadId: workerId,
+                providerInstanceId: PROVIDER_INSTANCE,
+                occurredAt: NOW,
+                payload: {
+                  id: ProviderThreadId.make("pt-deferred"),
+                  driver: ProviderDriverKind.make("codex"),
+                  providerInstanceId: PROVIDER_INSTANCE,
+                  providerSessionId: null,
+                  appThreadId: workerId,
+                  ownerNodeId: null,
+                  nativeThreadRef: null,
+                  nativeConversationHeadRef: null,
+                  status: "idle",
+                  firstRunOrdinal: 1,
+                  lastRunOrdinal: 1,
+                  handoffIds: [],
+                  forkedFrom: null,
+                  pendingBackgroundTasks: [],
+                  createdAt: NOW,
+                  updatedAt: NOW,
+                },
+              });
+            }),
+          ),
+          Effect.provide(layer),
+        );
+
+        const commands = yield* Ref.get(dispatched);
+        assert.equal(commands.length, 1);
+        const wake = commands[0]!;
+        assert.equal(wake.type, "message.dispatch");
+        if (wake.type === "message.dispatch") {
+          assert.equal(wake.threadId, botId);
+          assert.include(wake.text, runId);
+        }
+      }),
+  );
 });
