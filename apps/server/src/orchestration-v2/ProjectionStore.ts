@@ -1101,14 +1101,6 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<OrchestrationV2AppThread>,
     ProjectionStoreV2Error
   >;
-  readonly listUnprocessedBotTriageRuns: (input: {
-    readonly threadId: ThreadId;
-    readonly afterRunId?: RunId;
-    readonly completedAtOrAfter?: DateTime.Utc;
-  }) => Effect.Effect<
-    ReadonlyArray<Pick<OrchestrationV2Run, "id" | "userMessageId" | "triageSuppressed">>,
-    ProjectionStoreV2Error
-  >;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -2618,11 +2610,13 @@ const runlessWorkActivityStatus = (
 ): NonNullable<OrchestrationV2ThreadShell["activityRunStatus"]> | null =>
   status === "pending" ? "starting" : status === "running" || status === "waiting" ? status : null;
 
-/** Keep large per-item markdown previews on the thread detail projection, not shell rows. */
+/** Keep resolved highlight history on the full thread row; shell rows only need open highlights. */
 function shellThreadBot(bot: OrchestrationV2AppThread["bot"]): OrchestrationV2AppThread["bot"] {
-  if (bot === undefined || bot.triageItems === undefined) return bot;
-  const { triageItems: _triageItems, ...rest } = bot;
-  return rest;
+  if (bot === undefined || bot.highlights === undefined) return bot;
+  const open = bot.highlights.filter((highlight) => highlight.resolvedAt === undefined);
+  if (open.length === bot.highlights.length) return bot;
+  const { highlights: _highlights, ...rest } = bot;
+  return open.length > 0 ? { ...rest, highlights: open } : rest;
 }
 
 export function threadShellFromProjection(
@@ -6537,15 +6531,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               SELECT rowid FROM orchestration_v2_projection_runs
               WHERE run_id = ${presentedShellRunId(sql`${threadId}`)} AND +thread_id = ${threadId}`
                   : sql``
-              }
-              ${
-                // Keep the last triage-ingested run in bounded snapshots so live feed filters
-                // always know the ordinal cutoff for newly completed wakes.
-                effectiveThreadBot(thread)?.triageLastRunId === undefined
-                  ? sql``
-                  : sql`UNION ALL
-              SELECT rowid FROM orchestration_v2_projection_runs
-              WHERE run_id = ${effectiveThreadBot(thread)!.triageLastRunId!} AND +thread_id = ${threadId}`
               }
               ${
                 latestTodoList?.run_id === undefined
@@ -14490,60 +14475,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
-    const listUnprocessedBotTriageRuns: ProjectionStoreV2Shape["listUnprocessedBotTriageRuns"] =
-      Effect.fn("ProjectionStore.listUnprocessedBotTriageRuns")(
-        function* (input) {
-          const completedAfterIso =
-            input.completedAtOrAfter === undefined
-              ? null
-              : DateTime.formatIso(input.completedAtOrAfter);
-          const rows = yield* sql<{
-            readonly run_id: string;
-            readonly user_message_id: string | null;
-          }>`
-            SELECT r.run_id, json_extract(r.payload_json, '$.userMessageId') AS user_message_id
-            FROM orchestration_v2_projection_runs AS r
-              INDEXED BY orchestration_v2_projection_runs_thread_ordinal_idx
-            WHERE r.thread_id = ${input.threadId}
-              AND r.ordinal > COALESCE(
-                (
-                  SELECT anchor.ordinal
-                  FROM orchestration_v2_projection_runs AS anchor
-                  WHERE anchor.thread_id = ${input.threadId}
-                    AND anchor.run_id = ${input.afterRunId ?? null}
-                  LIMIT 1
-                ),
-                -1
-              )
-              AND r.status = 'completed'
-              AND COALESCE(json_extract(r.payload_json, '$.triageSuppressed'), 0) <> 1
-              AND (
-                ${completedAfterIso} IS NULL
-                OR (
-                  r.completed_at IS NOT NULL
-                  AND julianday(r.completed_at) >= julianday(${completedAfterIso})
-                )
-              )
-            ORDER BY r.ordinal ASC
-          `;
-          return rows.flatMap((row) =>
-            row.user_message_id === null
-              ? []
-              : [
-                  {
-                    id: RunId.make(row.run_id),
-                    userMessageId: MessageId.make(row.user_message_id),
-                  },
-                ],
-          );
-        },
-        (effect, input) =>
-          effect.pipe(
-            Effect.mapError(
-              (cause) => new ProjectionStoreReadError({ threadId: input.threadId, cause }),
-            ),
-          ),
-      );
     const getThreadsWithPullRequests: ProjectionStoreV2Shape["getThreadsWithPullRequests"] =
       Effect.fn("ProjectionStore.getThreadsWithPullRequests")(
         function* (threadId, options) {
@@ -15744,7 +15675,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       listBotThreads: readOnReader(listBotThreads),
-      listUnprocessedBotTriageRuns: readOnReader(listUnprocessedBotTriageRuns),
       getThreadTitles: readOnReader(getThreadTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),

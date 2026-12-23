@@ -57,7 +57,6 @@ interface CommandEntry {
 }
 
 interface WindowVimState {
-  readonly triagePeekOpenStore: VimStore<boolean>;
   readonly runtimeStore: VimStore<VimRuntimeState>;
   readonly pinnedRowIdsStore: VimStore<ReadonlyArray<string>>;
   readonly commandEntries: CommandEntry[];
@@ -73,7 +72,6 @@ function windowVimState(view?: Window): WindowVimState {
   const existing = stateByWindow.get(key);
   if (existing !== undefined) return existing;
   const created: WindowVimState = {
-    triagePeekOpenStore: createVimStore(false),
     runtimeStore: createVimStore<VimRuntimeState>(INITIAL_VIM_RUNTIME_STATE),
     pinnedRowIdsStore: createVimStore<ReadonlyArray<string>>(EMPTY_PINNED_ROW_IDS),
     commandEntries: [],
@@ -81,11 +79,6 @@ function windowVimState(view?: Window): WindowVimState {
   };
   stateByWindow.set(key, created);
   return created;
-}
-
-/** Whether the Bot Triage Up-Next Peek waiting list is currently open in `view`. */
-export function getVimTriagePeekOpenStore(view?: Window): VimStore<boolean> {
-  return windowVimState(view).triagePeekOpenStore;
 }
 
 /** Current Vim mode, active pane, and cheatsheet visibility in `view`. */
@@ -130,7 +123,6 @@ export function setVimCheatsheetOpen(open: boolean, view?: Window): void {
 export function resetVimRuntimeState(view?: Window): void {
   clearThreadComposerFocusSuppression();
   const state = windowVimState(view);
-  state.triagePeekOpenStore.set(false);
   state.pinnedRowIdsStore.set(EMPTY_PINNED_ROW_IDS);
   state.runtimeStore.set(INITIAL_VIM_RUNTIME_STATE);
 }
@@ -303,7 +295,10 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
   let sequence: string[] = [];
   let count = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let pendingExact: { readonly command: VimCommand; readonly times: number | undefined } | null =
+    null;
   const timeoutMs = options.sequenceTimeoutMs ?? 1500;
+  const ambiguousTimeoutMs = Math.min(timeoutMs, 300);
   const ownerView = options.doc?.defaultView ?? undefined;
   const setPending = (pending: string) => {
     windowVimState(ownerView).hasPendingSequence = pending.length > 0;
@@ -314,6 +309,7 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
   const reset = () => {
     sequence = [];
     count = "";
+    pendingExact = null;
     if (timer !== undefined) {
       clearTimeout(timer);
       timer = undefined;
@@ -379,8 +375,7 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
     if (
       (pressed === "Enter" || pressed === "Space") &&
       element?.closest("button, a, summary") &&
-      !element.closest("[data-sidebar-row]") &&
-      !element.closest('[data-bot-triage-edge="list"]')
+      !element.closest("[data-sidebar-row]")
     ) {
       return false;
     }
@@ -410,7 +405,11 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
     const exact = commands.find((command) =>
       keysForVimCommand(command, keyset, isMac).includes(typed),
     );
-    if (exact) {
+    const prefix = `${typed} `;
+    const hasLongerPrefix = commands.some((command) =>
+      keysForVimCommand(command, keyset, isMac).some((keys) => keys.startsWith(prefix)),
+    );
+    if (exact && !hasLongerPrefix) {
       event.preventDefault();
       event.stopPropagation();
       const times = count.length > 0 ? Number(count) : undefined;
@@ -419,20 +418,38 @@ export function createVimKeyEngine(options: VimKeyEngineOptions): VimKeyEngineCo
       return true;
     }
 
-    const prefix = `${typed} `;
-    if (
-      commands.some((command) =>
-        keysForVimCommand(command, keyset, isMac).some((keys) => keys.startsWith(prefix)),
-      )
-    ) {
+    if (hasLongerPrefix) {
       event.preventDefault();
       event.stopPropagation();
-      if (event.repeat) return true;
+      if (event.repeat) {
+        if (exact) {
+          const times = count.length > 0 ? Number(count) : undefined;
+          reset();
+          exact.run(times);
+        }
+        return true;
+      }
+      const times = count.length > 0 ? Number(count) : undefined;
       sequence.push(pressed);
+      pendingExact = exact ? { command: exact, times } : null;
       setPending(`${count}${typed}`);
       if (timer !== undefined) clearTimeout(timer);
-      timer = setTimeout(reset, timeoutMs);
+      timer = setTimeout(
+        () => {
+          const deferred = pendingExact;
+          reset();
+          deferred?.command.run(deferred.times);
+        },
+        exact ? ambiguousTimeoutMs : timeoutMs,
+      );
       return true;
+    }
+
+    if (pendingExact !== null) {
+      const deferred = pendingExact;
+      reset();
+      deferred.command.run(deferred.times);
+      return handleKeyDown(event);
     }
 
     if (sequence.length > 0 || count.length > 0) {

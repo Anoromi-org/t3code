@@ -1,3 +1,4 @@
+import { openBotHighlights } from "@t3tools/shared/botHighlights";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -1614,33 +1615,32 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   const botLabel = gt({ context: "noun, automated assistant thread" })`Bot`;
   const isBot = thread.bot !== undefined;
-  const botPinCount = thread.bot?.pins?.length ?? 0;
-  const botPinsLabel =
-    botPinCount > 0
+  const botHighlightCount = openBotHighlights(thread.bot).length;
+  const botHighlightsLabel =
+    botHighlightCount > 0
       ? gt`${plural(
-          { count: botPinCount },
+          { count: botHighlightCount },
           {
-            one: part`${{ count: botPinCount }} pin`,
-            other: part`${{ count: botPinCount }} pins`,
+            one: part`${{ count: botHighlightCount }} highlight`,
+            other: part`${{ count: botHighlightCount }} highlights`,
           },
         )}`
       : "";
-  const botPinsIndicator =
-    isBot && botPinCount > 0 ? (
+  const botHighlightsIndicator =
+    isBot && botHighlightCount > 0 ? (
       <SharedTooltipTrigger
         render={
           <span
             role="img"
-            aria-label={botPinsLabel}
-            data-testid={`sidebar-bot-pins-${thread.id}`}
-            className="inline-flex shrink-0 items-center gap-0.5 text-2xs font-medium text-muted-foreground tabular-nums"
+            aria-label={botHighlightsLabel}
+            data-testid={`sidebar-bot-highlights-${thread.id}`}
+            className="inline-flex shrink-0 items-center text-2xs font-medium text-warning-foreground tabular-nums"
           />
         }
         side="top"
-        label={botPinsLabel}
+        label={botHighlightsLabel}
       >
-        <PinIcon aria-hidden className="size-2.5 shrink-0" />
-        <span>{botPinCount}</span>
+        <span>{botHighlightCount}</span>
       </SharedTooltipTrigger>
     ) : null;
   const botIcon = isBot ? (
@@ -2138,7 +2138,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
-            {botPinsIndicator}
+            {botHighlightsIndicator}
             {pinIndicator}
             {mutedIndicator}
             {hostPressureIcon}
@@ -2365,7 +2365,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
-              {botPinsIndicator}
+              {botHighlightsIndicator}
               {pinIndicator}
               {mutedIndicator}
               {hostPressureIcon}

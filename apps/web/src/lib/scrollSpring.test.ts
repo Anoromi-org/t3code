@@ -150,7 +150,7 @@ describe("createScrollSpringController & exclusive ownership", () => {
     const arrived: number[] = [];
     const previewCancelled = vi.fn();
 
-    // Competing spring (e.g. BotTriage preview glide) yields immediately when Vim claims the scroller.
+    // Competing spring (e.g. highlight jump glide) yields immediately when Vim claims the scroller.
     previewSpring.scrollTo(2800, { onCancel: previewCancelled });
     expect(previewSpring.isAnimating()).toBe(true);
 

@@ -7,6 +7,7 @@ import {
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
+import { botHighlightId, parseBotHighlights, stripBotMarkers } from "@t3tools/shared/botHighlights";
 import { MessageId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import {
@@ -22,7 +23,6 @@ import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
-import { BotTriageSection } from "./BotTriageQueue";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
@@ -38,8 +38,6 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { botTriageItemId } from "@t3tools/contracts/orchestrationV2";
-import { splitBotTriageMessage } from "@t3tools/shared/botTriage";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -97,25 +95,50 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       mediaSizes={row.message.mediaSizes}
     />
   );
-  const cardTriageItemId =
-    row.projectedItem?.item.type === "assistant_message"
-      ? row.projectedItem.item.triageItemId
-      : undefined;
-  const waitingItemIds = ctx.botTriageWaitingItemIds ?? null;
-  const hasLegacyHiddenSections =
-    cardTriageItemId === undefined &&
-    !row.message.streaming &&
-    waitingItemIds !== null &&
-    waitingItemIds.size > 0;
-  const triage = hasLegacyHiddenSections ? splitBotTriageMessage(messageText) : null;
-  const shownSections = (triage?.sections ?? []).filter(
-    (section) => !waitingItemIds?.has(botTriageItemId(row.message.id, section.sectionIndex)),
-  );
-  const triageSection = (itemId: string, markdownText: string) => (
-    <BotTriageSection key={itemId} itemId={itemId}>
-      {renderMarkdown(markdownText, itemId)}
-    </BotTriageSection>
-  );
+  const parsedHighlights = parseBotHighlights(messageText);
+  const openHighlightIds = ctx.openBotHighlightIds ?? null;
+  const renderHighlightedContent = () => {
+    if (!parsedHighlights.hadMarkers) {
+      return renderMarkdown(messageText, row.message.id);
+    }
+    if (parsedHighlights.segments.length === 0) {
+      return !row.message.streaming && !row.suppressEmptyResponse
+        ? renderMarkdown(gt`(empty response)`, row.message.id)
+        : null;
+    }
+    let plainSegmentOrdinal = 0;
+    return parsedHighlights.segments.map((segment) => {
+      if (segment.kind === "plain") {
+        const plainKey = `${row.message.id}:p${plainSegmentOrdinal++}`;
+        return (
+          <div key={plainKey} className="bot-highlight-plain-segment">
+            {renderMarkdown(segment.text, plainKey)}
+          </div>
+        );
+      }
+      const highlightId = botHighlightId(row.message.id, segment.index);
+      const isActive =
+        openHighlightIds !== null &&
+        (Boolean(row.message.streaming) || openHighlightIds.has(highlightId));
+      if (!isActive) {
+        return (
+          <div key={highlightId} className="bot-highlight-plain-segment">
+            {renderMarkdown(segment.text, highlightId)}
+          </div>
+        );
+      }
+      return (
+        <div
+          key={highlightId}
+          data-bot-highlight-id={highlightId}
+          data-bot-highlight-active="true"
+          className="bot-highlight-block"
+        >
+          {renderMarkdown(segment.text, highlightId)}
+        </div>
+      );
+    });
+  };
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
@@ -126,7 +149,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
           onMouseLeave={() => clearReadAloudHover(readAloudId)}
           onClick={(event) => {
-            const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
+            const reading = jumpReadAloudOnClick(
+              readAloudId,
+              stripBotMarkers(text),
+              event.nativeEvent,
+            );
             if (reading)
               void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
           }}
@@ -138,23 +165,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             request={ctx.citationRequest}
             listRef={ctx.listRef}
           >
-            {cardTriageItemId !== undefined ? (
-              triageSection(cardTriageItemId, messageText)
-            ) : triage === null || triage.sections.length === 0 ? (
-              renderMarkdown(messageText, row.message.id)
-            ) : (
-              <>
-                {triage.lead && shownSections.length > 0
-                  ? renderMarkdown(triage.lead, row.message.id)
-                  : null}
-                {shownSections.map((section) =>
-                  triageSection(
-                    botTriageItemId(row.message.id, section.sectionIndex),
-                    section.text,
-                  ),
-                )}
-              </>
-            )}
+            {renderHighlightedContent()}
           </AssistantCitationSource>
         </div>
         {!row.showAssistantMeta &&
@@ -345,10 +356,10 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
-      {!copyStreaming && message.text?.trim() && (
+      {!copyStreaming && stripBotMarkers(message.text ?? "").trim() && (
         <ReadAloudButton
           id={`${ctx.routeThreadKey}:${message.id}`}
-          text={message.text}
+          text={stripBotMarkers(message.text)}
           environmentId={ctx.activeThreadEnvironmentId}
           windowsDrivePaths={ctx.windowsDrivePaths}
         />
@@ -381,7 +392,7 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
         element.dataset.assistantCitationThread === threadRef.threadId &&
         element.dataset.assistantCitationEnvironment === threadRef.environmentId,
     );
-    const opening = captureAssistantMessageOpening(source ?? null, message.text);
+    const opening = captureAssistantMessageOpening(source ?? null, stripBotMarkers(message.text));
     if (!opening) return;
     onReplyToResponse(
       responseContextRecord({

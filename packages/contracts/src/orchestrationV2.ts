@@ -640,63 +640,27 @@ export const OrchestrationV2BotSubscriptionScope = Schema.Union([
 export type OrchestrationV2BotSubscriptionScope = typeof OrchestrationV2BotSubscriptionScope.Type;
 
 export const BOT_PREVIOUS_WATCHED_THREAD_IDS_LIMIT = 50;
-export const BOT_PINS_LIMIT = 12;
-
-export const OrchestrationV2BotPin = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
-  detail: Schema.optional(Schema.String.check(Schema.isMaxLength(280))),
-  runId: Schema.optional(RunId),
-  messageId: Schema.optional(MessageId),
-  createdAt: Schema.DateTimeUtc,
-});
-export type OrchestrationV2BotPin = typeof OrchestrationV2BotPin.Type;
-
-export const BOT_TRIAGE_WAITING_ITEMS_LIMIT = 40;
-export const BOT_TRIAGE_TITLE_MAX_LENGTH = 120;
-export const BOT_TRIAGE_EXCERPT_MAX_LENGTH = 280;
-export const BOT_TRIAGE_PREVIEW_MAX_LENGTH = 1_200;
-
-export const OrchestrationV2BotTriagePriority = Schema.Literals(["high", "medium", "low"]);
-export type OrchestrationV2BotTriagePriority = typeof OrchestrationV2BotTriagePriority.Type;
+export const BOT_HIGHLIGHTS_LIMIT = 100;
+export const BOT_HIGHLIGHT_RESOLVED_HISTORY_LIMIT = 50;
+export const BOT_HIGHLIGHT_SNIPPET_MAX_LENGTH = 200;
 
 /**
- * One section of a bot wake's reply, parsed once by the server when the run completes. A `waiting`
- * item stays in the "Up next" queue until the user opens it, which appends a revealed card at the
- * bottom of the thread. Legacy pre-append threads may still carry `shown` items until caught up.
+ * One explicitly marked attention block (`<!-- t3:highlight --> ... <!-- /t3:highlight -->`)
+ * extracted from a bot's assistant message. `resolvedAt` marks highlights cleared via cited
+ * reply or explicit dismissal; keeping recent resolved ids prevents re-extraction on replay.
  */
-export const OrchestrationV2BotTriageItem = Schema.Struct({
+export const OrchestrationV2BotHighlight = Schema.Struct({
   id: TrimmedNonEmptyString,
   messageId: MessageId,
   runId: Schema.optional(RunId),
-  sectionIndex: NonNegativeInt,
-  priority: OrchestrationV2BotTriagePriority,
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_TRIAGE_TITLE_MAX_LENGTH)),
-  excerpt: Schema.String.check(Schema.isMaxLength(BOT_TRIAGE_EXCERPT_MAX_LENGTH)),
-  /** Bounded markdown snapshot of the section for bottom hover preview when the raw wake is suppressed or outside the window. */
-  preview: Schema.optional(Schema.String.check(Schema.isMaxLength(BOT_TRIAGE_PREVIEW_MAX_LENGTH))),
-  /** Set when the source message has non-empty lead text before its first marker that has not yet been attached to a revealed card. */
-  leadPending: Schema.optional(Schema.Literal(true)),
-  status: Schema.Literals(["waiting", "shown"]),
+  index: NonNegativeInt,
+  snippet: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_HIGHLIGHT_SNIPPET_MAX_LENGTH)),
   createdAt: Schema.DateTimeUtc,
-  updatedAt: Schema.DateTimeUtc,
+  resolvedAt: Schema.optional(Schema.DateTimeUtc),
 });
-export type OrchestrationV2BotTriageItem = typeof OrchestrationV2BotTriageItem.Type;
+export type OrchestrationV2BotHighlight = typeof OrchestrationV2BotHighlight.Type;
 
-export const OrchestrationV2BotTriageItemDraft = Schema.Struct({
-  messageId: OrchestrationV2BotTriageItem.fields.messageId,
-  runId: OrchestrationV2BotTriageItem.fields.runId,
-  sectionIndex: OrchestrationV2BotTriageItem.fields.sectionIndex,
-  priority: OrchestrationV2BotTriageItem.fields.priority,
-  title: OrchestrationV2BotTriageItem.fields.title,
-  excerpt: OrchestrationV2BotTriageItem.fields.excerpt,
-  preview: OrchestrationV2BotTriageItem.fields.preview,
-  leadPending: OrchestrationV2BotTriageItem.fields.leadPending,
-});
-export type OrchestrationV2BotTriageItemDraft = typeof OrchestrationV2BotTriageItemDraft.Type;
-
-export const botTriageItemId = (messageId: MessageId, sectionIndex: number) =>
-  `${messageId}#${sectionIndex}`;
+export const botHighlightId = (messageId: MessageId, index: number) => `${messageId}#h${index}`;
 
 export const OrchestrationV2ThreadBotConfig = Schema.Struct({
   instructions: Schema.String.check(Schema.isMaxLength(20_000)),
@@ -705,19 +669,8 @@ export const OrchestrationV2ThreadBotConfig = Schema.Struct({
   ignoredThreadIds: Schema.Array(ThreadId),
   /** Previously watched threads (newest first, bounded) so agent lineage retains them after unwatch. */
   previousWatchedThreadIds: Schema.optional(Schema.Array(ThreadId)),
-  /** Actionable handoffs pinned on this bot thread for the user. */
-  pins: Schema.optional(Schema.Array(OrchestrationV2BotPin)),
-  /** Monotonic sequence counter for auto-assigned pin ids so removed ids are not reused. */
-  nextPinSequence: Schema.optional(PositiveInt),
-  /** Opt-in: wake replies wait in an "Up next" queue instead of filling the feed. Absent is off. */
-  triageQueueEnabled: Schema.optional(Schema.Boolean),
-  /** When the current triage-queue session was turned on; startup recovery ignores earlier wakes. */
-  triageEnabledAt: Schema.optional(Schema.DateTimeUtc),
-  triageItems: Schema.optional(Schema.Array(OrchestrationV2BotTriageItem)),
-  /** When the user last caught up on the queue; waiting items created later are new to them. */
-  triageOpenedAt: Schema.optional(Schema.DateTimeUtc),
-  /** The newest wake the queue has taken in. Wakes that finished after it are still on their way. */
-  triageLastRunId: Schema.optional(RunId),
+  /** Explicitly marked attention highlights on this bot thread (open and recently resolved). */
+  highlights: Schema.optional(Schema.Array(OrchestrationV2BotHighlight)),
 });
 export type OrchestrationV2ThreadBotConfig = typeof OrchestrationV2ThreadBotConfig.Type;
 
@@ -3376,27 +3329,17 @@ export const OrchestrationV2StoredEvent = Schema.Struct({
 });
 export type OrchestrationV2StoredEvent = typeof OrchestrationV2StoredEvent.Type;
 
-export const OrchestrationV2BotPinJson = OrchestrationV2BotPin.mapFields((fields) => ({
+export const OrchestrationV2BotHighlightJson = OrchestrationV2BotHighlight.mapFields((fields) => ({
   ...fields,
   createdAt: Schema.DateTimeUtcFromString,
+  resolvedAt: Schema.optional(Schema.DateTimeUtcFromString),
 }));
-export type OrchestrationV2BotPinJson = typeof OrchestrationV2BotPinJson.Type;
-
-export const OrchestrationV2BotTriageItemJson = OrchestrationV2BotTriageItem.mapFields(
-  (fields) => ({
-    ...fields,
-    createdAt: Schema.DateTimeUtcFromString,
-    updatedAt: Schema.DateTimeUtcFromString,
-  }),
-);
+export type OrchestrationV2BotHighlightJson = typeof OrchestrationV2BotHighlightJson.Type;
 
 export const OrchestrationV2ThreadBotConfigJson = OrchestrationV2ThreadBotConfig.mapFields(
   (fields) => ({
     ...fields,
-    pins: Schema.optional(Schema.Array(OrchestrationV2BotPinJson)),
-    triageEnabledAt: Schema.optional(Schema.DateTimeUtcFromString),
-    triageItems: Schema.optional(Schema.Array(OrchestrationV2BotTriageItemJson)),
-    triageOpenedAt: Schema.optional(Schema.DateTimeUtcFromString),
+    highlights: Schema.optional(Schema.Array(OrchestrationV2BotHighlightJson)),
   }),
 );
 export type OrchestrationV2ThreadBotConfigJson = typeof OrchestrationV2ThreadBotConfigJson.Type;
@@ -4029,7 +3972,6 @@ export const OrchestrationV2Command = Schema.Union([
     subscription: Schema.optional(OrchestrationV2BotSubscriptionScope),
     watchedThreadIds: Schema.optional(Schema.Array(ThreadId)),
     ignoredThreadIds: Schema.optional(Schema.Array(ThreadId)),
-    triageQueueEnabled: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     /** Atomically updates one thread entry in a bot's waiting list or ignore list. */
@@ -4040,24 +3982,12 @@ export const OrchestrationV2Command = Schema.Union([
     targetThreadId: ThreadId,
   }),
   Schema.Struct({
-    /** Atomically adds, updates, or removes a bookmark pin on a bot thread. */
-    type: Schema.Literal("thread.bot.pins.update"),
+    /** Marks one highlight or all open highlights on a bot thread as resolved. */
+    type: Schema.Literal("thread.bot.highlights.resolve"),
     commandId: CommandId,
     threadId: ThreadId,
-    action: Schema.Literals(["pin", "unpin"]),
-    id: Schema.optional(TrimmedNonEmptyString),
-    title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
-    detail: Schema.optional(Schema.String.check(Schema.isMaxLength(280))),
-    runId: Schema.optional(RunId),
-    messageId: Schema.optional(MessageId),
-    createdAt: Schema.optional(Schema.DateTimeUtc),
-  }),
-  Schema.Struct({
-    /** Moves a waiting triage item into the bot thread's chat feed. */
-    type: Schema.Literal("thread.bot.triage.open"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    itemId: TrimmedNonEmptyString,
+    highlightId: Schema.optional(TrimmedNonEmptyString),
+    all: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),
@@ -4478,14 +4408,6 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
-  // The server parses a finished wake's reply into queue items; ids it already holds are kept.
-  Schema.Struct({
-    type: Schema.Literal("thread.bot.triage.ingest"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    runId: RunId,
-    items: Schema.Array(OrchestrationV2BotTriageItemDraft),
-  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),

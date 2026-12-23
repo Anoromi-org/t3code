@@ -1,9 +1,6 @@
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2BotTriageItem,
-  OrchestrationV2ThreadBotConfig,
-} from "@t3tools/contracts/orchestrationV2";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2BotHighlight } from "@t3tools/contracts/orchestrationV2";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { useEffect, useRef, useState } from "react";
@@ -13,11 +10,17 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { __setClientSettingsForTests, persistClientSettingsPatch } from "../hooks/useSettings";
 import type { AssistantCitationSourceAnchor } from "../lib/assistantTextSelection";
-import { BotTriageUpNext } from "../components/chat/BotTriageQueue";
+import {
+  computeNewerHighlightStep,
+  computeOlderHighlightStep,
+  orderBotHighlightsNewestFirst,
+} from "../components/chat/ThreadDetailsBotHighlights.logic";
 import { useFocusComposerOnThreadOpen } from "../components/chat/useFocusComposerOnThreadOpen";
 import { VimModeHost } from "./VimModeHost";
 import {
-  notifyVimTriageItemOpened,
+  notifyVimHighlightBottomLanded,
+  notifyVimHighlightLanded,
+  registerBotHighlightsVimBridge,
   registerChatVimBridge,
   registerSidebarVimBridge,
   registerTimelineVimBridge,
@@ -461,72 +464,110 @@ describe("Vim Mode browser workflow", () => {
     expect(onCite).not.toHaveBeenCalled();
   });
 
-  it("navigates Bot Triage Up-Next Peek with g p, j/k, Enter, Escape, g n, and lands cursor on revealed sections", async () => {
+  it("steps through bot highlights with [h and ]h, lands Vim cursor on highlighted block for c cite, and clears with dh", async () => {
     resetVimRuntimeState();
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, vimKeyset: "andrii-vim" });
 
-    const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 16, 9, minute));
-    const initialItems: ReadonlyArray<OrchestrationV2BotTriageItem> = [
+    const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 20, 9, minute));
+    const initialHighlights: ReadonlyArray<OrchestrationV2BotHighlight> = [
       {
-        id: "triage-1",
-        messageId: MessageId.make("msg-triage"),
-        sectionIndex: 0,
-        priority: "high",
-        title: "Urgent PR review needed",
-        excerpt: "Please review the rebase diff.",
-        status: "waiting",
+        id: "msg-h1#0",
+        messageId: MessageId.make("msg-h1"),
+        runId: RunId.make("run-h1"),
+        index: 0,
+        snippet: "Approve overnight PR #42 merge?",
         createdAt: at(1),
-        updatedAt: at(1),
       },
       {
-        id: "triage-2",
-        messageId: MessageId.make("msg-triage"),
-        sectionIndex: 1,
-        priority: "medium",
-        title: "Nightly benchmark summary",
-        excerpt: "Latency stayed flat.",
-        status: "waiting",
+        id: "msg-h2#0",
+        messageId: MessageId.make("msg-h2"),
+        runId: RunId.make("run-h2"),
+        index: 0,
+        snippet: "Confirm staging secret rotation.",
         createdAt: at(2),
-        updatedAt: at(2),
       },
     ];
-    const openedIds: string[] = [];
+    const cited: Array<AssistantCitation> = [];
+    const dismissed: string[] = [];
+    let bottomJumps = 0;
 
-    function BotTriageVimHarness() {
+    function BotHighlightsVimHarness() {
       const viewportRef = useRef<HTMLDivElement>(null);
-      const [items, setItems] = useState(initialItems);
-      const [revealed, setRevealed] = useState<ReadonlyArray<OrchestrationV2BotTriageItem>>([]);
-
-      const handleOpenItem = (item: OrchestrationV2BotTriageItem) => {
-        openedIds.push(item.id);
-        setItems((current) => current.filter((candidate) => candidate.id !== item.id));
-        setRevealed((current) => [...current, item]);
-        queueMicrotask(() => notifyVimTriageItemOpened(`triage-card:${item.id}`, item.id));
-      };
-
-      const bot: OrchestrationV2ThreadBotConfig = {
-        instructions: "Watch PRs",
-        subscription: { kind: "all_projects" },
-        watchedThreadIds: [],
-        ignoredThreadIds: [],
-        triageQueueEnabled: true,
-        triageItems: items,
-      };
+      const composerRef = useRef<HTMLTextAreaElement>(null);
+      const [highlights, setHighlights] = useState(initialHighlights);
+      const activeIdRef = useRef<string | null>(null);
+      const highlightsRef = useRef(highlights);
+      useEffect(() => {
+        highlightsRef.current = highlights;
+      }, [highlights]);
 
       useEffect(() => {
         const unregisterTimeline = registerTimelineVimBridge({
           getViewport: () => viewportRef.current,
           getThreadRef: () => TEST_THREAD_REF,
-          getThreadKey: () => "bot-thread",
+          getThreadKey: () => "bot-highlight-thread",
           getListRef: () => null,
           getRows: () => [],
           collapseAllFolds: () => {},
           expandAllFolds: () => {},
         });
+        const unregisterChat = registerChatVimBridge({
+          focusComposer: () => {
+            composerRef.current?.focus();
+            return true;
+          },
+          citeAssistantText: (citation) => {
+            cited.push(citation);
+            composerRef.current?.focus();
+            return true;
+          },
+          openDetails: () => {},
+          openThreadFind: () => false,
+          isThreadFindOpen: () => false,
+          closeThreadFind: () => false,
+        });
+        const unregisterHighlights = registerBotHighlightsVimBridge({
+          hasHighlights: () => highlightsRef.current.length > 0,
+          stepOlder: () => {
+            const ordered = orderBotHighlightsNewestFirst(highlightsRef.current);
+            const decision = computeOlderHighlightStep(ordered, activeIdRef.current);
+            if (decision.kind !== "highlight") return false;
+            activeIdRef.current = decision.highlight.id;
+            queueMicrotask(() =>
+              notifyVimHighlightLanded(decision.highlight.messageId, decision.highlight.id),
+            );
+            return true;
+          },
+          stepNewer: () => {
+            const ordered = orderBotHighlightsNewestFirst(highlightsRef.current);
+            const decision = computeNewerHighlightStep(ordered, activeIdRef.current);
+            if (decision.kind === "none") return false;
+            if (decision.kind === "bottom") {
+              activeIdRef.current = null;
+              bottomJumps += 1;
+              queueMicrotask(() => notifyVimHighlightBottomLanded());
+              return true;
+            }
+            activeIdRef.current = decision.highlight.id;
+            queueMicrotask(() =>
+              notifyVimHighlightLanded(decision.highlight.messageId, decision.highlight.id),
+            );
+            return true;
+          },
+          dismissHighlight: (highlightId) => {
+            dismissed.push(highlightId);
+            if (activeIdRef.current === highlightId) activeIdRef.current = null;
+            setHighlights((current) => current.filter((h) => h.id !== highlightId));
+          },
+        });
         return () => {
+          unregisterHighlights();
+          unregisterChat();
           unregisterTimeline();
         };
       }, []);
+
+      const openIds = new Set(highlights.map((h) => h.id));
 
       return (
         <div className="flex h-dvh w-full flex-col">
@@ -542,142 +583,127 @@ describe("Vim Mode browser workflow", () => {
                 data-workspace-focus-default=""
               >
                 <div
-                  data-timeline-row-id="row-existing"
+                  data-timeline-row-id="msg-h1"
                   data-timeline-row-kind="message"
-                  data-message-id="msg-existing"
+                  data-message-id="msg-h1"
                   data-message-role="assistant"
                 >
-                  <p>Existing timeline summary.</p>
-                </div>
-                {revealed.map((item) => (
                   <div
-                    key={item.id}
-                    data-timeline-row-id={`triage-card:${item.id}`}
-                    data-timeline-row-kind="message"
-                    data-message-id={`triage-card:${item.id}`}
-                    data-message-role="assistant"
+                    data-assistant-citation-source={MessageId.make("msg-h1")}
+                    data-assistant-citation-environment={TEST_THREAD_REF.environmentId}
+                    data-assistant-citation-thread={TEST_THREAD_REF.threadId}
                   >
-                    <section data-triage-item-id={item.id}>
-                      <p>{item.title}</p>
-                    </section>
+                    <p>Routine check 1.</p>
+                    {openIds.has("msg-h1#0") ? (
+                      <div
+                        data-bot-highlight-id="msg-h1#0"
+                        data-bot-highlight-active="true"
+                        className="bot-highlight-block"
+                      >
+                        <p>Approve overnight PR #42 merge?</p>
+                      </div>
+                    ) : (
+                      <p>Approve overnight PR #42 merge?</p>
+                    )}
                   </div>
-                ))}
+                </div>
+                <div
+                  data-timeline-row-id="msg-h2"
+                  data-timeline-row-kind="message"
+                  data-message-id="msg-h2"
+                  data-message-role="assistant"
+                >
+                  <div
+                    data-assistant-citation-source={MessageId.make("msg-h2")}
+                    data-assistant-citation-environment={TEST_THREAD_REF.environmentId}
+                    data-assistant-citation-thread={TEST_THREAD_REF.threadId}
+                  >
+                    <p>Routine check 2.</p>
+                    {openIds.has("msg-h2#0") ? (
+                      <div
+                        data-bot-highlight-id="msg-h2#0"
+                        data-bot-highlight-active="true"
+                        className="bot-highlight-block"
+                      >
+                        <p>Confirm staging secret rotation.</p>
+                      </div>
+                    ) : (
+                      <p>Confirm staging secret rotation.</p>
+                    )}
+                    <p>Trailing routine note.</p>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-
-          <div data-workspace-area="composer" className="relative border-t p-3">
-            <BotTriageUpNext
-              threadRef={TEST_THREAD_REF}
-              bot={bot}
-              canOperate
-              onOpenItem={handleOpenItem}
-            />
+          <div data-workspace-area="composer" className="border-t p-2">
+            <textarea ref={composerRef} data-testid="composer-editor" aria-label="Reply" />
           </div>
           <VimModeHost />
         </div>
       );
     }
 
-    await using screen = await render(<BotTriageVimHarness />, { router: false });
-    expect(screen.container.querySelector("[data-vim-status-strip]")).toBeNull();
+    await using screen = await render(<BotHighlightsVimHarness />, { router: false });
     expect(getVimRuntimeStore().get().mode).toBe("normal");
     expect(getVimRuntimeStore().get().pane).toBe("timeline");
 
-    // Wait for initial cursor on the last timeline block, then step further down (`t`) into Up-Next cards.
+    // Wait for initial cursor on the trailing block.
     await vi.waitFor(() => {
       expect(
         screen.container.querySelector<HTMLElement>('[data-vim-cursor="true"]')?.textContent,
-      ).toContain("Existing timeline summary.");
+      ).toContain("Trailing routine note.");
     });
 
-    await userEvent.keyboard("t");
+    // `[h` steps up to the newest highlight (`msg-h2#0`) and lands cursor directly on it.
+    await userEvent.keyboard("[[h");
     await vi.waitFor(() => {
-      expect(
-        screen.container.querySelector('[data-testid="bot-triage-waiting-list"]'),
-      ).not.toBeNull();
-      expect(
-        screen.container.querySelector<HTMLElement>('[data-triage-row-active="true"]')?.textContent,
-      ).toContain("Urgent PR review needed");
-      expect(screen.container.querySelector('[data-vim-cursor="true"]')).toBeNull();
-    });
-
-    // Stepping down (`t` / `j`) moves to the second card; stepping back up (`n` / `k`) returns to card 0.
-    await userEvent.keyboard("t");
-    await vi.waitFor(() => {
-      expect(
-        screen.container.querySelector<HTMLElement>('[data-triage-row-active="true"]')?.textContent,
-      ).toContain("Nightly benchmark summary");
-    });
-
-    await userEvent.keyboard("n");
-    await vi.waitFor(() => {
-      expect(
-        screen.container.querySelector<HTMLElement>('[data-triage-row-active="true"]')?.textContent,
-      ).toContain("Urgent PR review needed");
-    });
-
-    // Pressing up (`n` / `k`) while on the first waiting card closes Peek and lands back on the last timeline block.
-    await userEvent.keyboard("n");
-    await vi.waitFor(() => {
-      expect(screen.container.querySelector('[data-testid="bot-triage-waiting-list"]')).toBeNull();
-      expect(getVimRuntimeStore().get().mode).toBe("normal");
-      expect(getVimRuntimeStore().get().pane).toBe("timeline");
       expect(
         screen.container.querySelector<HTMLElement>('[data-vim-cursor="true"]')?.textContent,
-      ).toContain("Existing timeline summary.");
+      ).toContain("Confirm staging secret rotation.");
     });
 
-    // Open Up-Next Peek with `g p` -> waiting list opens, stays in timeline pane, row 0 active.
-    await userEvent.keyboard("gp");
+    // `[h` again steps up to the older highlight (`msg-h1#0`).
+    await userEvent.keyboard("[[h");
     await vi.waitFor(() => {
       expect(
-        screen.container.querySelector('[data-testid="bot-triage-waiting-list"]'),
-      ).not.toBeNull();
-      expect(
-        screen.container.querySelector<HTMLElement>('[data-triage-row-active="true"]')?.textContent,
-      ).toContain("Urgent PR review needed");
-      expect(getVimRuntimeStore().get().pane).toBe("timeline");
+        screen.container.querySelector<HTMLElement>('[data-vim-cursor="true"]')?.textContent,
+      ).toContain("Approve overnight PR #42 merge?");
     });
 
-    // Move down with `j`, back up with `k`, and Escape closes Peek cleanly in Normal timeline mode.
-    await userEvent.keyboard("j");
+    // Pressing `c` immediately cites the highlighted line at the cursor and enters Insert mode.
+    await userEvent.keyboard("c");
     await vi.waitFor(() => {
-      expect(
-        screen.container.querySelector<HTMLElement>('[data-triage-row-active="true"]')?.textContent,
-      ).toContain("Nightly benchmark summary");
-    });
-    await userEvent.keyboard("k");
-    await vi.waitFor(() => {
-      expect(
-        screen.container.querySelector<HTMLElement>('[data-triage-row-active="true"]')?.textContent,
-      ).toContain("Urgent PR review needed");
+      expect(cited.at(-1)?.text).toContain("Approve overnight PR #42 merge?");
     });
 
+    // Return to Normal timeline mode, then `]h` steps back down to the newer highlight (`msg-h2#0`).
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => {
-      expect(screen.container.querySelector('[data-testid="bot-triage-waiting-list"]')).toBeNull();
       expect(getVimRuntimeStore().get().mode).toBe("normal");
       expect(getVimRuntimeStore().get().pane).toBe("timeline");
     });
-
-    // Reopen with `g p`, move to second waiting item with `t`, press Enter to open it into the feed.
-    await userEvent.keyboard("gpt{Enter}");
+    await userEvent.keyboard("]h");
     await vi.waitFor(() => {
-      expect(openedIds).toEqual(["triage-2"]);
-      expect(screen.container.querySelector('[data-testid="bot-triage-waiting-list"]')).toBeNull();
       expect(
         screen.container.querySelector<HTMLElement>('[data-vim-cursor="true"]')?.textContent,
-      ).toContain("Nightly benchmark summary");
+      ).toContain("Confirm staging secret rotation.");
     });
 
-    // `g n` directly opens the remaining next waiting item and moves cursor onto its revealed section.
-    await userEvent.keyboard("gn");
+    // `dh` clears the highlight under the cursor.
+    await userEvent.keyboard("dh");
     await vi.waitFor(() => {
-      expect(openedIds).toEqual(["triage-2", "triage-1"]);
+      expect(dismissed).toEqual(["msg-h2#0"]);
+      expect(screen.container.querySelector('[data-bot-highlight-id="msg-h2#0"]')).toBeNull();
+    });
+
+    // `]h` from unstepped returns to bottom and moves Vim cursor back to the trailing block.
+    await userEvent.keyboard("]h");
+    await vi.waitFor(() => {
+      expect(bottomJumps).toBe(1);
       expect(
         screen.container.querySelector<HTMLElement>('[data-vim-cursor="true"]')?.textContent,
-      ).toContain("Urgent PR review needed");
+      ).toContain("Trailing routine note.");
     });
   });
 });

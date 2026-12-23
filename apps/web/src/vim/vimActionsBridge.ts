@@ -41,29 +41,31 @@ export interface SidebarVimBridge {
   readonly ensureOpen: () => void;
 }
 
-export interface BotTriageVimBridge {
-  readonly isAvailable: () => boolean;
-  readonly isPeekOpen: () => boolean;
-  readonly openPeek: () => void;
-  readonly togglePeek: () => void;
-  readonly openNext: () => void;
-  readonly closePeek: () => void;
+export interface BotHighlightsVimBridge {
+  readonly hasHighlights: () => boolean;
+  readonly stepOlder: () => boolean;
+  readonly stepNewer: () => boolean;
+  readonly dismissHighlight: (highlightId: string) => void;
 }
 
-export interface VimTriageOpenedTarget {
-  readonly rowId: string;
-  readonly sectionId?: string | undefined;
-}
+export type VimHighlightLandedTarget =
+  | {
+      readonly kind: "highlight";
+      readonly rowId: string;
+      readonly highlightId: string;
+    }
+  | {
+      readonly kind: "bottom";
+    };
 
 interface WindowVimBridges {
   chat: ChatVimBridge | null;
   timeline: TimelineVimBridge | null;
   threadFind: ThreadFindVimBridge | null;
   sidebar: SidebarVimBridge | null;
-  botTriage: BotTriageVimBridge | null;
+  botHighlights: BotHighlightsVimBridge | null;
   readonly timelineListeners: Set<() => void>;
-  readonly triageOpenedListeners: Set<(target: VimTriageOpenedTarget) => void>;
-  readonly triageStepUpListeners: Set<() => void>;
+  readonly highlightLandedListeners: Set<(target: VimHighlightLandedTarget) => void>;
 }
 
 const FALLBACK_WINDOW_KEY = {} as Window;
@@ -78,10 +80,9 @@ function windowBridges(view?: Window): WindowVimBridges {
     timeline: null,
     threadFind: null,
     sidebar: null,
-    botTriage: null,
+    botHighlights: null,
     timelineListeners: new Set(),
-    triageOpenedListeners: new Set(),
-    triageStepUpListeners: new Set(),
+    highlightLandedListeners: new Set(),
   };
   bridgesByWindow.set(key, created);
   return created;
@@ -99,31 +100,24 @@ export function subscribeTimelineBridgeChange(listener: () => void, view?: Windo
   };
 }
 
-export function notifyVimTriageItemOpened(rowId: string, sectionId?: string, view?: Window): void {
-  const target: VimTriageOpenedTarget = sectionId === undefined ? { rowId } : { rowId, sectionId };
-  for (const listener of windowBridges(view).triageOpenedListeners) listener(target);
+export function notifyVimHighlightLanded(rowId: string, highlightId: string, view?: Window): void {
+  const target: VimHighlightLandedTarget = { kind: "highlight", rowId, highlightId };
+  for (const listener of windowBridges(view).highlightLandedListeners) listener(target);
 }
 
-export function subscribeVimTriageItemOpened(
-  listener: (target: VimTriageOpenedTarget) => void,
+export function notifyVimHighlightBottomLanded(view?: Window): void {
+  const target: VimHighlightLandedTarget = { kind: "bottom" };
+  for (const listener of windowBridges(view).highlightLandedListeners) listener(target);
+}
+
+export function subscribeVimHighlightLanded(
+  listener: (target: VimHighlightLandedTarget) => void,
   view?: Window,
 ): () => void {
   const bridges = windowBridges(view);
-  bridges.triageOpenedListeners.add(listener);
+  bridges.highlightLandedListeners.add(listener);
   return () => {
-    bridges.triageOpenedListeners.delete(listener);
-  };
-}
-
-export function notifyVimTriageStepUp(view?: Window): void {
-  for (const listener of windowBridges(view).triageStepUpListeners) listener();
-}
-
-export function subscribeVimTriageStepUp(listener: () => void, view?: Window): () => void {
-  const bridges = windowBridges(view);
-  bridges.triageStepUpListeners.add(listener);
-  return () => {
-    bridges.triageStepUpListeners.delete(listener);
+    bridges.highlightLandedListeners.delete(listener);
   };
 }
 
@@ -182,14 +176,17 @@ export function getSidebarVimBridge(view?: Window): SidebarVimBridge | null {
   return windowBridges(view).sidebar;
 }
 
-export function registerBotTriageVimBridge(bridge: BotTriageVimBridge, view?: Window): () => void {
+export function registerBotHighlightsVimBridge(
+  bridge: BotHighlightsVimBridge,
+  view?: Window,
+): () => void {
   const bridges = windowBridges(view);
-  bridges.botTriage = bridge;
+  bridges.botHighlights = bridge;
   return () => {
-    if (bridges.botTriage === bridge) bridges.botTriage = null;
+    if (bridges.botHighlights === bridge) bridges.botHighlights = null;
   };
 }
 
-export function getBotTriageVimBridge(view?: Window): BotTriageVimBridge | null {
-  return windowBridges(view).botTriage;
+export function getBotHighlightsVimBridge(view?: Window): BotHighlightsVimBridge | null {
+  return windowBridges(view).botHighlights;
 }

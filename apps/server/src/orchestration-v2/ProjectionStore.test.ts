@@ -15597,7 +15597,25 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
                 subscription: { kind: "none" },
                 watchedThreadIds: [],
                 ignoredThreadIds: [],
-                triageQueueEnabled: true,
+                highlights: [
+                  {
+                    id: "msg-btp-open#0",
+                    messageId: MessageId.make("msg-btp-open"),
+                    runId: normalRunId,
+                    index: 0,
+                    snippet: "Merge PR #12?",
+                    createdAt: now,
+                  },
+                  {
+                    id: "msg-btp-done#0",
+                    messageId: MessageId.make("msg-btp-done"),
+                    runId: normalRunId,
+                    index: 0,
+                    snippet: "Old resolved highlight",
+                    createdAt: now,
+                    resolvedAt: now,
+                  },
+                ],
               },
               createdBy: "user",
               creationSource: "web",
@@ -15909,10 +15927,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           triageCardBoundaryPlan.join("\n"),
         );
 
-        // Thread shell subtracts suppressed wakes from visibleItemCount and omits triageItems previews.
+        // Thread shell subtracts suppressed wakes from visibleItemCount and keeps only open highlights.
         const shell = yield* store.getThreadShell(threadId);
         assert.equal(shell?.visibleItemCount, 3);
-        assert.equal(shell?.bot?.triageItems, undefined);
+        assert.deepEqual(
+          shell?.bot?.highlights?.map((highlight) => highlight.id),
+          ["msg-btp-open#0"],
+        );
       }),
   );
 });

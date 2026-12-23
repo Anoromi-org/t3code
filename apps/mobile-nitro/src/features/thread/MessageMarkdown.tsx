@@ -25,6 +25,7 @@ import {
   workspaceLinkLookupQuery,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { renderCodexInlineDirectivesAsMarkdown } from "@t3tools/shared/codexMarkdownDirectives";
+import { stripBotMarkers } from "@t3tools/shared/botHighlights";
 import { resolveMarkdownLinkPath, resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import {
@@ -985,7 +986,10 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     },
     [mentionTarget, openLink, navigation, threadRef],
   );
-  const text = useMemo(() => renderCodexInlineDirectivesAsMarkdown(props.text), [props.text]);
+  const text = useMemo(
+    () => renderCodexInlineDirectivesAsMarkdown(stripBotMarkers(props.text)),
+    [props.text],
+  );
 
   const mediaContext = useMemo<MessageImageContext>(
     () => ({

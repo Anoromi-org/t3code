@@ -532,10 +532,10 @@ import { BellOffIcon } from "lucide-react";
 import { environmentThreadShells } from "../state/threads";
 import { buildManagingBotMap } from "../lib/botWatchers";
 import { useBotDialogStore } from "../botDialogStore";
-import { showBotPinsPanel } from "./chat/botPinJumpStore";
+import { openBotHighlights } from "@t3tools/shared/botHighlights";
+import { showBotHighlightsPanel } from "./chat/botHighlightStore";
+import { useBotHighlightsVimBridge } from "./chat/useBotHighlightsVimBridge";
 import { Button } from "./ui/button";
-import { botTriageFeedFilter } from "@t3tools/shared/botTriage";
-import { BotTriageUpNext } from "./chat/BotTriageQueue";
 import { revealThreadPopout } from "~/threadPopoutStore";
 import { collectBlockedWatchedThreads, type BlockedWatchedThread } from "../lib/botWatchers";
 import {
@@ -2443,9 +2443,9 @@ export default function ChatView(props: ChatViewProps) {
       useBotDialogStore.getState().openBotConfig(activeThreadRef);
     }
   });
-  const handleShowBotPinsStable = useStableCallback(() => {
+  const handleShowBotHighlightsStable = useStableCallback(() => {
     if (activeThreadRef !== null) {
-      showBotPinsPanel(activeThreadRef, threadPanelPresentation);
+      showBotHighlightsPanel(activeThreadRef, threadPanelPresentation);
     }
   });
   const handleRequestedGitActionStable = useStableCallback((requestId: string) => {
@@ -3288,16 +3288,17 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
-  // Full `triageItems` live on the thread detail projection, not on shell rows.
   const activeBotConfig = serverProjection?.thread.bot ?? activeThreadShell?.bot;
-  const botTriageFeed = isServerThread
-    ? botTriageFeedFilter(
-        activeBotConfig,
-        serverProjection === null
-          ? null
-          : { runs: serverProjection.runs, visibleTurnItems: serverConversationRows },
-      )
-    : null;
+  const openBotHighlightIds = (() => {
+    if (!isServerThread || activeBotConfig === undefined) return null;
+    return new Set(openBotHighlights(activeBotConfig).map((highlight) => highlight.id));
+  })();
+  useBotHighlightsVimBridge({
+    threadRef: activeThreadRef,
+    bot: isServerThread ? activeBotConfig : undefined,
+    canOperate: canOperateThread,
+    active: !embedded && !backgroundThread && !isDraftHeroState,
+  });
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const fallbackSelection = draftFallback?.selection;
@@ -4607,7 +4608,7 @@ export default function ChatView(props: ChatViewProps) {
               originThreadId={originRef?.threadId}
               activeThreadBot={activeThreadShell?.bot ?? null}
               onConfigureBot={handleConfigureBotStable}
-              onShowBotPins={handleShowBotPinsStable}
+              onShowBotHighlights={handleShowBotHighlightsStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
@@ -4694,8 +4695,7 @@ export default function ChatView(props: ChatViewProps) {
                     ? { onAskAssistantTextInSideChat: askInSideChatStable }
                     : {})}
                   onReplyToResponse={replyToResponseStable}
-                  botTriageWaitingItemIds={botTriageFeed?.waitingItemIds ?? null}
-                  hiddenRunIds={botTriageFeed?.hiddenRunIds ?? null}
+                  openBotHighlightIds={openBotHighlightIds}
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
                     : {})}
@@ -4860,18 +4860,6 @@ export default function ChatView(props: ChatViewProps) {
                       onOpenThread={onOpenRelatedThreadStable}
                     />
                     <div className="relative">
-                      {botTriageFeed !== null &&
-                      activeThreadRef !== null &&
-                      activeBotConfig !== undefined &&
-                      !isDraftHeroState ? (
-                        <BotTriageUpNext
-                          key={activeThreadKey}
-                          threadRef={activeThreadRef}
-                          bot={activeBotConfig}
-                          canOperate={canOperateThread}
-                          active={!embedded && !backgroundThread}
-                        />
-                      ) : null}
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}

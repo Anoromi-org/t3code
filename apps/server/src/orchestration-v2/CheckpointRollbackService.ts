@@ -34,6 +34,7 @@ import {
   isCheckpointRestoreIsolated,
   SHARED_WORKSPACE_RESTORE_MESSAGE,
 } from "./CheckpointRestoreSafety.ts";
+import { pruneRolledBackBotHighlights } from "./botHighlights.ts";
 import { CheckpointRestoreError, CheckpointServiceV2 } from "./CheckpointService.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -568,68 +569,26 @@ export const layer: Layer.Layer<
             );
           const events: Array<OrchestrationV2DomainEvent> = [];
           // First, so a client that sees the runs rolled back already knows what was left
-          // and any waiting bot triage items from rolled-back runs are pruned atomically.
+          // and any bot highlights from rolled-back runs are pruned atomically.
           const rolledBackRunIds = new Set(runsToRollback.map((run) => run.id));
           const needsRollbackUnrestored = input.requestId !== undefined && unrestorable.length > 0;
           if (needsRollbackUnrestored || rolledBackRunIds.size > 0) {
             const thread = freshContext.thread;
             const currentBot = thread.bot;
-            const prunedTriageItems =
-              currentBot?.triageItems === undefined
-                ? undefined
-                : currentBot.triageItems.filter(
-                    (item) => item.runId === undefined || !rolledBackRunIds.has(item.runId),
-                  );
-            const triageItemsChanged =
-              currentBot?.triageItems !== undefined &&
-              prunedTriageItems !== undefined &&
-              prunedTriageItems.length !== currentBot.triageItems.length;
-            const triageLastRunRolledBack =
-              currentBot?.triageLastRunId !== undefined &&
-              rolledBackRunIds.has(currentBot.triageLastRunId);
-            if (needsRollbackUnrestored || triageItemsChanged || triageLastRunRolledBack) {
-              let nextTriageLastRunId = triageLastRunRolledBack
-                ? undefined
-                : currentBot?.triageLastRunId;
-              if (triageLastRunRolledBack) {
-                const { runs } = yield* projections.getThreadRecords(input.threadId, ["runs"]);
-                const remainingItemRunIds = new Set(
-                  (prunedTriageItems ?? []).flatMap((item) =>
-                    item.runId === undefined ? [] : [item.runId],
-                  ),
-                );
-                let bestOrdinal = -1;
-                for (const candidate of runs) {
-                  if (candidate.status === "rolled_back" || rolledBackRunIds.has(candidate.id)) {
-                    continue;
-                  }
-                  if (
-                    candidate.triageSuppressed === true ||
-                    remainingItemRunIds.has(candidate.id)
-                  ) {
-                    if (candidate.ordinal > bestOrdinal) {
-                      bestOrdinal = candidate.ordinal;
-                      nextTriageLastRunId = candidate.id;
-                    }
-                  }
-                }
-              }
+            const prunedHighlights = pruneRolledBackBotHighlights(
+              currentBot?.highlights,
+              rolledBackRunIds,
+            );
+            if (needsRollbackUnrestored || prunedHighlights.changed) {
               const nextBot =
-                currentBot === undefined || (!triageItemsChanged && !triageLastRunRolledBack)
+                currentBot === undefined || !prunedHighlights.changed
                   ? currentBot
                   : (() => {
-                      const {
-                        triageLastRunId: _previousLastRunId,
-                        triageItems: _previousItems,
-                        ...restBot
-                      } = currentBot;
+                      const { highlights: _previousHighlights, ...restBot } = currentBot;
                       return {
                         ...restBot,
-                        ...(nextTriageLastRunId === undefined
-                          ? {}
-                          : { triageLastRunId: nextTriageLastRunId }),
-                        ...(prunedTriageItems !== undefined && prunedTriageItems.length > 0
-                          ? { triageItems: prunedTriageItems }
+                        ...(prunedHighlights.highlights.length > 0
+                          ? { highlights: [...prunedHighlights.highlights] }
                           : {}),
                       };
                     })();

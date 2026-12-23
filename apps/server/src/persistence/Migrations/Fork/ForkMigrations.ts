@@ -19,6 +19,7 @@ import {
 import { ensureBotTriageIndexes } from "./BotTriageIndexes.ts";
 import { ensureProjectionProjectsHidden } from "./ProjectionProjectsHidden.ts";
 import { seedAttachmentCleanupCursor } from "./SeedAttachmentCleanupCursor.ts";
+import { unsuppressWaitingBotTriageRuns } from "./UnsuppressWaitingBotTriageRuns.ts";
 
 type MigrationEffect = Effect.Effect<
   unknown,
@@ -39,6 +40,7 @@ const forkMigrationEntries: ReadonlyArray<readonly [key: number, name: string, M
   [3, "SeedAttachmentCleanupCursor", seedAttachmentCleanupCursor],
   [4, "ProjectionProjectsHidden", ensureProjectionProjectsHidden],
   [5, "BotTriageIndexes", ensureBotTriageIndexes],
+  [6, "UnsuppressWaitingBotTriageRuns", unsuppressWaitingBotTriageRuns],
 ];
 
 /** Fork ledger names whose presence proves `ForkSchemaBaseline` already ran. */

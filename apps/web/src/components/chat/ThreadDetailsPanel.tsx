@@ -29,7 +29,7 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
-import { ThreadDetailsBotPins } from "./ThreadDetailsBotPins";
+import { ThreadDetailsBotHighlights } from "./ThreadDetailsBotHighlights";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import {
@@ -241,7 +241,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           pins:
             !props.draftId && visible.pins ? (
-              <ThreadDetailsBotPins environmentId={props.environmentId} threadId={props.threadId} />
+              <ThreadDetailsBotHighlights
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+              />
             ) : null,
           environment: show.environment ? (
             <BranchToolbar

@@ -38,7 +38,10 @@ function harness() {
   const notify = vi.fn();
   const gate = createThreadNotificationGate<string>(notify);
   let prior: ThreadNotificationObservation | undefined;
-  const observe = (next: ThreadNotificationObservation, options = visible) => {
+  const observe = (
+    next: ThreadNotificationObservation,
+    options: Parameters<typeof gate.observe>[3] = visible,
+  ) => {
     gate.observe("thread", prior, next, options);
     prior = next;
   };
@@ -161,6 +164,74 @@ describe("createThreadNotificationGate", () => {
     expect(notify.mock.calls).toEqual([
       ["thread", "input"],
       ["thread", "completion"],
+    ]);
+  });
+
+  it("keeps routine unhighlighted bot completions silent and notifies once per unseen bot highlight", () => {
+    const { notify, observe } = harness();
+    const botWorking: ThreadNotificationObservation = {
+      ...working,
+      isBot: true,
+      openHighlightIds: [],
+    };
+    // Initial snapshot with an existing highlight must not notify on connect/reconnect.
+    observe({
+      ...completed(1),
+      isBot: true,
+      openHighlightIds: ["msg-0#0"],
+    });
+    expect(notify).not.toHaveBeenCalled();
+
+    // Routine unhighlighted bot wake completion stays silent.
+    observe({ ...botWorking, backgroundWake: true, openHighlightIds: ["msg-0#0"] });
+    observe({
+      ...woke(2),
+      isBot: true,
+      openHighlightIds: ["msg-0#0"],
+    });
+    expect(notify).not.toHaveBeenCalled();
+
+    // New highlight triggers exactly one "highlight" notification even across repeated snapshots.
+    observe({
+      ...woke(3),
+      isBot: true,
+      openHighlightIds: ["msg-0#0", "msg-3#0"],
+    });
+    observe({
+      ...woke(3),
+      isBot: true,
+      openHighlightIds: ["msg-0#0", "msg-3#0"],
+    });
+    expect(notify.mock.calls).toEqual([["thread", "highlight"]]);
+
+    // Clearing a highlight does not trigger a notification.
+    observe({
+      ...woke(3),
+      isBot: true,
+      openHighlightIds: ["msg-0#0"],
+    });
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    // Muted or archived bot threads suppress highlight notifications.
+    observe(
+      { ...woke(4), isBot: true, openHighlightIds: ["msg-0#0", "msg-4#0"] },
+      { ...visible, muted: true },
+    );
+    observe(
+      { ...woke(5), isBot: true, openHighlightIds: ["msg-0#0", "msg-4#0", "msg-5#0"] },
+      { ...visible, archived: true },
+    );
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    // Another visible new highlight notifies again.
+    observe({
+      ...woke(6),
+      isBot: true,
+      openHighlightIds: ["msg-0#0", "msg-6#0"],
+    });
+    expect(notify.mock.calls).toEqual([
+      ["thread", "highlight"],
+      ["thread", "highlight"],
     ]);
   });
 });

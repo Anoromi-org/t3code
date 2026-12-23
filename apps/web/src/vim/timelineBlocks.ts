@@ -27,7 +27,7 @@ export interface TimelineBlock {
   readonly rowKind: string;
   readonly messageId: string | null;
   readonly messageRole: string | null;
-  readonly triageItemId: string | null;
+  readonly highlightId: string | null;
   readonly kind: TimelineBlockKind;
   /** Element that receives the visual cursor / line-selection styling. */
   readonly element: HTMLElement;
@@ -156,13 +156,13 @@ function collectMessageBlocks(
   const blocks: TimelineBlock[] = [];
   const claimedCodeBlocks = new Set<HTMLElement>();
   const sectionCounts = new Map<string, number>();
-  const resolveTriageBucket = (element: HTMLElement) => {
-    const triageItemId =
-      element.closest<HTMLElement>("[data-triage-item-id]")?.dataset.triageItemId ?? null;
-    const bucket = triageItemId ? `${rowId}:triage:${triageItemId}` : rowId;
+  const resolveHighlightBucket = (element: HTMLElement) => {
+    const highlightId =
+      element.closest<HTMLElement>("[data-bot-highlight-id]")?.dataset.botHighlightId ?? null;
+    const bucket = highlightId ? `${rowId}:highlight:${highlightId}` : rowId;
     const count = sectionCounts.get(bucket) ?? 0;
     sectionCounts.set(bucket, count + 1);
-    return { triageItemId, key: `${bucket}:${count}` };
+    return { highlightId, key: `${bucket}:${count}` };
   };
 
   for (const candidate of candidates) {
@@ -177,14 +177,14 @@ function collectMessageBlocks(
         codeWrapper.querySelector<HTMLElement>("pre") ??
         codeWrapper.querySelector<HTMLElement>("code") ??
         codeWrapper;
-      const { triageItemId, key } = resolveTriageBucket(codeWrapper);
+      const { highlightId, key } = resolveHighlightBucket(codeWrapper);
       blocks.push({
         key,
         rowId,
         rowKind,
         messageId,
         messageRole,
-        triageItemId,
+        highlightId,
         kind: "code",
         element: codeWrapper,
         textElement: codeBody,
@@ -206,14 +206,14 @@ function collectMessageBlocks(
       .trim();
     if (text.length === 0) continue;
 
-    const { triageItemId, key } = resolveTriageBucket(candidate);
+    const { highlightId, key } = resolveHighlightBucket(candidate);
     blocks.push({
       key,
       rowId,
       rowKind,
       messageId,
       messageRole,
-      triageItemId,
+      highlightId,
       kind: isPre ? "code" : "text",
       element: candidate,
       textElement: candidate,
@@ -228,14 +228,14 @@ function collectMessageBlocks(
       .join("")
       .trim();
     if (fallbackText.length > 0) {
-      const { triageItemId, key } = resolveTriageBucket(searchRoot);
+      const { highlightId, key } = resolveHighlightBucket(searchRoot);
       blocks.push({
         key,
         rowId,
         rowKind,
         messageId,
         messageRole,
-        triageItemId,
+        highlightId,
         kind: "text",
         element: searchRoot,
         textElement: searchRoot,
@@ -280,7 +280,7 @@ export function discoverTimelineBlocks(viewport: HTMLElement): TimelineBlock[] {
         rowKind,
         messageId,
         messageRole,
-        triageItemId: null,
+        highlightId: null,
         kind: "fold",
         element: target,
         textElement: target,
@@ -303,7 +303,7 @@ export function discoverTimelineBlocks(viewport: HTMLElement): TimelineBlock[] {
       rowKind,
       messageId,
       messageRole,
-      triageItemId: null,
+      highlightId: null,
       kind: expandableButton ? "fold" : "other",
       element: rowElement,
       textElement: rowElement,

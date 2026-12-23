@@ -59,7 +59,6 @@ function isDetailsPaneVisible(doc: Document): boolean {
 
 function derivePaneFromElement(element: Element | null, fallback: VimPane): VimPane {
   if (!element) return fallback;
-  if (element.closest("[data-bot-triage-edge]")) return "timeline";
   if (element.closest('[data-workspace-area="composer"]')) return "composer";
   if (element.closest("[data-app-sidebar]")) return "sidebar";
   if (element.closest('[data-workspace-area="details"]')) return "details";

@@ -13,8 +13,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
+import { openBotHighlights } from "@t3tools/shared/botHighlights";
 import { ChevronDownIcon } from "lucide-react";
 import {
   memo,
@@ -55,7 +56,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { OrchestrationV2ThreadBotConfig } from "@t3tools/contracts/orchestrationV2";
-import { BotIcon, PinIcon, SlidersHorizontalIcon } from "lucide-react";
+import { BotIcon, SlidersHorizontalIcon } from "lucide-react";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -74,7 +75,7 @@ interface ChatHeaderProps {
   originThreadId?: ThreadId | undefined;
   activeThreadBot?: OrchestrationV2ThreadBotConfig | null | undefined;
   onConfigureBot?: (() => void) | undefined;
-  onShowBotPins?: (() => void) | undefined;
+  onShowBotHighlights?: (() => void) | undefined;
   rightPanelOpen: boolean;
   /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
   onNewThreadInProject?: (() => void) | undefined;
@@ -106,7 +107,7 @@ export const ChatHeader = memo(function ChatHeader({
   originThreadId,
   activeThreadBot,
   onConfigureBot,
-  onShowBotPins,
+  onShowBotHighlights,
   rightPanelOpen,
   onNewThreadInProject,
   onOpenProjectSettings,
@@ -517,21 +518,29 @@ export const ChatHeader = memo(function ChatHeader({
               </span>
             </Button>
           ) : null}
-          {activeThreadBot && onShowBotPins
+          {activeThreadBot && onShowBotHighlights
             ? (() => {
-                const pinCount = activeThreadBot.pins?.length ?? 0;
-                if (pinCount === 0) return null;
+                const highlightCount = openBotHighlights(activeThreadBot).length;
+                if (highlightCount === 0) return null;
+                const highlightLabel = gt`${plural(
+                  { count: highlightCount },
+                  {
+                    one: part`${{ count: highlightCount }} highlight`,
+                    other: part`${{ count: highlightCount }} highlights`,
+                  },
+                )}`;
                 return (
                   <Button
                     type="button"
                     size="xs"
                     variant="ghost-muted"
-                    onClick={onShowBotPins}
-                    data-testid="chat-header-bot-pins"
+                    onClick={onShowBotHighlights}
+                    aria-label={highlightLabel}
+                    data-testid="chat-header-bot-highlights"
                     className="ml-0.5 shrink-0"
                   >
-                    <PinIcon aria-hidden className="size-3.5" />
-                    <span>{gt`${{ count: pinCount }} pinned`}</span>
+                    <span aria-hidden className="h-3 w-0.5 shrink-0 rounded-full bg-warning" />
+                    <span className="tabular-nums">{highlightCount}</span>
                   </Button>
                 );
               })()

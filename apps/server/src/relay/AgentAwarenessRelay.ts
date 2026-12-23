@@ -1,6 +1,6 @@
 import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
-import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ThreadId, type EnvironmentId, type RunId } from "@t3tools/contracts/baseSchemas";
 import {
   effectiveThreadBot,
   isListedThreadLineage,
@@ -16,10 +16,12 @@ import {
 } from "@t3tools/contracts/relay";
 import {
   type SubagentRequestAwareness,
+  buildAgentAwarenessDeepLink,
   projectThreadAwarenessV2,
   subagentUserWait,
   turnItemCanChangeUserWait,
 } from "@t3tools/shared/agentAwareness";
+import { openBotHighlights } from "@t3tools/shared/botHighlights";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
@@ -171,10 +173,16 @@ function agentAwarenessPublishIdentity(
     return "null";
   }
   const { updatedAt: _updatedAt, ...meaningfulState } = state;
+  // For bot highlight completions, dedupe by latestRunId rather than snippet text so
+  // dismissing one highlight from a multi-highlight run never re-triggers a push alert.
+  const stableState =
+    state.phase === "completed" && state.headline === "Highlight"
+      ? { ...meaningfulState, detail: undefined }
+      : meaningfulState;
   // A publish pause can hide the running phase between two results, just as
   // a next request reads the same as the last one but is a new wait.
   const id = state.phase === "completed" || state.phase === "failed" ? latestRunId : waitRequestId;
-  return JSON.stringify(id === null ? meaningfulState : [meaningfulState, id]);
+  return JSON.stringify(id === null ? stableState : [stableState, id]);
 }
 
 const CLEARED_PUBLISH_IDENTITY = agentAwarenessPublishIdentity(null);
@@ -575,6 +583,24 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   const publishConfirmDeadlines = new Map<ThreadId, number>();
   // Threads whose confirmation holds a completion, so a thread that settles during the hold still alerts.
   const heldCompletions = new Set<ThreadId>();
+  // Newly extracted bot highlights that must still alert even if a follow-up wake queues or starts
+  // before the worker reads the thread shell.
+  const pendingBotHighlightByThread = new Map<
+    ThreadId,
+    { readonly runId: RunId; readonly snippet: string; readonly updatedAt: DateTime.Utc }
+  >();
+  const publishedBotHighlightRunIds = new Map<ThreadId, Set<RunId>>();
+  const markBotHighlightRunPublished = (threadId: ThreadId, runId: RunId) => {
+    let seen = publishedBotHighlightRunIds.get(threadId);
+    if (seen === undefined) {
+      seen = new Set();
+      publishedBotHighlightRunIds.set(threadId, seen);
+    }
+    seen.add(runId);
+    if (pendingBotHighlightByThread.get(threadId)?.runId === runId) {
+      pendingBotHighlightByThread.delete(threadId);
+    }
+  };
   let schedulePublishConfirm: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
   // Bumped when the link is forgotten, so nothing armed or in flight under it reaches the next.
   let linkGeneration = 0;
@@ -626,6 +652,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     cachedRelayClient = undefined;
     publishConfirmDeadlines.clear();
     heldCompletions.clear();
+    pendingBotHighlightByThread.clear();
+    publishedBotHighlightRunIds.clear();
     heartbeatDueByWorkingThread.clear();
     publishedWaitByThread.clear();
     yield* Ref.set(publishedStateByThreadRef, new Map());
@@ -769,6 +797,47 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
     });
+    const pendingHighlight = pendingBotHighlightByThread.get(threadId);
+    if (pendingHighlight !== undefined) {
+      const stillOpen =
+        Option.isSome(thread) &&
+        thread.value.settledOverride !== "settled" &&
+        openBotHighlights(thread.value.bot).some(
+          (highlight) => highlight.runId === pendingHighlight.runId,
+        );
+      if (!stillOpen) {
+        pendingBotHighlightByThread.delete(threadId);
+      } else if (
+        Option.isSome(project) &&
+        !(snapshot.state?.phase === "completed" && snapshot.state.headline === "Highlight")
+      ) {
+        const highlightState: RelayAgentActivityState = {
+          environmentId,
+          threadId,
+          projectTitle: project.value.title,
+          threadTitle: thread.value.title,
+          modelTitle: thread.value.modelSelection.model,
+          phase: "completed",
+          headline: "Highlight",
+          detail: pendingHighlight.snippet,
+          updatedAt: DateTime.formatIso(pendingHighlight.updatedAt),
+          deepLink: buildAgentAwarenessDeepLink({ environmentId, threadId }),
+        };
+        yield* publishState({
+          projectId: thread.value.projectId,
+          state: highlightState,
+          reason: "bot-highlight-completed",
+        }).pipe(withRelayClientTracing);
+        markBotHighlightRunPublished(threadId, pendingHighlight.runId);
+        yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
+          new Map(publishedStates).set(
+            threadId,
+            agentAwarenessPublishIdentity(highlightState, null, pendingHighlight.runId),
+          ),
+        );
+        if (snapshot.state === null) return;
+      }
+    }
     const publishIdentity = agentAwarenessPublishIdentity(
       snapshot.state,
       snapshot.waitRequestId,
@@ -804,8 +873,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     }
 
     // Confirm tombstones over live state to avoid removing active cards.
-    // Confirm completion: a run can end moments before its continuation starts, and the relay
-    // alerts on every move into completed.
+    // Confirm ordinary completions (a run can end moments before its continuation starts), but
+    // publish bot highlight completions at once so queued follow-up wakes cannot swallow them.
     const isTerminalOrRemoved =
       snapshot.state === null ||
       snapshot.state.phase === "completed" ||
@@ -817,7 +886,9 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       thread.value.lineage.sideChat === true &&
       thread.value.activeRunId !== null;
     const requiresConfirmation =
-      snapshot.state === null ? !sideChatResumed : snapshot.state.phase === "completed";
+      snapshot.state === null
+        ? !sideChatResumed
+        : snapshot.state.phase === "completed" && snapshot.state.headline !== "Highlight";
     if (isTerminalOrRemoved && relayMayHoldRow) yield* setPendingRemoval(threadId, true);
     if (requiresConfirmation) {
       if (snapshot.state?.phase === "completed") heldCompletions.add(threadId);
@@ -922,6 +993,14 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       state,
       reason: snapshot.reason,
     }).pipe(withRelayClientTracing);
+    if (
+      state !== null &&
+      state.phase === "completed" &&
+      state.headline === "Highlight" &&
+      threadShell?.latestRunId != null
+    ) {
+      markBotHighlightRunPublished(threadId, threadShell.latestRunId);
+    }
     if (state !== null && childWait !== null) {
       childWait.child.alert = { requestId: childWait.requestId, updatedAt: state.updatedAt };
     }
@@ -1262,16 +1341,35 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         Stream.runForEach(threads.streamReactorEvents("withTurnItems"), (event) => {
           if (event.type === "thread.bot-updated") {
             const bot = effectiveThreadBot(event.payload);
-            if (bot === undefined || bot.watchedThreadIds.length === 0) return Effect.void;
-            return Ref.get(publishedStateByThreadRef).pipe(
-              Effect.flatMap((publishedStates) => {
-                const liveWatched = bot.watchedThreadIds.filter((watchedId) =>
-                  hasLivePublishedState(publishedStates, watchedId),
-                );
-                return liveWatched.length === 0
-                  ? Effect.void
-                  : Effect.forEach(liveWatched, enqueueThreadPublish, { discard: true });
-              }),
+            const newestHighlight = openBotHighlights(bot).at(-1);
+            if (
+              newestHighlight?.runId !== undefined &&
+              event.payload.archivedAt === null &&
+              event.payload.settledOverride !== "settled" &&
+              DateTime.toEpochMillis(newestHighlight.createdAt) >= startedAt &&
+              !publishedBotHighlightRunIds.get(event.threadId)?.has(newestHighlight.runId)
+            ) {
+              pendingBotHighlightByThread.set(event.threadId, {
+                runId: newestHighlight.runId,
+                snippet: newestHighlight.snippet,
+                updatedAt: newestHighlight.createdAt,
+              });
+            }
+            const publishSelf = enqueueThreadPublish(event.threadId);
+            if (bot === undefined || bot.watchedThreadIds.length === 0) return publishSelf;
+            return publishSelf.pipe(
+              Effect.andThen(
+                Ref.get(publishedStateByThreadRef).pipe(
+                  Effect.flatMap((publishedStates) => {
+                    const liveWatched = bot.watchedThreadIds.filter((watchedId) =>
+                      hasLivePublishedState(publishedStates, watchedId),
+                    );
+                    return liveWatched.length === 0
+                      ? Effect.void
+                      : Effect.forEach(liveWatched, enqueueThreadPublish, { discard: true });
+                  }),
+                ),
+              ),
             );
           }
           const threadId = eventThreadId(event);

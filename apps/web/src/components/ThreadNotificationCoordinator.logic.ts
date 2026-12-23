@@ -3,7 +3,7 @@ import {
   type ThreadSnoozeShell,
 } from "@t3tools/client-runtime/state/thread-settled";
 
-export type ThreadNotificationKind = "input" | "completion";
+export type ThreadNotificationKind = "input" | "completion" | "highlight";
 
 export interface ThreadNotificationObservation {
   /** Status and request key, or status and run without a request, while the thread needs attention. */
@@ -16,6 +16,10 @@ export interface ThreadNotificationObservation {
   readonly completedAt: number | null;
   /** The latest run answers a background-work progress wake, like a Monitor line. */
   readonly backgroundWake: boolean;
+  /** True for domain-managing bot threads; routine unhighlighted completions stay silent. */
+  readonly isBot?: boolean;
+  /** Unresolved highlight ids currently on a bot thread; unseen ones trigger a highlight alert. */
+  readonly openHighlightIds?: ReadonlyArray<string>;
 }
 
 /** Matches the push relay's completion confirmation: a final wake can start right after a progress wake. */
@@ -63,6 +67,28 @@ export function createThreadNotificationGate<Key>(
   };
   // Attention keys with a request id seen since the thread last stopped needing attention.
   const attended = new Map<Key, Set<string>>();
+  // Bot highlight ids already seen or notified, so reconnects and dismissals never re-alert.
+  const seenHighlights = new Map<Key, Set<string>>();
+  const recordHighlights = (
+    key: Key,
+    ids: ReadonlyArray<string> | undefined,
+    suppressNotify: boolean,
+  ): boolean => {
+    if (ids === undefined || ids.length === 0) return false;
+    let seen = seenHighlights.get(key);
+    if (seen === undefined) {
+      seen = new Set<string>();
+      seenHighlights.set(key, seen);
+    }
+    let hasFresh = false;
+    for (const id of ids) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        if (!suppressNotify) hasFresh = true;
+      }
+    }
+    return hasFresh;
+  };
   const attend = (
     key: Key,
     prior: ThreadNotificationObservation | undefined,
@@ -102,10 +128,21 @@ export function createThreadNotificationGate<Key>(
       cancel(key);
       // The first sighting, archived or snoozed threads, and stopped or silent runs never notify completion.
       if (!prior || silenced) skip(key, next.completedAt);
+      const freshHighlight = recordHighlights(key, next.openHighlightIds, !prior || silenced);
       const fresh = attend(key, prior, next);
       if (!prior || options.archived || muted) return;
       if (fresh) {
         notify(key, "input");
+        return;
+      }
+      if (freshHighlight) {
+        skip(key, next.completedAt);
+        notify(key, "highlight");
+        return;
+      }
+      // Routine unhighlighted bot turns stay silent; bots alert via highlights or pending input.
+      if (next.isBot === true) {
+        skip(key, next.completedAt);
         return;
       }
       const at = next.completedAt;
@@ -129,11 +166,13 @@ export function createThreadNotificationGate<Key>(
       for (const key of handled.keys()) if (!keys.has(key)) handled.delete(key);
       for (const key of releases.keys()) if (!keys.has(key)) cancel(key);
       for (const key of attended.keys()) if (!keys.has(key)) attended.delete(key);
+      for (const key of seenHighlights.keys()) if (!keys.has(key)) seenHighlights.delete(key);
     },
     clear(): void {
       for (const key of releases.keys()) cancel(key);
       handled.clear();
       attended.clear();
+      seenHighlights.clear();
     },
   };
 }

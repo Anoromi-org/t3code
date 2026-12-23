@@ -11,6 +11,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { openBotHighlights } from "@t3tools/shared/botHighlights";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
@@ -66,6 +67,7 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
   readonly muted: boolean;
+  readonly latestHighlightSnippet: string | null;
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -290,19 +292,23 @@ export function startThreadNotifications(
         ? "off"
         : notificationMode;
     const title =
-      kind === "completion"
-        ? m(msg("Thread completed"))
-        : status === "approval"
-          ? m(msg("Approval needed"))
-          : status === "limited"
-            ? m(msg("Usage limit reached"))
-            : status === "failed"
-              ? m(msg("Thread failed"))
-              : status === "request"
-                ? m(msg("Guest request"))
-                : m(msg("Input needed"));
+      kind === "highlight"
+        ? m(msg`Highlight · ${{ title: thread.title }}`)
+        : kind === "completion"
+          ? m(msg("Thread completed"))
+          : status === "approval"
+            ? m(msg("Approval needed"))
+            : status === "limited"
+              ? m(msg("Usage limit reached"))
+              : status === "failed"
+                ? m(msg("Thread failed"))
+                : status === "request"
+                  ? m(msg("Guest request"))
+                  : m(msg("Input needed"));
+    const body =
+      kind === "highlight" ? (state.latestHighlightSnippet ?? thread.title) : thread.title;
     if (hasNotificationSound(mode)) {
-      void playNotificationSound(kind, () =>
+      void playNotificationSound(kind === "completion" ? "completion" : "input", () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
@@ -326,11 +332,13 @@ export function startThreadNotifications(
         onRemove: (): void => forgetToast(toastKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
-        description: thread.title,
+        description: body,
         data: {
           hideCopyButton: true,
           leadingIcon:
-            kind === "completion" ? (
+            kind === "highlight" ? (
+              <CircleAlertIcon aria-hidden className="size-4 text-warning-foreground" />
+            ) : kind === "completion" ? (
               <CircleCheckIcon aria-hidden className="size-4 text-success-foreground" />
             ) : status === "approval" ? (
               <ShieldQuestionIcon aria-hidden className="size-4 text-warning-foreground" />
@@ -365,12 +373,12 @@ export function startThreadNotifications(
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
       const notification = new Notification(title, {
-        body: thread.title,
+        body,
         // Closing the previous banner must not withdraw its replacement with the same native ID.
         tag: windows || macDesktop ? `${tag}-${(notificationSequence += 1)}` : tag,
         silent: true,
         // Windows drops clicks after a toast moves into Notification Center.
-        requireInteraction: kind === "completion" && windows,
+        requireInteraction: (kind === "completion" || kind === "highlight") && windows,
       });
       trackNotification(environmentId, thread, notification);
       notification.addEventListener("click", () => {
@@ -453,7 +461,8 @@ export function startThreadNotifications(
       const settled = completed && !monitorHoldsWakeCompletion(rawThread);
       const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");
       const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
-      const state = {
+      const openHighlights = openBotHighlights(rawThread.bot);
+      const state: NotificationState = {
         raw: rawThread,
         subagentRequest,
         thread,
@@ -464,6 +473,9 @@ export function startThreadNotifications(
         settled,
         completedAt: settled ? completedAt : null,
         backgroundWake: rawThread.latestRunBackgroundWake === true,
+        isBot: rawThread.bot !== undefined,
+        openHighlightIds: openHighlights.map((highlight) => highlight.id),
+        latestHighlightSnippet: openHighlights.at(-1)?.snippet ?? null,
       };
       next.set(thread.id, state);
       changed.push([prior, state]);

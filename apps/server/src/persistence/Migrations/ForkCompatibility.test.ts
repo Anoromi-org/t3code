@@ -2,9 +2,14 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ApplicationProjectCreatedPayload } from "@t3tools/contracts/applicationEvent";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2ThreadBotConfigJson } from "@t3tools/contracts/orchestrationV2";
+import * as Layer from "effect/Layer";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -159,6 +164,7 @@ it.effect("completes concurrent repair startup across two independent runtimes",
           ["fork", 3],
           ["fork", 4],
           ["fork", 5],
+          ["fork", 6],
         ]);
 
         const threadColumns = names(
@@ -253,6 +259,7 @@ freshDatabase("fork compatibility fresh database", (it) => {
         ["fork", 3],
         ["fork", 4],
         ["fork", 5],
+        ["fork", 6],
       ]);
       const freshProjectColumns = names(
         yield* sql<{ readonly name: string }>`PRAGMA table_info(projection_projects)`,
@@ -328,12 +335,13 @@ previousRebuildDatabase("fork compatibility previous rebuild", (it) => {
         name: "PullRequestFilesViewed",
       });
       // The historical RepairForkMigrationCompatibility row proves the baseline already ran.
-      assert.deepEqual((yield* forkLedger(sql)).slice(-5), [
+      assert.deepEqual((yield* forkLedger(sql)).slice(-6), [
         ["fork", 1],
         ["fork", 2],
         ["fork", 3],
         ["fork", 4],
         ["fork", 5],
+        ["fork", 6],
       ]);
 
       const threadColumns = names(
@@ -997,6 +1005,7 @@ it.effect.each(["canonical", "fork"] as const)(
               ["fork", 3],
               ["fork", 4],
               ["fork", 5],
+              ["fork", 6],
             ]
           : [
               ...[41, 42, 43, 44, 45, 46, 47, 48].map((key) => ["canonical-replay", key] as const),
@@ -1005,6 +1014,7 @@ it.effect.each(["canonical", "fork"] as const)(
               ["fork", 3],
               ["fork", 4],
               ["fork", 5],
+              ["fork", 6],
             ],
       );
       yield* assertCurrentSchema(sql);
@@ -1139,6 +1149,7 @@ it.effect("upgrades the live fork ledger (fork rows at 16–22 and 26–49)", ()
       ["fork", 3],
       ["fork", 4],
       ["fork", 5],
+      ["fork", 6],
     ]);
     assert.deepEqual(yield* readHyprnav(sql), hyprnavBefore);
     yield* assertCurrentSchema(sql);
@@ -1183,6 +1194,7 @@ it.effect("upgrades a fork-main database (canonical 1–47 plus V2 at 49)", () =
       ["fork", 3],
       ["fork", 4],
       ["fork", 5],
+      ["fork", 6],
     ]);
     // The V2 row proves the baseline ran, so saved Hyprnav overrides stay as written.
     assert.deepEqual(yield* readHyprnav(sql), hyprnavBefore);
@@ -1221,6 +1233,7 @@ it.effect.each([47, 53] as const)(
         ["fork", 3],
         ["fork", 4],
         ["fork", 5],
+        ["fork", 6],
       ]);
       yield* assertCurrentSchema(sql);
       assert.deepEqual(yield* runMigrations(), []);
@@ -1267,6 +1280,239 @@ it.effect("skips the attachment cleanup cursor once upstream drops the v1 projec
       ["fork", 3],
       ["fork", 4],
       ["fork", 5],
+      ["fork", 6],
     ]);
   }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect(
+  "preserves backward compatibility for legacy persisted bot pins and triage rows in statev2.sqlite",
+  () => {
+    const dbLayer = Layer.merge(
+      SqliteClient.layer({ filename: ":memory:" }),
+      NodeCrypto.layerDigest,
+    );
+    const projectionLayer = ProjectionStore.layer.pipe(Layer.provideMerge(dbLayer));
+    const decodeBotConfigJson = Schema.decodeUnknownSync(OrchestrationV2ThreadBotConfigJson);
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+
+      const legacyThreadId = ThreadId.make("thread:legacy-bot-compat");
+      const now = "2026-12-15T10:00:00.000Z";
+      const legacyThreadPayload = JSON.stringify({
+        id: legacyThreadId,
+        projectId: "project:legacy-bot",
+        title: "Legacy Bot Thread",
+        providerInstanceId: "codex",
+        modelSelection: { instanceId: "codex", model: "gpt-5" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        activeProviderThreadId: null,
+        branch: null,
+        worktreePath: null,
+        lineage: {
+          rootThreadId: legacyThreadId,
+          parentThreadId: null,
+          relationshipToParent: null,
+          sideChat: false,
+        },
+        forkedFrom: null,
+        lastVisitedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        pinnedAt: null,
+        pinOrderKey: null,
+        snoozedUntil: null,
+        snoozedAt: null,
+        autoSettleDisabledAt: null,
+        bot: {
+          instructions: "Watch overnight builds.",
+          subscription: { kind: "all_projects" },
+          watchedThreadIds: [],
+          ignoredThreadIds: [],
+          pins: [{ id: "p1", title: "Old pin", createdAt: now }],
+          nextPinSequence: 2,
+          triageQueueEnabled: true,
+          triageLastRunId: "run:legacy-1",
+          triageItems: [
+            {
+              id: "msg:legacy#0",
+              messageId: "msg:legacy",
+              sectionIndex: 0,
+              priority: "high",
+              title: "Old triage item",
+              excerpt: "Details",
+              status: "waiting",
+              createdAt: now,
+              updatedAt: now,
+            },
+          ],
+        },
+        createdBy: "user",
+        creationSource: "web",
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        deletedAt: null,
+      });
+
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode,
+          interaction_mode, active_provider_thread_id,
+          created_at, updated_at, archived_at, deleted_at, payload_json
+        ) VALUES (
+          ${legacyThreadId}, 'project:legacy-bot', 'Legacy Bot Thread', 'codex', 'full-access',
+          'default', NULL,
+          ${now}, ${now}, NULL, NULL, ${legacyThreadPayload}
+        )
+      `;
+
+      // Direct contract decode + ProjectionStoreV2 read + shell read all succeed cleanly.
+      const decodedBot = decodeBotConfigJson(JSON.parse(legacyThreadPayload).bot);
+      assert.equal(decodedBot.instructions, "Watch overnight builds.");
+      assert.isUndefined(decodedBot.highlights);
+
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const projection = yield* store.getThreadProjection(legacyThreadId);
+      assert.equal(projection.thread.bot?.instructions, "Watch overnight builds.");
+      const shell = yield* store.getThreadShell(legacyThreadId);
+      assert.equal(shell?.bot?.instructions, "Watch overnight builds.");
+      assert.isUndefined(shell?.bot?.highlights);
+
+      // Fork migration 6 unsuppresses legacy triageSuppressed runs that still have waiting items
+      // (even if an earlier topic in the same wake was revealed), while keeping fully revealed
+      // runs suppressed so existing revealed triage cards are not duplicated.
+      const partiallyRevealedRun = "run:legacy-partial";
+      const fullyRevealedRun = "run:legacy-revealed";
+      yield* sql`
+        UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(
+          payload_json,
+          '$.bot.triageItems',
+          json(${JSON.stringify([
+            {
+              id: "msg:legacy-partial#0",
+              messageId: "msg:legacy-partial",
+              runId: partiallyRevealedRun,
+              sectionIndex: 0,
+              priority: "high",
+              title: "Topic 1",
+              excerpt: "Already revealed",
+              status: "shown",
+              createdAt: now,
+              updatedAt: now,
+            },
+            {
+              id: "msg:legacy-partial#1",
+              messageId: "msg:legacy-partial",
+              runId: partiallyRevealedRun,
+              sectionIndex: 1,
+              priority: "high",
+              title: "Topic 2",
+              excerpt: "Still waiting",
+              status: "waiting",
+              createdAt: now,
+              updatedAt: now,
+            },
+            {
+              id: "msg:legacy-revealed#0",
+              messageId: "msg:legacy-revealed",
+              runId: fullyRevealedRun,
+              sectionIndex: 0,
+              priority: "low",
+              title: "Done topic",
+              excerpt: "Already revealed",
+              status: "shown",
+              createdAt: now,
+              updatedAt: now,
+            },
+          ])})
+        )
+        WHERE thread_id = ${legacyThreadId}
+      `;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, provider_instance_id, provider_thread_id, status, requested_at, completed_at, payload_json
+        ) VALUES
+          (
+            ${partiallyRevealedRun}, ${legacyThreadId}, 1, 'codex', 'codex', NULL, 'completed', ${now}, ${now},
+            ${JSON.stringify({
+              id: partiallyRevealedRun,
+              threadId: legacyThreadId,
+              ordinal: 1,
+              providerInstanceId: "codex",
+              modelSelection: { instanceId: "codex", model: "gpt-5" },
+              providerThreadId: null,
+              userMessageId: "msg:u1",
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "completed",
+              triageSuppressed: true,
+              requestedAt: now,
+              startedAt: now,
+              completedAt: now,
+              checkpointId: null,
+              contextHandoffId: null,
+            })}
+          ),
+          (
+            ${fullyRevealedRun}, ${legacyThreadId}, 2, 'codex', 'codex', NULL, 'completed', ${now}, ${now},
+            ${JSON.stringify({
+              id: fullyRevealedRun,
+              threadId: legacyThreadId,
+              ordinal: 2,
+              providerInstanceId: "codex",
+              modelSelection: { instanceId: "codex", model: "gpt-5" },
+              providerThreadId: null,
+              userMessageId: "msg:u2",
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "completed",
+              triageSuppressed: true,
+              requestedAt: now,
+              startedAt: now,
+              completedAt: now,
+              checkpointId: null,
+              contextHandoffId: null,
+            })}
+          )
+      `;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items (
+          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id, parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
+        ) VALUES
+          (
+            'item:legacy-partial', ${legacyThreadId}, ${partiallyRevealedRun}, NULL, NULL, NULL, NULL, 1000001, 'assistant_message', 'completed', ${now},
+            ${JSON.stringify({ type: "assistant_message", id: "item:legacy-partial", threadId: legacyThreadId, runId: partiallyRevealedRun, messageId: "msg:legacy-partial", text: "Topic 1\nTopic 2", streaming: false })}, 0
+          ),
+          (
+            'triage-card:msg:legacy-partial#0', ${legacyThreadId}, NULL, NULL, NULL, NULL, NULL, 1000002, 'assistant_message', 'completed', ${now},
+            ${JSON.stringify({ type: "assistant_message", id: "triage-card:msg:legacy-partial#0", threadId: legacyThreadId, runId: null, messageId: "triage-card:msg:legacy-partial#0", text: "Topic 1", streaming: false, triageItemId: "msg:legacy-partial#0" })}, 0
+          ),
+          (
+            'item:legacy-revealed', ${legacyThreadId}, ${fullyRevealedRun}, NULL, NULL, NULL, NULL, 2000001, 'assistant_message', 'completed', ${now},
+            ${JSON.stringify({ type: "assistant_message", id: "item:legacy-revealed", threadId: legacyThreadId, runId: fullyRevealedRun, messageId: "msg:legacy-revealed", text: "Done topic", streaming: false })}, 0
+          ),
+          (
+            'triage-card:msg:legacy-revealed#0', ${legacyThreadId}, NULL, NULL, NULL, NULL, NULL, 2000002, 'assistant_message', 'completed', ${now},
+            ${JSON.stringify({ type: "assistant_message", id: "triage-card:msg:legacy-revealed#0", threadId: legacyThreadId, runId: null, messageId: "triage-card:msg:legacy-revealed#0", text: "Done topic", streaming: false, triageItemId: "msg:legacy-revealed#0" })}, 0
+          )
+      `;
+      yield* sql`DELETE FROM t3code_fork_migrations WHERE kind = 'fork' AND key = 6`;
+      yield* runMigrations();
+
+      const runFlags = yield* sql<{ readonly run_id: string; readonly suppressed: number | null }>`
+        SELECT run_id, json_extract(payload_json, '$.triageSuppressed') AS suppressed
+        FROM orchestration_v2_projection_runs
+        WHERE thread_id = ${legacyThreadId}
+        ORDER BY ordinal
+      `;
+      assert.deepEqual(runFlags, [
+        { run_id: partiallyRevealedRun, suppressed: null },
+        { run_id: fullyRevealedRun, suppressed: 1 },
+      ]);
+    }).pipe(Effect.provide(projectionLayer));
+  },
 );

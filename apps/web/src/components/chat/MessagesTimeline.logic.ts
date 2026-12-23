@@ -26,6 +26,7 @@ import {
 import type { CutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
 import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
+import { stripBotMarkers } from "@t3tools/shared/botHighlights";
 import {
   commandDisplayText,
   commandProgramName,
@@ -821,10 +822,11 @@ export function resolveAssistantMessageCopyState({
   showCopyButton: boolean;
   streaming: boolean;
 }) {
-  const hasText = text !== null && text.trim().length > 0;
+  const stripped = text !== null ? stripBotMarkers(text) : null;
+  const hasText = stripped !== null && stripped.trim().length > 0;
   const visible = showCopyButton && hasText && !streaming;
   return {
-    text: hasText ? (visible ? renderCodexDirectivesForCopy(text) : text) : null,
+    text: hasText ? (visible ? renderCodexDirectivesForCopy(stripped) : stripped) : null,
     visible,
   };
 }
