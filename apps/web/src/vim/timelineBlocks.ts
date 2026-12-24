@@ -376,6 +376,19 @@ export function findTimelineBlockFromClick(
 
 const VIM_OVERLAY_LAYER_SELECTOR = '[data-vim-overlay-layer="true"]';
 
+/** True when a scroller mutation only inserted or removed the Vim overlay layer itself. */
+export function isTimelineOverlayMutation(record: MutationRecord): boolean {
+  const nodes = [...record.addedNodes, ...record.removedNodes];
+  return (
+    nodes.length > 0 &&
+    nodes.every(
+      (node) =>
+        node.nodeType === Node.ELEMENT_NODE &&
+        (node as Element).getAttribute("data-vim-overlay-layer") === "true",
+    )
+  );
+}
+
 interface VimOverlayElements {
   readonly layer: HTMLDivElement;
   readonly visualBand: HTMLDivElement;
@@ -384,9 +397,9 @@ interface VimOverlayElements {
   readonly gutterRail: HTMLDivElement;
 }
 
-function getOrCreateOverlayLayer(viewport: HTMLElement): VimOverlayElements {
+function getOrCreateOverlayLayer(viewport: HTMLElement, host: HTMLElement): VimOverlayElements {
   const existing = viewport.querySelector<HTMLDivElement>(VIM_OVERLAY_LAYER_SELECTOR);
-  if (existing) {
+  if (existing?.parentElement === host) {
     const visualBand = existing.querySelector<HTMLDivElement>('[data-vim-visual-band="true"]');
     const cursorBand = existing.querySelector<HTMLDivElement>('[data-vim-cursor-band="true"]');
     const visualRail = existing.querySelector<HTMLDivElement>('[data-vim-visual-rail="true"]');
@@ -394,8 +407,8 @@ function getOrCreateOverlayLayer(viewport: HTMLElement): VimOverlayElements {
     if (visualBand && cursorBand && visualRail && gutterRail) {
       return { layer: existing, visualBand, cursorBand, visualRail, gutterRail };
     }
-    existing.remove();
   }
+  existing?.remove();
 
   const doc = viewport.ownerDocument;
   const layer = doc.createElement("div");
@@ -415,7 +428,7 @@ function getOrCreateOverlayLayer(viewport: HTMLElement): VimOverlayElements {
   gutterRail.setAttribute("data-vim-gutter-rail", "true");
 
   layer.append(visualBand, cursorBand, visualRail, gutterRail);
-  viewport.append(layer);
+  host.append(layer);
   return { layer, visualBand, cursorBand, visualRail, gutterRail };
 }
 
@@ -437,19 +450,32 @@ function positionBox(
   top: number,
   width: number,
   height: number,
+  maxBottom: number,
 ): void {
+  const roundedTop = Math.round(top);
+  const fitted = Math.min(Math.round(height), Math.floor(maxBottom) - roundedTop);
+  if (fitted <= 0) return hideBox(el);
   setStyleIfChanged(el.style, "display", "block");
   setStyleIfChanged(el.style, "left", `${Math.round(left)}px`);
-  setStyleIfChanged(el.style, "top", `${Math.round(top)}px`);
+  setStyleIfChanged(el.style, "top", `${roundedTop}px`);
   setStyleIfChanged(el.style, "width", `${Math.max(0, Math.round(width))}px`);
-  setStyleIfChanged(el.style, "height", `${Math.max(0, Math.round(height))}px`);
+  setStyleIfChanged(el.style, "height", `${fitted}px`);
 }
 
-function positionRail(el: HTMLDivElement, left: number, top: number, height: number): void {
+function positionRail(
+  el: HTMLDivElement,
+  left: number,
+  top: number,
+  height: number,
+  maxBottom: number,
+): void {
+  const roundedTop = Math.round(top);
+  const fitted = Math.min(Math.max(12, Math.round(height)), Math.floor(maxBottom) - roundedTop);
+  if (fitted <= 0) return hideBox(el);
   setStyleIfChanged(el.style, "display", "block");
   setStyleIfChanged(el.style, "left", `${Math.round(left)}px`);
-  setStyleIfChanged(el.style, "top", `${Math.round(top)}px`);
-  setStyleIfChanged(el.style, "height", `${Math.max(12, Math.round(height))}px`);
+  setStyleIfChanged(el.style, "top", `${roundedTop}px`);
+  setStyleIfChanged(el.style, "height", `${fitted}px`);
 }
 
 /**
@@ -467,7 +493,21 @@ export function syncTimelineOverlayPosition(viewport: HTMLElement | null): void 
   const viewportRect = viewport.getBoundingClientRect();
   if (viewportRect.width <= 0 || viewportRect.height <= 0) return;
 
-  const overlay = getOrCreateOverlayLayer(viewport);
+  // The layer lives inside the scrolled content so the compositor moves it with the rows; a
+  // layer outside the scroller trails threaded wheel scrolling until the main thread catches up.
+  const host = viewport.querySelector<HTMLElement>(".messages-timeline-scroll") ?? viewport;
+  const hostRect = host.getBoundingClientRect();
+  const originTop = hostRect.top + host.clientTop - host.scrollTop;
+  const originLeft = hostRect.left + host.clientLeft - host.scrollLeft;
+  const hostWidth = host.clientWidth;
+  const overlay = getOrCreateOverlayLayer(viewport, host);
+  // Bands end at the content bottom: absolute boxes in the scroller add to its scroll range, and a
+  // block clipped inside a collapsed message reports its full height.
+  const content = host.firstElementChild === overlay.layer ? null : host.firstElementChild;
+  const contentBottom =
+    host !== viewport && content instanceof HTMLElement
+      ? content.offsetTop + content.offsetHeight
+      : host.clientHeight;
   const cursorRect = cursorEl.getBoundingClientRect();
   const laneEl = cursorEl.closest<HTMLElement>(".chat-content-lane");
   const laneRect = laneEl?.getBoundingClientRect() ?? cursorRect;
@@ -478,7 +518,7 @@ export function syncTimelineOverlayPosition(viewport: HTMLElement | null): void 
     cursorEl.closest<HTMLElement>('[data-message-role="user"]') !== null &&
     cursorRect.width < laneRect.width * 0.92;
 
-  const laneLeft = laneRect.left - viewportRect.left;
+  const laneLeft = laneRect.left - originLeft;
   // Stay clear of the persistent timeline minimap ticks when they occupy the outer left margin.
   let minimapClearLeft = 4;
   const minimapStrip = viewport.parentElement?.querySelector<HTMLElement>(
@@ -487,24 +527,22 @@ export function syncTimelineOverlayPosition(viewport: HTMLElement | null): void 
   if (minimapStrip) {
     const stripRect = minimapStrip.getBoundingClientRect();
     if (stripRect.width > 0) {
-      minimapClearLeft = Math.max(minimapClearLeft, stripRect.right - viewportRect.left + 6);
+      minimapClearLeft = Math.max(minimapClearLeft, stripRect.right - originLeft + 6);
     }
   }
   const preferredRailLeft = laneLeft - 12;
   const maxRailLeft = Math.max(4, laneLeft - 9);
   const railLeft = Math.min(maxRailLeft, Math.max(minimapClearLeft, preferredRailLeft));
   const bandLeft = Math.max(railLeft + 4, laneLeft - 8);
-  const bandRight = Math.min(viewportRect.width - 4, laneLeft + laneRect.width + 8);
+  const bandRight = Math.min(hostWidth - 4, laneLeft + laneRect.width + 8);
   const bandWidth = Math.max(0, bandRight - bandLeft);
 
   // Position the active cursor's detached straight vertical rail in the left gutter.
-  const railTop = isCodeBlock
-    ? cursorRect.top - viewportRect.top + 6
-    : cursorRect.top - viewportRect.top - 1;
+  const railTop = isCodeBlock ? cursorRect.top - originTop + 6 : cursorRect.top - originTop - 1;
   const railHeight = isCodeBlock
     ? Math.max(16, cursorRect.height - 12)
     : Math.max(14, cursorRect.height + 2);
-  positionRail(overlay.gutterRail, railLeft, railTop, railHeight);
+  positionRail(overlay.gutterRail, railLeft, railTop, railHeight, contentBottom);
 
   // Position the continuous Visual-Line region (if any blocks are selected).
   const selectedEls = Array.from(
@@ -519,14 +557,15 @@ export function syncTimelineOverlayPosition(viewport: HTMLElement | null): void 
       if (rect.top < minTop) minTop = rect.top;
       if (rect.bottom > maxBottom) maxBottom = rect.bottom;
     }
-    const selTop = minTop - viewportRect.top - 4;
+    const selTop = minTop - originTop - 4;
     const selHeight = maxBottom - minTop + 8;
-    positionBox(overlay.visualBand, bandLeft, selTop, bandWidth, selHeight);
+    positionBox(overlay.visualBand, bandLeft, selTop, bandWidth, selHeight, contentBottom);
     positionRail(
       overlay.visualRail,
       railLeft,
-      minTop - viewportRect.top - 2,
+      minTop - originTop - 2,
       maxBottom - minTop + 4,
+      contentBottom,
     );
   } else {
     hideBox(overlay.visualBand);
@@ -548,23 +587,25 @@ export function syncTimelineOverlayPosition(viewport: HTMLElement | null): void 
   if (isFoldButton || isUserBubble) {
     const padX = isFoldButton ? 8 : 7;
     const padY = isFoldButton ? 4 : 3;
-    const boxLeft = Math.max(railLeft + 4, cursorRect.left - viewportRect.left - padX);
-    const boxRight = Math.min(viewportRect.width - 4, cursorRect.right - viewportRect.left + padX);
+    const boxLeft = Math.max(railLeft + 4, cursorRect.left - originLeft - padX);
+    const boxRight = Math.min(hostWidth - 4, cursorRect.right - originLeft + padX);
     positionBox(
       overlay.cursorBand,
       boxLeft,
-      cursorRect.top - viewportRect.top - padY,
+      cursorRect.top - originTop - padY,
       boxRight - boxLeft,
       cursorRect.height + padY * 2,
+      contentBottom,
     );
   } else {
     const padY = cursorEl.tagName === "TR" ? 0 : 3;
     positionBox(
       overlay.cursorBand,
       bandLeft,
-      cursorRect.top - viewportRect.top - padY,
+      cursorRect.top - originTop - padY,
       bandWidth,
       cursorRect.height + padY * 2,
+      contentBottom,
     );
   }
 }

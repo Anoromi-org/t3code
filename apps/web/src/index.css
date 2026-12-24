@@ -2949,10 +2949,13 @@ code {
   color: var(--vim-caret-fg);
 }
 
+/* Zero-height origin inside the scrolled content; JS keeps bands within the content. */
 [data-vim-overlay-layer="true"] {
   position: absolute;
-  inset: 0;
-  overflow: hidden;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0;
   pointer-events: none;
   z-index: 2;
 }
