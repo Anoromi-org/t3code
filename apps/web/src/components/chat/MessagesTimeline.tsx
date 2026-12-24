@@ -130,7 +130,11 @@ import {
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
-import { clearBotHighlightJump, useBotHighlightJumpRequest } from "./botHighlightStore";
+import {
+  clearBotHighlightJump,
+  isBotHighlightJumpCurrent,
+  useBotHighlightJumpRequest,
+} from "./botHighlightStore";
 import { stripBotMarkers } from "@t3tools/shared/botHighlights";
 import { resolveBotHighlightJumpTarget } from "./BotHighlightsBar.logic";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
@@ -2012,6 +2016,37 @@ const ConversationTimeline = memo(function ConversationTimeline({
     requestId: -1,
     cursors: new Set(),
   });
+  const botHighlightJumpRequestId =
+    botHighlightJumpRequest?.action === "highlight" ? botHighlightJumpRequest.requestId : null;
+  const isBotHighlightOpen = useEffectEvent(
+    (highlightId: string) => openBotHighlightIds?.has(highlightId) ?? true,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes owner-window input that hands a pending bot highlight jump (paging or scrolling) back to the reader
+  useEffect(() => {
+    if (botHighlightJumpRequestId === null) return;
+    const interrupt = (event: Event) => {
+      if (event.type === "wheel" && "deltaY" in event && event.deltaY === 0) return;
+      if (
+        event.type === "keydown" &&
+        "key" in event &&
+        ["Shift", "Control", "Alt", "Meta"].includes(String(event.key))
+      ) {
+        return;
+      }
+      listRef.current?.cancelScroll();
+      clearBotHighlightJump(botHighlightJumpRequestId);
+    };
+    const interruptions = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    for (const type of interruptions) {
+      view.document.addEventListener(type, interrupt, { capture: true, passive: true });
+    }
+    return () => {
+      for (const type of interruptions) {
+        view.document.removeEventListener(type, interrupt, { capture: true });
+      }
+    };
+  }, [botHighlightJumpRequestId, listRef, view]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pages history, scrolls smoothly to a stepped bot highlight (or bottom), and hands Vim cursor focus to its first block
   useEffect(() => {
     if (botHighlightJumpRequest === null || restoringThreadPosition) return;
@@ -2023,7 +2058,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       const list = listRef.current;
       const scrollNode = list?.getScrollableNode() ?? timelineViewportElement;
       cancelActiveScrollSpring(scrollNode ?? null);
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reducedMotion = view.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const finishBottomLanding = () => {
         if (handledBotHighlightJumpIdRef.current !== requestId) return;
         notifyVimHighlightBottomLanded(view);
@@ -2083,76 +2118,83 @@ const ConversationTimeline = memo(function ConversationTimeline({
     if (handledBotHighlightJumpIdRef.current === botHighlightJumpRequest.requestId) return;
     handledBotHighlightJumpIdRef.current = botHighlightJumpRequest.requestId;
 
-    const { rowIndex, rowId } = botHighlightJumpTarget;
+    const { rowId } = botHighlightJumpTarget;
     const requestId = botHighlightJumpRequest.requestId;
     const highlightId = botHighlightJumpRequest.highlightId;
     viewportRef.current?.navigate({ releasesFollow: true });
     const list = listRef.current;
     const scrollNode = list?.getScrollableNode() ?? timelineViewportElement;
     cancelActiveScrollSpring(scrollNode ?? null);
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const finishLanding = () => {
-      if (handledBotHighlightJumpIdRef.current !== requestId) return;
-      const node = listRef.current?.getScrollableNode() ?? timelineViewportElement;
-      const highlightEl = node?.querySelector<HTMLElement>(
-        `[data-bot-highlight-id="${CSS.escape(highlightId)}"]`,
-      );
-      if (node && highlightEl) {
-        const rect = highlightEl.getBoundingClientRect();
+    list?.cancelScroll();
+    const reducedMotion = view.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // The jump stays active (no follow, anchoring or history paging) until the highlight has
+    // settled, because unmeasured rows above it grow while the list scrolls toward it.
+    // The store check also stops a jump superseded from another window sharing it.
+    const live = () =>
+      handledBotHighlightJumpIdRef.current === requestId && isBotHighlightJumpCurrent(requestId);
+    const settle = async () => {
+      let movedToRow = false;
+      let aligning = false;
+      for (let pass = 0; ; pass += 1) {
+        const current = listRef.current;
+        if (!live() || !current || !isBotHighlightOpen(highlightId)) return false;
+        const node = current.getScrollableNode();
+        const state = current.getState();
+        const index = state.indexByKey(rowId);
+        if (!node || index === undefined) return false;
+        // A paged-out highlight can resolve to a fallback row without its block; land on the row.
+        const target =
+          node.querySelector<HTMLElement>(`[data-bot-highlight-id="${CSS.escape(highlightId)}"]`) ??
+          node.querySelector<HTMLElement>(`[data-timeline-row-id="${CSS.escape(rowId)}"]`);
+        if (!target || !(state.sizeAtIndex(index) > 0)) {
+          if (pass >= 7) return false;
+          if (movedToRow) {
+            // The timer covers a pop-out that closes mid-wait and stops painting frames.
+            await new Promise((resolve) => {
+              view.requestAnimationFrame(resolve);
+              setTimeout(resolve, 100);
+            });
+          } else {
+            movedToRow = true;
+            await current.scrollToIndex({
+              index,
+              animated: false,
+              viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+            });
+          }
+          continue;
+        }
+        const rect = target.getBoundingClientRect();
         const viewportRect = node.getBoundingClientRect();
         const marginTop = 64;
         const marginBottom = Math.max(64, contentInsetEndAdjustment + 24);
-        if (
-          rect.top < viewportRect.top + marginTop ||
-          rect.bottom > viewportRect.bottom - marginBottom
-        ) {
-          const desiredTop = node.scrollTop + (rect.top - viewportRect.top) - marginTop;
-          node.scrollTo({
-            top: Math.max(0, desiredTop),
-            behavior: reducedMotion ? "auto" : "smooth",
-          });
-        }
-      }
-      notifyVimHighlightLanded(rowId, highlightId, view);
-      clearBotHighlightJump(requestId);
-    };
-
-    const mountedHighlight = scrollNode?.querySelector<HTMLElement>(
-      `[data-bot-highlight-id="${CSS.escape(highlightId)}"]`,
-    );
-    if (scrollNode && mountedHighlight) {
-      finishLanding();
-      return;
-    }
-
-    if (list) {
-      void list
-        .scrollToIndex({
-          index: rowIndex,
-          animated: !reducedMotion,
-          viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-        })
-        .then(() => {
-          if (handledBotHighlightJumpIdRef.current !== requestId) return;
-          const viewport = timelineViewportElement;
-          const rowElement = viewport?.querySelector<HTMLElement>(
-            `[data-timeline-row-id="${CSS.escape(rowId)}"]`,
-          );
-          if (viewport && !rowElement) {
-            void listRef.current
-              ?.scrollToIndex({
-                index: rowIndex,
-                animated: false,
-                viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-              })
-              .then(finishLanding);
-            return;
-          }
-          finishLanding();
+        const inView =
+          rect.top >= viewportRect.top + marginTop &&
+          rect.bottom <= viewportRect.bottom - marginBottom;
+        if (!aligning && !movedToRow && inView) return true;
+        const maxScroll = Math.max(0, node.scrollHeight - node.clientHeight);
+        const offset = Math.max(
+          0,
+          Math.min(maxScroll, state.scroll + rect.top - viewportRect.top - marginTop),
+        );
+        const distance = Math.abs(offset - state.scroll);
+        if (distance <= 1) return true;
+        if (pass >= 7) return false;
+        // Later passes absorb rows measured during the first glide; only large ones glide again.
+        await current.scrollToOffset({
+          offset,
+          animated: !reducedMotion && (!aligning || distance > 48),
         });
-    } else {
-      finishLanding();
-    }
+        aligning = true;
+      }
+    };
+    void settle()
+      .catch(() => false)
+      .then((landed) => {
+        if (!live()) return;
+        if (landed) notifyVimHighlightLanded(rowId, highlightId, view);
+        clearBotHighlightJump(requestId);
+      });
   }, [
     botHighlightJumpRequest,
     botHighlightJumpTarget,
