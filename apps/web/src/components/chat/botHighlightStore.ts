@@ -130,6 +130,10 @@ export function clearBotHighlightJump(requestId?: number): void {
   });
 }
 
+export function isBotHighlightJumpCurrent(requestId: number): boolean {
+  return useBotHighlightStore.getState().jumpRequest?.requestId === requestId;
+}
+
 export function useBotHighlightJumpRequest(threadKey: string): BotHighlightJumpRequest | null {
   return useBotHighlightStore((state) =>
     state.jumpRequest !== null && state.jumpRequest.threadKey === threadKey
