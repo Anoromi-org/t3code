@@ -134,54 +134,56 @@ function VimHarness({
             className="relative h-full overflow-auto p-4"
           >
             <div
-              className="messages-timeline-scroll h-full overflow-y-auto"
+              className="messages-timeline-scroll relative h-full overflow-y-auto"
               tabIndex={-1}
               data-workspace-focus-default=""
             >
-              <div data-timeline-row-id="row-fold" data-timeline-row-kind="work-toggle">
-                <button
-                  type="button"
-                  aria-expanded={foldExpanded}
-                  onClick={() => setFoldExpanded((current) => !current)}
-                >
-                  Ran 2 tools
-                </button>
-              </div>
-              <div
-                data-timeline-row-id="row-msg-1"
-                data-timeline-row-kind="message"
-                data-message-id="msg-1"
-                data-message-role="assistant"
-              >
+              <div>
+                <div data-timeline-row-id="row-fold" data-timeline-row-kind="work-toggle">
+                  <button
+                    type="button"
+                    aria-expanded={foldExpanded}
+                    onClick={() => setFoldExpanded((current) => !current)}
+                  >
+                    Ran 2 tools
+                  </button>
+                </div>
                 <div
-                  data-assistant-citation-source={MessageId.make("msg-1")}
-                  data-assistant-citation-environment={TEST_THREAD_REF.environmentId}
-                  data-assistant-citation-thread={TEST_THREAD_REF.threadId}
+                  data-timeline-row-id="row-msg-1"
+                  data-timeline-row-kind="message"
+                  data-message-id="msg-1"
+                  data-message-role="assistant"
                 >
-                  <p>
-                    First assistant paragraph for Vim navigation with{" "}
-                    <a
-                      href="#docs"
-                      onClick={(event) => {
-                        event.preventDefault();
-                        onClickLink?.();
-                      }}
-                    >
-                      inline link
-                    </a>
-                    .
-                  </p>
-                  <p>Second assistant paragraph to cite in Visual Line mode.</p>
-                  <div className="chat-markdown-codeblock" data-language="ts">
-                    <div className="chat-markdown-codeblock-header">
-                      <span>ts</span>
-                      <button type="button" onClick={() => onCopyCode?.()}>
-                        Copy
-                      </button>
+                  <div
+                    data-assistant-citation-source={MessageId.make("msg-1")}
+                    data-assistant-citation-environment={TEST_THREAD_REF.environmentId}
+                    data-assistant-citation-thread={TEST_THREAD_REF.threadId}
+                  >
+                    <p>
+                      First assistant paragraph for Vim navigation with{" "}
+                      <a
+                        href="#docs"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          onClickLink?.();
+                        }}
+                      >
+                        inline link
+                      </a>
+                      .
+                    </p>
+                    <p>Second assistant paragraph to cite in Visual Line mode.</p>
+                    <div className="chat-markdown-codeblock" data-language="ts">
+                      <div className="chat-markdown-codeblock-header">
+                        <span>ts</span>
+                        <button type="button" onClick={() => onCopyCode?.()}>
+                          Copy
+                        </button>
+                      </div>
+                      <pre>
+                        <code>const answer = 42;</code>
+                      </pre>
                     </div>
-                    <pre>
-                      <code>const answer = 42;</code>
-                    </pre>
                   </div>
                 </div>
               </div>
@@ -383,7 +385,15 @@ describe("Vim Mode browser workflow", () => {
       expect(screen.container.querySelector<HTMLElement>('[data-vim-cursor="true"]')).toBe(
         firstParagraph,
       );
-      expect(screen.container.querySelector('[data-vim-gutter-rail="true"]')).not.toBeNull();
+      // Inside the scroller, so threaded scrolling carries the rail with its block.
+      const rail = screen.container.querySelector<HTMLElement>(
+        '.messages-timeline-scroll [data-vim-gutter-rail="true"]',
+      );
+      expect(rail).not.toBeNull();
+      const railRect = rail!.getBoundingClientRect();
+      const paragraphRect = firstParagraph.getBoundingClientRect();
+      expect(Math.abs(railRect.top - paragraphRect.top)).toBeLessThanOrEqual(2);
+      expect(Math.abs(railRect.bottom - paragraphRect.bottom)).toBeLessThanOrEqual(2);
     });
 
     // Pressing `t` (down in andrii-vim) moves directly to the second paragraph.
@@ -578,59 +588,61 @@ describe("Vim Mode browser workflow", () => {
               className="relative h-full overflow-auto p-4"
             >
               <div
-                className="messages-timeline-scroll h-full overflow-y-auto"
+                className="messages-timeline-scroll relative h-full overflow-y-auto"
                 tabIndex={-1}
                 data-workspace-focus-default=""
               >
-                <div
-                  data-timeline-row-id="msg-h1"
-                  data-timeline-row-kind="message"
-                  data-message-id="msg-h1"
-                  data-message-role="assistant"
-                >
+                <div>
                   <div
-                    data-assistant-citation-source={MessageId.make("msg-h1")}
-                    data-assistant-citation-environment={TEST_THREAD_REF.environmentId}
-                    data-assistant-citation-thread={TEST_THREAD_REF.threadId}
+                    data-timeline-row-id="msg-h1"
+                    data-timeline-row-kind="message"
+                    data-message-id="msg-h1"
+                    data-message-role="assistant"
                   >
-                    <p>Routine check 1.</p>
-                    {openIds.has("msg-h1#0") ? (
-                      <div
-                        data-bot-highlight-id="msg-h1#0"
-                        data-bot-highlight-active="true"
-                        className="bot-highlight-block"
-                      >
+                    <div
+                      data-assistant-citation-source={MessageId.make("msg-h1")}
+                      data-assistant-citation-environment={TEST_THREAD_REF.environmentId}
+                      data-assistant-citation-thread={TEST_THREAD_REF.threadId}
+                    >
+                      <p>Routine check 1.</p>
+                      {openIds.has("msg-h1#0") ? (
+                        <div
+                          data-bot-highlight-id="msg-h1#0"
+                          data-bot-highlight-active="true"
+                          className="bot-highlight-block"
+                        >
+                          <p>Approve overnight PR #42 merge?</p>
+                        </div>
+                      ) : (
                         <p>Approve overnight PR #42 merge?</p>
-                      </div>
-                    ) : (
-                      <p>Approve overnight PR #42 merge?</p>
-                    )}
+                      )}
+                    </div>
                   </div>
-                </div>
-                <div
-                  data-timeline-row-id="msg-h2"
-                  data-timeline-row-kind="message"
-                  data-message-id="msg-h2"
-                  data-message-role="assistant"
-                >
                   <div
-                    data-assistant-citation-source={MessageId.make("msg-h2")}
-                    data-assistant-citation-environment={TEST_THREAD_REF.environmentId}
-                    data-assistant-citation-thread={TEST_THREAD_REF.threadId}
+                    data-timeline-row-id="msg-h2"
+                    data-timeline-row-kind="message"
+                    data-message-id="msg-h2"
+                    data-message-role="assistant"
                   >
-                    <p>Routine check 2.</p>
-                    {openIds.has("msg-h2#0") ? (
-                      <div
-                        data-bot-highlight-id="msg-h2#0"
-                        data-bot-highlight-active="true"
-                        className="bot-highlight-block"
-                      >
+                    <div
+                      data-assistant-citation-source={MessageId.make("msg-h2")}
+                      data-assistant-citation-environment={TEST_THREAD_REF.environmentId}
+                      data-assistant-citation-thread={TEST_THREAD_REF.threadId}
+                    >
+                      <p>Routine check 2.</p>
+                      {openIds.has("msg-h2#0") ? (
+                        <div
+                          data-bot-highlight-id="msg-h2#0"
+                          data-bot-highlight-active="true"
+                          className="bot-highlight-block"
+                        >
+                          <p>Confirm staging secret rotation.</p>
+                        </div>
+                      ) : (
                         <p>Confirm staging secret rotation.</p>
-                      </div>
-                    ) : (
-                      <p>Confirm staging secret rotation.</p>
-                    )}
-                    <p>Trailing routine note.</p>
+                      )}
+                      <p>Trailing routine note.</p>
+                    </div>
                   </div>
                 </div>
               </div>

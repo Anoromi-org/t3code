@@ -33,6 +33,7 @@ import {
   discoverTimelineBlocks,
   extractTimelineSelectedText,
   findTimelineBlockFromClick,
+  isTimelineOverlayMutation,
   measureTimelineVisibleBand,
   paintTimelineVimHighlights,
   scrollTimelineBlockIntoView,
@@ -1815,7 +1816,11 @@ export function useVimTimelineController(enabled: boolean): {
         ?.getState()
         .listen("totalSize", onResize);
       const mutationObserver =
-        scroller && typeof MutationObserver !== "undefined" ? new MutationObserver(onResize) : null;
+        scroller && typeof MutationObserver !== "undefined"
+          ? new MutationObserver((records) => {
+              if (!records.every(isTimelineOverlayMutation)) onResize();
+            })
+          : null;
       // Structural DOM changes only; streaming text height shifts are covered by ResizeObserver and totalSize.
       mutationObserver?.observe(scroller!, {
         childList: true,
