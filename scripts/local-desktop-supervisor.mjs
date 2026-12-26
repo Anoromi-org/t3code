@@ -886,12 +886,22 @@ export function runCommandCapturing(
   });
 }
 
+function findExecutableOnPath(name, env) {
+  for (const dir of (env.PATH ?? "").split(NodePath.delimiter)) {
+    if (!dir) continue;
+    const candidate = NodePath.join(dir, name);
+    try {
+      NodeFS.accessSync(candidate, NodeFS.constants.X_OK);
+      return NodeFS.realpathSync(candidate);
+    } catch {}
+  }
+  return null;
+}
+
 function resolveNodeGypPath(env) {
-  const whichPnpm = NodeChildProcess.spawnSync("bash", ["-c", 'readlink -f "$(command -v pnpm)"'], {
-    env,
-    encoding: "utf8",
-  });
-  const pnpmExe = whichPnpm.stdout?.trim();
+  // Not `bash -c "command -v pnpm"`: Node's stdio is a socketpair, so NixOS bash
+  // treats it like sshd and sources ~/.bashrc, whose PATH (fnm/corepack) wins.
+  const pnpmExe = findExecutableOnPath("pnpm", env);
   if (!pnpmExe) {
     throw new Error("Could not locate pnpm executable to resolve node-gyp.");
   }
