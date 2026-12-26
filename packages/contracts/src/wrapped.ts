@@ -29,7 +29,7 @@ const WrappedMillis = NonNegativeInt;
  * combined from finished numbers, so machines send times and the client counts once. It holds no
  * prompt text, titles, projects or unlisted model names.
  */
-export const WrappedHistory = Schema.Struct({
+const wrappedHistoryFields = {
   threads: Schema.Array(Schema.String),
   models: Schema.Array(WrappedModel),
   /** Everything the user sent, oldest first. */
@@ -88,6 +88,22 @@ export const WrappedHistory = Schema.Struct({
   ),
   /** Set by a client that read an older server's threads. The server's own answer replaces it. */
   fromThreads: Schema.optionalKey(Schema.Literal(1)),
+};
+
+/**
+ * Fork: another T3 Code install on this computer, such as a second OS on the same disk, whose
+ * database this server read. It counts as its own machine.
+ */
+export const WrappedOtherInstall = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  history: Schema.Struct(wrappedHistoryFields),
+});
+export type WrappedOtherInstall = typeof WrappedOtherInstall.Type;
+
+export const WrappedHistory = Schema.Struct({
+  ...wrappedHistoryFields,
+  otherInstalls: Schema.optionalKey(Schema.Array(WrappedOtherInstall)),
 });
 export type WrappedHistory = typeof WrappedHistory.Type;
 

@@ -229,8 +229,8 @@ function StartPage({
     ];
     const threadIds = Array.from(new Set(shown.map(({ threadId }) => ThreadId.make(threadId))));
     if (threadIds.length === 0) return;
-    for (const { environmentId, status } of live.environments) {
-      if (status !== "ready" && status !== "loading") continue;
+    for (const { environmentId, status, readVia } of live.environments) {
+      if (readVia !== undefined || (status !== "ready" && status !== "loading")) continue;
       void readTitles({ environmentId, input: { threadIds } }).then((titles) => {
         if (titles._tag === "Success") onTitles(titles.value);
       });

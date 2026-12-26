@@ -1,12 +1,14 @@
 import {
   type WrappedHistory,
   type WrappedModel,
+  type WrappedOtherInstall,
   WrappedReadError,
 } from "@t3tools/contracts/wrapped";
-import { readOnly } from "@t3tools/shared/nodeSqliteClient";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { COMPARED_FROM, WRAPPED_FROM, WRAPPED_UNTIL } from "@t3tools/shared/wrappedEveryone";
 import { wrappedFamilyOf } from "@t3tools/shared/wrappedReport";
 import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -25,6 +27,44 @@ const readFailed = (cause: unknown) => new WrappedReadError({ cause });
 const COMPARED_FROM_MS = Date.parse(COMPARED_FROM);
 const WRAPPED_UNTIL_MS = Date.parse(WRAPPED_UNTIL);
 const LIVE_CACHE_TTL_MS = 60_000;
+const { readOnly } = NodeSqliteClient;
+
+interface OtherInstall {
+  readonly label: string;
+  readonly database: string;
+}
+
+/**
+ * Fork: `label=path` entries, comma separated, for other T3 Code installs on this computer such as
+ * a second OS on the same disk. A path is a T3 home directory or a `statev2.sqlite` file.
+ */
+const otherInstallsConfig = Config.String("T3CODE_WRAPPED_OTHER_INSTALLS").pipe(
+  Config.withDefault(""),
+  Config.map((value): ReadonlyArray<OtherInstall> =>
+    value.split(",").flatMap((entry) => {
+      const separator = entry.indexOf("=");
+      const label = entry.slice(0, separator).trim();
+      const path = entry.slice(separator + 1).trim();
+      if (separator < 1 || label.length === 0 || path.length === 0) return [];
+      const database = path.endsWith(".sqlite")
+        ? path
+        : `${path.replace(/\/+$/, "")}/userdata/statev2.sqlite`;
+      return [{ label, database }];
+    }),
+  ),
+  Config.map((installs) =>
+    installs.filter(
+      (install, index) => installs.findIndex((other) => other.label === install.label) === index,
+    ),
+  ),
+);
+
+/**
+ * Immutable: SQLite reads the file as it is and creates no -wal or -shm beside it. It also ignores
+ * an existing -wal, so commits after the other install's last checkpoint are missing if it crashed.
+ */
+const immutableDatabaseUri = (path: string) =>
+  `file:${encodeURI(path).replaceAll("?", "%3F").replaceAll("#", "%23")}?immutable=1`;
 
 export class WrappedService extends Context.Service<
   WrappedService,
@@ -71,14 +111,16 @@ interface TurnAndSpendRow {
 }
 
 const make = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
+  const localSql = yield* SqlClient.SqlClient;
+  const otherInstalls = yield* otherInstallsConfig;
   const settings = yield* ServerSettings.ServerSettingsService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const usage = yield* UsageService.UsageService;
 
-  // Threads from before runs were stored have none. Their model is the last one the thread used.
-  // Omit ORDER BY here: buildWrappedReport sorts prompts by sentAt, avoiding a SQLite temp B-tree.
-  const readPrompts = sql<PromptRow>`
+  const queries = (sql: SqlClient.SqlClient) => {
+    // Threads from before runs were stored have none. Their model is the last one the thread used.
+    // Omit ORDER BY here: buildWrappedReport sorts prompts by sentAt, avoiding a SQLite temp B-tree.
+    const readPrompts = sql<PromptRow>`
     SELECT
       message.message_id AS "messageId",
       message.thread_id AS "threadId",
@@ -105,16 +147,16 @@ const make = Effect.gen(function* () {
       )
   `;
 
-  const readSettledThreads = sql<{ readonly threadId: string; readonly settledAt: string }>`
+    const readSettledThreads = sql<{ readonly threadId: string; readonly settledAt: string }>`
     SELECT thread_id AS "threadId", json_extract(payload_json, '$.settledAt') AS "settledAt"
     FROM orchestration_v2_projection_threads
     WHERE json_extract(payload_json, '$.settledAt') >= ${WRAPPED_FROM}
       AND json_extract(payload_json, '$.settledAt') < ${WRAPPED_UNTIL}
   `;
 
-  // Single pass over provider turns for both concurrency/away spans and full-year API-value spend.
-  // Joining threads with deleted_at IS NULL is far faster than a NOT IN subquery on large DBs.
-  const readTurnsAndSpend = sql<TurnAndSpendRow>`
+    // Single pass over provider turns for both concurrency/away spans and full-year API-value spend.
+    // Joining threads with deleted_at IS NULL is far faster than a NOT IN subquery on large DBs.
+    const readTurnsAndSpend = sql<TurnAndSpendRow>`
     SELECT
       turn.thread_id AS "threadId",
       turn.started_at AS "startedAt",
@@ -141,7 +183,7 @@ const make = Effect.gen(function* () {
       AND turn.completed_at < ${WRAPPED_UNTIL}
   `;
 
-  const readTasks = sql<TaskRow>`
+    const readTasks = sql<TaskRow>`
     SELECT
       task.thread_id AS "threadId",
       task.completed_at AS "endedAt",
@@ -155,6 +197,9 @@ const make = Effect.gen(function* () {
       AND task.completed_at >= ${WRAPPED_FROM}
       AND task.completed_at < ${WRAPPED_UNTIL}
   `;
+    return { readPrompts, readSettledThreads, readTurnsAndSpend, readTasks };
+  };
+  const local = queries(localSql);
 
   let cached: {
     readonly key: string;
@@ -168,6 +213,7 @@ const make = Effect.gen(function* () {
 
   const compute = Effect.fn("WrappedService.compute")(function* (
     aliases: ReadonlyMap<string, string>,
+    { readPrompts, readSettledThreads, readTurnsAndSpend, readTasks }: ReturnType<typeof queries>,
   ) {
     const resolveModel = makeModelResolver(aliases, yield* providers.getProviders);
     const [promptRows, settledRows, turnRows, taskRows, rateTable] = yield* Effect.all([
@@ -325,6 +371,52 @@ const make = Effect.gen(function* () {
     } satisfies WrappedHistory;
   });
 
+  // Another OS's install cannot change while this one runs, so its year is read once.
+  const otherInstallCache = new Map<string, WrappedOtherInstall>();
+  const readOtherInstall = Effect.fn("WrappedService.readOtherInstall")(function* (
+    install: OtherInstall,
+    aliases: ReadonlyMap<string, string>,
+    key: string,
+  ) {
+    const cacheKey = `${key}\n${install.database}`;
+    const known = otherInstallCache.get(cacheKey);
+    if (known !== undefined) return known;
+    const history = yield* Effect.gen(function* () {
+      return yield* compute(aliases, queries(yield* SqlClient.SqlClient));
+    }).pipe(
+      Effect.provide(
+        NodeSqliteClient.layer({
+          filename: immutableDatabaseUri(install.database),
+          readonly: true,
+          writerWorker: true,
+        }),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Wrapped could not read another install", {
+          label: install.label,
+          database: install.database,
+          cause,
+        }).pipe(Effect.as(undefined)),
+      ),
+    );
+    if (history === undefined) return undefined;
+    const other = { id: `install:${install.label}`, label: install.label, history };
+    if (history.spend !== undefined) otherInstallCache.set(cacheKey, other);
+    return other;
+  });
+  const withOtherInstalls = Effect.fn("WrappedService.withOtherInstalls")(function* (
+    value: WrappedHistory,
+    aliases: ReadonlyMap<string, string>,
+    key: string,
+  ) {
+    if (otherInstalls.length === 0) return value;
+    const read = yield* Effect.forEach(otherInstalls, (install) =>
+      readOtherInstall(install, aliases, key),
+    );
+    const found = read.filter((install) => install !== undefined);
+    return found.length === 0 ? value : { ...value, otherInstalls: found };
+  });
+
   const read = Effect.fn("WrappedService.read")(function* () {
     const { usageModelAliases } = yield* settings.getSettings.pipe(Effect.mapError(readFailed));
     const aliases = resolveModelAliases(usageModelAliases);
@@ -348,7 +440,8 @@ const make = Effect.gen(function* () {
         const entry = { key, deferred: created };
         inflight = entry;
         // Detach so caller interruption cannot stall other concurrent waiters.
-        yield* compute(aliases).pipe(
+        yield* compute(aliases, local).pipe(
+          Effect.flatMap((value) => withOtherInstalls(value, aliases, key)),
           Effect.tap((value) =>
             Effect.gen(function* () {
               if (value.spend === undefined) return;

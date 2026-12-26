@@ -4,7 +4,7 @@ import {
   AuthProvidersManageScope,
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { UsageDay, type UsageSummary } from "@t3tools/contracts/usage";
@@ -59,6 +59,8 @@ export interface EnvironmentWrappedStatus {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly status: WrappedMachineStatus;
+  /** Fork: another install whose year this environment read from disk. It takes no requests itself. */
+  readonly readVia?: EnvironmentId;
 }
 
 /** The phones' start page. It is a slide, so it has one look in light and dark mode. */
@@ -205,6 +207,7 @@ export function createWrappedViewAtom(options: WrappedAtomOptions) {
     );
     return Atom.make((get): WrappedView => {
       const sources: WrappedMachineSource[] = [];
+      const otherInstalls: EnvironmentWrappedStatus[] = [];
       const read = (
         environmentId: EnvironmentId,
         { connection, entry, serverConfig }: EnvironmentPresentation,
@@ -224,6 +227,23 @@ export function createWrappedViewAtom(options: WrappedAtomOptions) {
             usage: null,
             hasUnreadAgents: false,
           });
+          for (const other of result.value.otherInstalls ?? []) {
+            const otherId = EnvironmentId.make(`${environmentId}:${other.id}`);
+            sources.push({
+              environmentId: otherId,
+              label: other.label,
+              kind: resolveEnvironmentMachineKind(serverConfig),
+              history: other.history,
+              usage: null,
+              hasUnreadAgents: false,
+            });
+            otherInstalls.push({
+              environmentId: otherId,
+              label: other.label,
+              status: "ready",
+              readVia: environmentId,
+            });
+          }
           return "ready";
         }
         if (session === null) {
@@ -237,14 +257,17 @@ export function createWrappedViewAtom(options: WrappedAtomOptions) {
         if (result._tag === "Initial" || result.waiting) return "loading";
         return isUnknownRequestTag(result.cause) ? "outdated" : "failed";
       };
-      const environments = Array.from(
-        get(options.presentationsAtom),
-        ([environmentId, presentation]): EnvironmentWrappedStatus => ({
-          environmentId,
-          label: presentation.entry.target.label,
-          status: read(environmentId, presentation),
-        }),
-      );
+      const environments = [
+        ...Array.from(
+          get(options.presentationsAtom),
+          ([environmentId, presentation]): EnvironmentWrappedStatus => ({
+            environmentId,
+            label: presentation.entry.target.label,
+            status: read(environmentId, presentation),
+          }),
+        ),
+        ...otherInstalls,
+      ];
       const isReading =
         environments.some(({ status }) => status === "loading") &&
         (sources.length === 0 || get(patienceAtom)._tag !== "Success");
@@ -296,6 +319,9 @@ export function createWrappedViewAtom(options: WrappedAtomOptions) {
           ? sources
           : sources.map((source) => {
               const { environmentId } = source;
+              // Another install's provider files were never read: only its T3 Code history counts.
+              if (otherInstalls.some((other) => other.environmentId === environmentId))
+                return source;
               const config = get(options.server.configValueAtom(environmentId));
               const usage = readUsage(source, since);
               return {
