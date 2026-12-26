@@ -32,16 +32,16 @@ let
     {
       x86_64-linux = {
         package = "vite-plus-linux-x64-gnu";
-        hash = "sha512-RbM21Y5cSx5WesaFV/Swo22JRvimjO6NDItoL5wNI6NTa987ck7v19HBmp+V4nkOCFHbMdxwfhyALDw0y06xEA==";
+        hash = "sha512-c3Qzdltpq1l/K1nezgjW3wa/QHUSYoTeN+2RvY/UMH4aiRoVVgRfm+jrIFja5JNKe5sEaszCU8Fj9HacKOVEYg==";
       };
       aarch64-linux = {
         package = "vite-plus-linux-arm64-gnu";
-        hash = "sha512-58/PZrp+f3Hy6kFVKqbrZVenjo5t012rTOgRSgMoJyOhJjXBHqvORh9lB9GIip9r9maoWN31R1a44obPX9MD7g==";
+        hash = "sha512-cPzEQRUaEMyqpFY1kEDkNhtxKMwUuvKINSNG0MdG1s15Bu/lRNW6iudp/4+vMVnRRSWkTWDfZehmERHcJd201g==";
       };
     }
     .${stdenv.hostPlatform.system};
   vitePlusLinuxBinding = fetchurl {
-    url = "https://registry.npmjs.org/@voidzero-dev/${vitePlusBindingInfo.package}/-/${vitePlusBindingInfo.package}-1.4.0.tgz";
+    url = "https://registry.npmjs.org/@voidzero-dev/${vitePlusBindingInfo.package}/-/${vitePlusBindingInfo.package}-1.9.0.tgz";
     inherit (vitePlusBindingInfo) hash;
   };
   # The web build's license plugin reads SPDX texts from this cache before
@@ -67,7 +67,7 @@ stdenv.mkDerivation (finalAttrs: {
     inherit (finalAttrs) pname version src;
     inherit pnpm;
     fetcherVersion = 5;
-    hash = "sha256-/rsbW5nxFsgk03MJb6JiOWUOGR93ZX6jrFdKafAVJkM=";
+    hash = "sha256-S8uSSLiuJ2MqNSrJs6MXIrFKNuByfBEE1VbzRGu78Eo=";
   };
 
   nativeBuildInputs = [
