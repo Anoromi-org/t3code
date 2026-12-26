@@ -9,11 +9,11 @@ export type CommandSurface =
 const COMMAND_SURFACE_SELECTOR = "[data-command-surface]";
 
 /** Whether the given modal command surface is open, read at event time. */
-export function isCommandSurfaceOpen(surface: CommandSurface): boolean {
+export function isCommandSurfaceOpen(surface: CommandSurface, view?: Window): boolean {
+  const doc = view?.document ?? (typeof document === "undefined" ? undefined : document);
   return (
-    typeof document !== "undefined" &&
-    document.querySelector(`${COMMAND_SURFACE_SELECTOR}[data-command-surface="${surface}"]`) !==
-      null
+    doc !== undefined &&
+    doc.querySelector(`${COMMAND_SURFACE_SELECTOR}[data-command-surface="${surface}"]`) !== null
   );
 }
 

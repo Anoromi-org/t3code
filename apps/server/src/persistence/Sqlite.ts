@@ -147,7 +147,7 @@ const makeLayerSetup = <E, R>(
         }
       }
       lastSetup.durationMs = Math.max(0, (yield* Clock.currentTimeMillis) - startedAtMs);
-      lastSetup.migrated = latest < BUILD_MIGRATION_HEAD;
+      lastSetup.migrated = needsMigration;
     }).pipe(Effect.withSpan("Sqlite.setup")),
   );
 

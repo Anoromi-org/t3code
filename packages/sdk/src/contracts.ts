@@ -52,6 +52,7 @@ export * from "@t3tools/contracts/peerLink";
 export * from "@t3tools/contracts/threadMetadataMcp";
 export * from "@t3tools/contracts/threadPullRequest";
 export * from "@t3tools/contracts/threadSearch";
+export * from "@t3tools/contracts/threadTags";
 export * from "@t3tools/contracts/threadTitle";
 export * from "@t3tools/contracts/t3ProjectFile";
 export * from "@t3tools/contracts/editor";

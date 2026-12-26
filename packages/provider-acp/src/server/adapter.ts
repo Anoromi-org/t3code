@@ -806,9 +806,6 @@ export interface AcpAdapterFlavor {
   }) => Effect.Effect<
     { readonly toolCallIds: ReadonlyArray<string>; readonly prompt: string } | undefined
   >;
-  readonly isProviderWakeNotification?: (
-    notification: EffectAcpSchema.SessionNotification,
-  ) => boolean;
   readonly deferFinalizeForBackgroundWork?: AcpNegotiatedFlag;
   /**
    * Every model reply ends with `usage_update`, also the ones the agent starts with no prompt

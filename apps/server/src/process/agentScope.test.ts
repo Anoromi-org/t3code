@@ -329,7 +329,7 @@ describe("AgentScope service", () => {
       withFakeSystemd(({ scope, units, calls, stateDir }) =>
         Effect.gen(function* () {
           const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
-          expect(agent.args).toContain("--property=OOMPolicy=continue");
+          expect(agent.args).toContain("--property=OOMPolicy=kill");
           expect(sliceOf(agent)).toBe(ownedIsolatedAgentSlice(stateDir));
           units.set(unitOf(agent), { activeState: "failed", result: "oom-kill" });
           expect(yield* scope.oomKilled("a")).toBe(true);

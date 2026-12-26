@@ -205,12 +205,12 @@ export default function SideThreadPane(props: {
       ? scopeThreadRef(parentRef.environmentId, ownerParentId)
       : parentRef;
   const ownerParentProjection = useQuietThreadProjection(ownerParentRef)?.projection;
-  // A tab opens for side chats and subagents only, so an unloaded one is still one of them.
+  // Bot-watched threads open here too, so an unloaded thread has no kind yet.
   const liveKind = sideThreadKindOf(threadMeta);
   // A deleted thread takes its data with it, so the tab remembers what it showed.
   const [shownKind, setShownKind] = useState(liveKind);
   if (liveKind !== null && liveKind !== shownKind) setShownKind(liveKind);
-  const kind = liveKind ?? shownKind ?? "subagent";
+  const kind = liveKind ?? shownKind;
   const isSideChat = kind === "side-chat";
   const isSubagent = kind === "subagent" || kind === "provider-subagent";
   // A focused pane stays focusable when its chat comes back, or focus would drop to the page then.

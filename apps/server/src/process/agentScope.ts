@@ -824,8 +824,9 @@ export const make = Effect.gen(function* () {
       if (scope === undefined) return agentScopeCommand({ command: resolved, args, shell });
       yield* scope.applyMemoryLimits;
       const unit = unitName(name, "scope");
-      // An agent outlives a tool's OOM kill. Terminals and preview browsers have no agent to spare.
-      const continuing = scope.supportsOomPolicy && (shared === true || threadId !== undefined);
+      // Fork: only shared providers continue past an OOM. A thread's own scope is group-killed so a
+      // multi-process runaway dies atomically instead of the agent respawning it.
+      const continuing = scope.supportsOomPolicy && shared === true;
       // A continuing shared scope cannot attribute a tool's OOM to one thread.
       // Clear the launch thread's previous scope instead.
       const owned = threadId !== undefined && !(continuing && shared === true);
