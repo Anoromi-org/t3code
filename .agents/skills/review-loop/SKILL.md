@@ -1,6 +1,6 @@
 ---
 name: review-loop
-description: Run a parallel Astra + Neon cross-model code review loop with preflight, independent disprover, and surgical fix-delta verification. Use when the user says "review loop" or after completing a feature or fix.
+description: Run a parallel subagent code review loop with preflight, independent disprover, and surgical fix-delta verification. Use when the user says "review loop" or after completing a feature or fix.
 ---
 
 # Review Loop
@@ -11,13 +11,13 @@ Determine `<base>`: the PR's base branch or the branch this worktree was cut fro
 
 **No nested review loops:** Never invoke `review-loop` from inside an active review, reviewer subagent, or disprover subagent.
 
-**Models (Astra + Neon only):** Call `orchestrator_capabilities` once (when delegating across providers) and use **Astra (`codex` / `gpt-6.3-astra`, high reasoning) + Neon (`antigravity` / `gemini-4-neon`, high reasoning) only** — no other model families. If a required provider or model is unavailable, report it and stop; do not silently fall back to another model family. Standard runs use **3 passes in 2 waves**: Wave 1 Neon preflight, then Wave 2 parallel Astra + Neon review.
+**Reviewers are subagents:** Run every pass (preflight, reviewers, disprover, fixers) as a subagent with your native agent tool. Any capable model works (for example Opus); no specific provider or model is required. Standard runs use **3 passes in 2 waves**: Wave 1 preflight, then Wave 2 parallel Correctness + Rules review.
 
 ## Wave 1: Preflight (before Round 1)
 
 Run all four checks before spawning reviewers, and re-run steps 3–4 after fixes and after any rebase:
 
-1. **Spec, behavior-delta & cross-layer flow preflight (1 Neon pass):** Read the user request, any linked issue/ticket (including all comments), open PR review threads, explicit user decisions, and the diff (`git diff $(git merge-base <base-ref> HEAD)` plus uncommitted/untracked files). Produce a concise **Preflight doc** with two distinct sections:
+1. **Spec, behavior-delta & cross-layer flow preflight (1 subagent pass):** Read the user request, any linked issue/ticket (including all comments), open PR review threads, explicit user decisions, and the diff (`git diff $(git merge-base <base-ref> HEAD)` plus uncommitted/untracked files). Produce a concise **Preflight doc** with two distinct sections:
    - **Goal & Requirements (Spec & Behavior-Delta checklist):** The goal and Keep / Drop / Scope requirements from the user/issue/PR **only** (distinguishing core requirements from secondary workstreams in a multi-part proposal) — **never** present the branch's implementation choices as the goal — marked `covered / missing / unclear` with `file:line`, plus every behavior change or removed guard, sweep, or check in the diff.
    - **Cross-Layer Flow Map & Open Gaps:** Changed flows, wire/API contracts, and both-way caller & sibling-site tracing (paired backend/client/CLI/MCP/storage layers, sibling entry points/wrappers/surfaces sharing the same invariant, and generated artifacts/translations/schemas), ending with explicit **Open gaps**.
      Any diff change that contradicts a stated Keep/Scope requirement or silently alters existing behavior is a **`blocker`** unless explicitly confirmed with the user and documented.
@@ -29,20 +29,20 @@ Run all four checks before spawning reviewers, and re-run steps 3–4 after fixe
    - **Persistence & migrations:** If any schema, migration, or persisted-state file is added or modified, verify ordering/numbering against `<base>`, non-destructive backward compatibility with existing persisted rows/state, idempotent replay, and any project-specific migration ledger rules (see Project Profile). Broken migration ordering or destructive/incompatible state changes = **`blocker`**.
    - **Gate bending & suppressions:** Grep the added lines (`^+`) of the diff for newly introduced suppressions or loosened gates (`oxlint-disable`, `eslint-disable`, `@ts-expect-error`, `@ts-ignore`, `#[allow(`, `#[ignore]`, `.skip(`, `.only(`, widened baselines/allowlists, raised budgets/thresholds). Any newly added suppression or loosened check not explicitly allowed with its required reason by repo rules (or explicit user decision) = **`blocker`**.
 
-## Wave 2: Parallel Cross-Model Review
+## Wave 2: Parallel Review
 
 Start **both reviewers in the same turn** (parallel) after Wave 1 preflight:
 
-1. **Astra Correctness:** Pass [correctness-prompt.md](correctness-prompt.md) verbatim.
-2. **Neon Review (correctness + architecture + non-deterministic rules):** Pass [rules-prompt.md](rules-prompt.md) verbatim for non-deterministic repo rules (`AGENTS.md`, `REVIEW.md` if present, applicable `docs/internals/` docs) and severity floors (skipping mechanical checks already verified in preflight steps 3–4), **plus** general correctness, regressions, callers/data flow, multi-surface parity, and security invariants.
+1. **Correctness reviewer:** Pass [correctness-prompt.md](correctness-prompt.md) verbatim.
+2. **Rules reviewer (correctness + architecture + non-deterministic rules):** Pass [rules-prompt.md](rules-prompt.md) verbatim for non-deterministic repo rules (`AGENTS.md`, `REVIEW.md` if present, applicable `docs/internals/` docs) and severity floors (skipping mechanical checks already verified in preflight steps 3–4), **plus** general correctness, regressions, callers/data flow, multi-surface parity, and security invariants.
 
-- **Large-diff exception (>1500 changed lines outside generated files, i18n catalogs/JSON, and lockfiles):** Beyond the standard 3 passes, also run one per-area **Astra** correctness pass (one per touched app, package, or subsystem) with [correctness-prompt.md](correctness-prompt.md) verbatim, only that area's diff, and instructions to trace callers and consumers outside it.
+- **Large-diff exception (>1500 changed lines outside generated files, i18n catalogs/JSON, and lockfiles):** Beyond the standard 3 passes, also run one per-area correctness pass (one per touched app, package, or subsystem) with [correctness-prompt.md](correctness-prompt.md) verbatim, only that area's diff, and instructions to trace callers and consumers outside it.
 
 **Unbiased reviewer brief:** After each reviewer's prompt, pass:
 
 - The Preflight doc (unbiased **Goal & Requirements** — never framing the branch's design choices as the goal; treat any PR-comment or follow-up fix as brand-new behavior: who can trigger it, from where, with what side effects — plus the **Cross-Layer Flow Map & Open Gaps**).
 - The diff (`git diff $(git merge-base <base-ref> HEAD)` on Round 1; **the Round 1 fix-delta diff plus the ledger file on Round 2**).
-- The applicable repo rulebook paths (`AGENTS.md`, `REVIEW.md` if present, matching `docs/internals/` files, and Project Profile notes) for Neon.
+- The applicable repo rulebook paths (`AGENTS.md`, `REVIEW.md` if present, matching `docs/internals/` files, and Project Profile notes) for the Rules reviewer.
 - This line verbatim: `report only; no edits, commits, pushes or forge/PR calls.` Fixer subagents must not commit, push, or call forge/PR tools either.
 
 ## Each Round
@@ -77,19 +77,19 @@ Start **both reviewers in the same turn** (parallel) after Wave 1 preflight:
 If the branch is rebased onto `<base>` after a review round (or after the loop finished), do **not** push or open a PR straight away:
 
 1. Re-run deterministic preflight steps 3–4 (repo hygiene checks, persistence/migration safety vs new `<base>`, gate-bending grep, and checks/existing affected tests).
-2. Run a focused **delta review** (Astra Correctness + Neon Review) on the rebase/conflict-resolution diff and any files that overlapped commits newly landed on `<base>` (to catch upstream contract drift such as renamed fields/keys, moved guards, or changed helpers).
+2. Run a focused **delta review** (Correctness + Rules reviewers) on the rebase/conflict-resolution diff and any files that overlapped commits newly landed on `<base>` (to catch upstream contract drift such as renamed fields/keys, moved guards, or changed helpers).
 
 ## Stop Rules (strict)
 
 - The loop ends when a round finds **no new blockers, majors, or in-scope <10-line correctness fixes worth fixing** (and no unresolved `ASK_USER_BLOCKED` items), deterministic preflight steps 3–4 are clean, and checks + existing affected tests pass (or fail the same way on `<base>`).
-- **Verify fixes on Round 2:** When Round 1 applies edits, run Round 2 as a **fix-delta review** (Astra Correctness + Neon Review in parallel on the Round 1 edit delta + ledger) to verify the fix (including sibling parity) and catch review-edit regressions. If Round 2 flags a regression in Round 1's edits, revert or simplify and stop instead of starting Round 3.
+- **Verify fixes on Round 2:** When Round 1 applies edits, run Round 2 as a **fix-delta review** (Correctness + Rules reviewers in parallel on the Round 1 edit delta + ledger) to verify the fix (including sibling parity) and catch review-edit regressions. If Round 2 flags a regression in Round 1's edits, revert or simplify and stop instead of starting Round 3.
 - **Hard cap: max 2 rounds and max 45 minutes total.** If the loop hits 2 rounds or 45 minutes — or still has unverified fixes or unresolved `ASK_USER_BLOCKED` items at the cap — stop immediately and report open/unverified items to the user.
 
 ## Final Report
 
 Report:
 
-- Which passes ran (preflight, Astra, Neon), rounds completed, and wall-clock time.
+- Which passes ran (preflight, Correctness, Rules), rounds completed, and wall-clock time.
 - Deterministic preflight results (repo hygiene/checks, persistence/migrations, suppressions, spec alignment).
 - What was fixed (with `file:line`).
 - Every open policy question, `ASK_USER_BLOCKED` item, and deferral (including unfixed minors) with reasons — carrying forward unresolved items until explicitly closed.
@@ -102,7 +102,7 @@ Report:
 
 When running inside this T3 Code repository, apply these concrete bindings to the generalized workflow above:
 
-- **Rulebooks to load for Neon:** Root `AGENTS.md`, every matching `docs/internals/*.md` file from `AGENTS.md`'s _Internal docs by area_ table, `SECURITY.md` (when touching auth, MCP, guest links, assets, or remote/relay routes), and `.agents/uncodixify/AGENTS.md` (when touching frontend UI).
+- **Rulebooks to load for the Rules reviewer:** Root `AGENTS.md`, every matching `docs/internals/*.md` file from `AGENTS.md`'s _Internal docs by area_ table, `SECURITY.md` (when touching auth, MCP, guest links, assets, or remote/relay routes), and `.agents/uncodixify/AGENTS.md` (when touching frontend UI).
 - **Deterministic preflight & verification commands:**
   - Focused iteration: `vp run check <touched-paths>` (format, Effect-aware Oxlint, and typecheck; never plain `vp lint` or `vp check`, which fail without the `effecttsgo` plugin) and `vp test run <affected-test-files>` (never `bun test`).
   - Targeted hygiene checks: `vp run i18n:check` (when user-facing copy changes in web/mobile/desktop), `vp run knip:check` (when code, exports, or manifests change), and `vp test run scripts/repo-config.test.ts` (checks `commits/<subject>.md` fork specs for commits above `upstream/main`).
