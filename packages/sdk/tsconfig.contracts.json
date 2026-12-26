@@ -7,5 +7,6 @@
     "rootDir": "../contracts/src",
     "outDir": "dist/contracts"
   },
-  "include": ["../contracts/src/index.ts"]
+  "include": ["../contracts/src"],
+  "exclude": ["../contracts/src/**/*.test.ts"]
 }

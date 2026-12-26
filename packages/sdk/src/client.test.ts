@@ -1,10 +1,12 @@
-// @effect-diagnostics nodeBuiltinImport:off - Tests exercise real HTTP and WebSocket boundaries.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests exercise real HTTP and WebSocket boundaries.
 import * as NodeHttp from "node:http";
 import * as NodeEvents from "node:events";
 import { WebSocketServer, type WebSocket } from "ws";
 import { afterEach, describe, expect, expectTypeOf, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { WsRpcGroup, ServerConfig, type OrchestrationV2ShellStreamItem } from "@t3tools/contracts";
+import type { OrchestrationV2ShellStreamItem } from "@t3tools/contracts/orchestrationV2";
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
+import { ServerConfig } from "@t3tools/contracts/server";
 import {
   connect,
   pair,

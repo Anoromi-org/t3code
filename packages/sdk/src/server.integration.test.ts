@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - Exercises the actual server CLI in a disposable directory.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Exercises the actual server CLI in a disposable directory.
 import * as NodeNet from "node:net";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
@@ -18,7 +18,8 @@ import {
   type Client,
 } from "./index.ts";
 import * as Schema from "effect/Schema";
-import { ProviderInstanceId, AuthPairingCredentialResult } from "@t3tools/contracts";
+import { AuthPairingCredentialResult } from "@t3tools/contracts/auth";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 const decodeGrant = Schema.decodeUnknownSync(Schema.toCodecJson(AuthPairingCredentialResult));
 

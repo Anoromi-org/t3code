@@ -260,7 +260,7 @@ function DesktopAgentsContent({
   return (
     <section
       aria-labelledby={headingId}
-      className="border-border/65 px-2 py-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:border-t"
+      className="border-border/65 px-2 py-2 group-has-[[data-thread-details-block]>*]/details-items:border-t"
     >
       <div className="flex items-center gap-1">
         <h3 className="min-w-0 flex-1">

@@ -4,7 +4,7 @@ import type {
   HyprnavBrowserSlotValueSource,
 } from "@t3tools/contracts/hyprnav";
 import type { DesktopHyprnavBrowserTabRegistration } from "@t3tools/contracts/ipc";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { AlertTriangleIcon, MinusIcon, PlusIcon, SaveIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -31,7 +31,6 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { mSource } from "gt-react";
 
 export interface HyprnavBrowserSlotDraft {
   readonly key: string;
@@ -118,16 +117,16 @@ const registrationKey = (slot: HyprnavBrowserSlot) => JSON.stringify(registratio
 
 async function registerTab(slot: HyprnavBrowserSlot, m: MessageResolver): Promise<string | null> {
   const register = window.desktopBridge?.registerHyprnavBrowserTab;
-  if (!register) return mSource(msg("The Hyprnav desktop runtime is unavailable."));
+  if (!register) return m(msg("The Hyprnav desktop runtime is unavailable."));
   try {
     const result = await register(registrationOf(slot));
     return result.status === "ok"
       ? null
-      : (result.message ?? mSource(msg`Could not register the ${{ tabName: slot.tabName }} tab.`));
+      : (result.message ?? m(msg`Could not register the ${{ tabName: slot.tabName }} tab.`));
   } catch (error) {
     return error instanceof Error
       ? error.message
-      : mSource(msg`Could not register the ${{ tabName: slot.tabName }} tab.`);
+      : m(msg`Could not register the ${{ tabName: slot.tabName }} tab.`);
   }
 }
 

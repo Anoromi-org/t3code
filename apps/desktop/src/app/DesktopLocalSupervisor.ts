@@ -2,10 +2,7 @@
 import * as NodeNet from "node:net";
 import * as NodeTimers from "node:timers";
 
-import type {
-  DesktopLocalBuildRestartResult,
-  DesktopLocalBuildState,
-} from "@t3tools/contracts/ipc";
+import type { DesktopUpdateLocalPhase, DesktopUpdateLocalRollback } from "@t3tools/contracts/ipc";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -25,7 +22,6 @@ import * as DesktopConfig from "./DesktopConfig.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
-import type { DesktopUpdateLocalPhase, DesktopUpdateLocalRollback } from "@t3tools/contracts/ipc";
 
 const LOCAL_RESTART_EXIT_CODE = 76;
 export const LOCAL_STARTUP_FAILURE_EXIT_CODE = 77;

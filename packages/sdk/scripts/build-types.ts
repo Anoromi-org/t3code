@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Build tooling runs the compiler and writes the distributable package.
+// oxlint-disable effecttsgo/node-builtin-import -- Build tooling runs the compiler and writes the distributable package.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -66,7 +66,7 @@ for (const file of await NodeFSP.readdir("dist", { recursive: true })) {
   await NodeFSP.writeFile(
     path,
     contents
-      .replaceAll('"@t3tools/contracts"', '"./contracts/index.js"')
+      .replace(/"@t3tools\/contracts\/([^"]+)"/g, '"./contracts/$1.js"')
       .replace(/((?:from\s+|import\()"\.[^"]+)\.ts"/g, '$1.js"'),
   );
 }

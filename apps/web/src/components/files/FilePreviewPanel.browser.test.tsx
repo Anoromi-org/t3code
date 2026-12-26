@@ -125,7 +125,7 @@ vi.mock(import("~/browser/openFileInPreview"), async (original) => {
           resource: {
             _tag: "workspace-file",
             threadId: input.threadRef.threadId,
-            path: input.filePath,
+            path: typeof input.filePath === "string" ? input.filePath : await input.filePath(),
           },
         },
       });

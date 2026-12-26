@@ -836,7 +836,9 @@ function sideChatTabState(shell: EnvironmentThreadShell | null) {
 }
 
 const NO_THREAD_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
-type SideTabThread = Pick<EnvironmentThreadShell, "lineage" | "title" | "bot">;
+type SideTabThread = Pick<EnvironmentThreadShell, "lineage" | "title"> & {
+  readonly bot?: EnvironmentThreadShell["bot"] | undefined;
+};
 const selectHasShell = (shell: EnvironmentThreadShell | null) => shell !== null;
 const isBotLikeSideTab = (thread: SideTabThread | null | undefined) =>
   thread != null &&

@@ -1,12 +1,10 @@
+import { type AuthEnvironmentScope, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  type AuthEnvironmentScope,
-  EnvironmentAuthorizationError,
-  ORCHESTRATION_V2_WS_METHODS,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
-  WS_METHODS,
-  WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import {
   bootstrapRemoteBearerSession,
   resolveRemoteWebSocketConnectionUrl,

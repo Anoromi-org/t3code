@@ -281,6 +281,8 @@ const EFFECT_RULES = {
 } as const;
 
 export const lintIgnorePatterns = [
+  // Fork SDK example imports the built dist/ bundle, which is not part of the checkout.
+  "packages/sdk/examples/node.ts",
   ".repos",
   ".repos/**",
   "infra/task-cache/vendor/**",

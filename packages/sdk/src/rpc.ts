@@ -1,15 +1,15 @@
-import { WsRpcGroup } from "@t3tools/contracts";
-import type { RpcClient } from "effect/rpc/RpcClient";
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
+import type * as RpcClient from "effect/rpc/RpcClient";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type * as Rpc from "effect/rpc/Rpc";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
-import type { RpcClientError } from "effect/rpc/RpcClientError";
+import type * as RpcClientError from "effect/rpc/RpcClientError";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 
 type Rpcs = RpcGroup.Rpcs<typeof WsRpcGroup>;
-type WsRpcProtocolClient = RpcClient<Rpcs, RpcClientError>;
-type RpcFailure = Rpc.ErrorExit<Rpcs> | RpcClientError;
+type WsRpcProtocolClient = RpcClient.RpcClient<Rpcs, RpcClientError.RpcClientError>;
+type RpcFailure = Rpc.ErrorExit<Rpcs> | RpcClientError.RpcClientError;
 
 export interface CallOptions {
   readonly signal?: AbortSignal;
@@ -24,8 +24,7 @@ export type RpcMethods = {
     : Promise<Rpc.Success<R>>;
 };
 
-// SDK callers are plain JavaScript, so failures surface as a catchable native Error.
-// @effect-diagnostics-next-line extendsNativeError:off
+// oxlint-disable-next-line effecttsgo/extends-native-error -- SDK callers are plain JavaScript, so failures surface as a catchable native Error.
 export class SdkConnectionError extends Error {
   override readonly name = "SdkConnectionError";
 }

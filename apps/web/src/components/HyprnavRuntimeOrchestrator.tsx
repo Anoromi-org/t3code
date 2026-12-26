@@ -41,7 +41,6 @@ import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/pro
 import { useProject, useProjects, useThreadShell } from "../state/entities";
 import { primaryServerAvailableEditorsAtom } from "../state/server";
 import { toastManager } from "./ui/toast";
-import { mSource } from "gt-react";
 
 const HYPRNAV_BACKGROUND_RETRY_DELAY_MS = 5_000;
 
@@ -167,7 +166,7 @@ export function HyprnavRuntimeOrchestrator({ threadRef }: { readonly threadRef: 
               warned = true;
               toastManager.add({
                 type: "warning",
-                title: mSource(msg("Hyprnav browser slot failed")),
+                title: m(msg("Hyprnav browser slot failed")),
                 description: browserTabWarning,
               });
             }
@@ -185,9 +184,8 @@ export function HyprnavRuntimeOrchestrator({ threadRef }: { readonly threadRef: 
             warned = true;
             toastManager.add({
               type: "warning",
-              title: mSource(msg("Hyprnav sync failed")),
-              description:
-                result.message ?? mSource(msg("Hyprnav could not sync the active worktree.")),
+              title: m(msg("Hyprnav sync failed")),
+              description: result.message ?? m(msg("Hyprnav could not sync the active worktree.")),
             });
           }
         } catch (error) {
@@ -196,11 +194,11 @@ export function HyprnavRuntimeOrchestrator({ threadRef }: { readonly threadRef: 
             warned = true;
             toastManager.add({
               type: "warning",
-              title: mSource(msg("Hyprnav sync failed")),
+              title: m(msg("Hyprnav sync failed")),
               description:
                 error instanceof Error
                   ? error.message
-                  : mSource(msg("Hyprnav could not sync the active worktree.")),
+                  : m(msg("Hyprnav could not sync the active worktree.")),
             });
           }
         }

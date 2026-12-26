@@ -1,10 +1,11 @@
-// @effect-diagnostics nodeBuiltinImport:off - Verifies the built distributable rather than workspace imports.
+// oxlint-disable effecttsgo/node-builtin-import -- Verifies the built distributable rather than workspace imports.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeURL from "node:url";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { ServerConfig, WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { ServerConfig } from "@t3tools/contracts/server";
 import { serverConfig } from "./fixture.ts";
 
 // quarantine: fork packaging, no tracking issue. Upstream's largest contract exports (WsRpcGroup,
