@@ -14,6 +14,7 @@ import { useGT, useMessages } from "gt-react";
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { shortcutLabelForCommand } from "../keybindings";
+import { isHTMLElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { openRemoteEditorUrl, useRemoteCapableEditors, useRemoteOpenState } from "../remoteOpen";
 import { useSourceControlActionRunning } from "../state/sourceControlActions";
 import { shellEnvironment } from "../state/shell";
@@ -86,6 +87,7 @@ interface ProjectActionsPanelProps {
 
 export function ProjectActionsPanel(props: ProjectActionsPanelProps) {
   const gt = useGT();
+  const ownerDocument = useOwnerWindow().document;
   // Focus returns to whatever had it when the panel opened. It is read while
   // rendering the opening, before the search field takes focus.
   const [finalFocus, setFinalFocus] = useState<HTMLElement | null>(null);
@@ -93,7 +95,8 @@ export function ProjectActionsPanel(props: ProjectActionsPanelProps) {
   if (renderedOpen !== props.open) {
     setRenderedOpen(props.open);
     if (props.open) {
-      setFinalFocus(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      const active = ownerDocument.activeElement;
+      setFinalFocus(isHTMLElementOfAnyWindow(active) ? active : null);
     }
   }
   return (

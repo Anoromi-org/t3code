@@ -66,7 +66,8 @@ for (const file of await NodeFSP.readdir("dist", { recursive: true })) {
   await NodeFSP.writeFile(
     path,
     contents
-      .replace(/"@t3tools\/contracts\/([^"]+)"/g, '"./contracts/$1.js"')
+      // Only module specifiers: service keys such as "@t3tools/contracts/relay/..." stay as written.
+      .replace(/((?:from\s+|import\()")@t3tools\/contracts\/([^"]+)"/g, '$1./contracts/$2.js"')
       .replace(/((?:from\s+|import\()"\.[^"]+)\.ts"/g, '$1.js"'),
   );
 }
