@@ -10,7 +10,7 @@ import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/environmentMachine
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { MessageResolver } from "../../i18n/messages";
 import type { WorkspaceEnvironment } from "../../state/workspaceModel";
-import { hiddenProjectLabel } from "./hidden-projects";
+import { hiddenProjectLabel, type HomeListFilterMenuProject } from "./hidden-projects";
 
 export interface HomeListFilterMenuEnvironment {
   readonly environmentId: EnvironmentId;
@@ -43,11 +43,7 @@ export function homeListFilterEnvironments(
 
 export const SHOW_HIDDEN_PROJECTS_ACTION_ID = "show-hidden-projects";
 
-export interface HomeListFilterMenuProject {
-  readonly key: string;
-  readonly label: string;
-  readonly hidden?: boolean;
-}
+export type { HomeListFilterMenuProject };
 
 export function buildHomeListFilterMenuItems(
   props: {

@@ -277,7 +277,7 @@ describe("IssuesPage selection", () => {
     expect(edits.filter((options) => options.replace !== true).length).toBeLessThanOrEqual(1);
   });
 
-  it("copies the open issue link on Cmd/Ctrl+Shift+C with feedback", async () => {
+  it("copies the open issue link on Cmd/Ctrl+Alt+Shift+C with feedback", async () => {
     using setupState = setup();
     setupState.registry.set(answers, [[environmentId, issuePage("7", "Selected issue", "next")]]);
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -295,8 +295,10 @@ describe("IssuesPage selection", () => {
     await act(() => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", {
+          // Fork binding: mod+shift+c stops the thread, so copying the reference adds Alt.
           key: "C",
           ctrlKey: true,
+          altKey: true,
           shiftKey: true,
           bubbles: true,
           cancelable: true,

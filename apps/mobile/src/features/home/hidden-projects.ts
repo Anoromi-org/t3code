@@ -6,8 +6,13 @@ import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { scopedProjectKey } from "../../lib/scopedEntities";
-import type { HomeListFilterMenuProject } from "./home-list-filter-menu";
 import type { HomeProjectScope } from "./homeThreadList";
+
+export interface HomeListFilterMenuProject {
+  readonly key: string;
+  readonly label: string;
+  readonly hidden?: boolean;
+}
 
 export function hiddenProjectLabel(resolve: MessageResolver = mSource): string {
   return resolve(msg({ context: "marks a hidden project in a list" })`Hidden`);
