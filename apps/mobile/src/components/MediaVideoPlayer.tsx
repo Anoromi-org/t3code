@@ -164,6 +164,8 @@ interface MediaVideoPlayerProps {
   readonly borderRadius?: number;
   /** A message's only video: the frame takes the video's own shape, up to this width. */
   readonly loneMaxWidth?: number;
+  /** Opens the video full screen; the inline player stops first. */
+  readonly onExpand?: () => void;
 }
 
 function VideoActionBar(props: {
@@ -434,6 +436,30 @@ function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
           </Pressable>
         </MediaActionsMenu>
       )}
+      {props.onExpand &&
+      !props.expanded &&
+      !props.unavailable &&
+      props.uri !== null &&
+      (!loneFrame || loneFrame.height >= NAMED_VIDEO_MIN_HEIGHT) ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`Open ${{ name: props.name }} full screen`}
+          onPress={() => {
+            setPlaybackUri(null);
+            props.onExpand?.();
+          }}
+          className="absolute top-0 left-0 size-11 items-center justify-center active:opacity-70"
+        >
+          <View className="size-8 items-center justify-center rounded-full bg-black/60">
+            <SymbolView
+              name="arrow.up.left.and.arrow.down.right"
+              size={14}
+              tintColor="#ffffff"
+              type="monochrome"
+            />
+          </View>
+        </Pressable>
+      ) : null}
       {lone ? (
         <View
           pointerEvents="none"

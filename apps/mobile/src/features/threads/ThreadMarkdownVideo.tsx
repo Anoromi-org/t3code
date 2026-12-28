@@ -1,6 +1,8 @@
 import { useGT } from "gt-react-native";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
+import { Platform } from "react-native";
 import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
+import { VideoPreviewModal } from "../../components/ui/VideoPreviewModal";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import {
   mediaVideoPreviewUri,
@@ -35,29 +37,43 @@ export function ThreadMarkdownVideo(props: {
     "resource" in source ? source.resource : null,
   );
   const uri = mediaVideoPreviewUri(source, asset._tag === "Success" ? asset.url : null);
+  const retainRow = useContext(ThreadMediaRetainContext);
+  const [fullscreen, setFullscreen] = useState(false);
+  const setFullscreenOpen = (open: boolean) => {
+    setFullscreen(open);
+    retainRow(open);
+  };
   return (
-    <MediaVideoPlayer
-      key={thumbnailKey}
-      uri={uri}
-      resolvePlaybackUri={
-        "resource" in source
-          ? async () => mediaVideoPreviewUri(source, await refreshAssetUrl())
-          : undefined
-      }
-      name={source.name}
-      thumbnailKey={thumbnailKey}
-      thumbnailVisible={visible}
-      visible={visible}
-      onPlaybackStart={props.onPlaybackStart}
-      unavailable={"resource" in source && asset._tag === "Failure"}
-      unavailableDetail={
-        asset._tag === "Failure" && asset.reason === "missing-file-access"
-          ? gt`This connection cannot read host files. Pair again with a new link to view it.`
-          : undefined
-      }
-      actionsSource={source.actionsSource}
-      borderRadius={props.borderRadius}
-      loneMaxWidth={props.loneMaxWidth}
-    />
+    <>
+      <MediaVideoPlayer
+        key={thumbnailKey}
+        uri={uri}
+        resolvePlaybackUri={
+          "resource" in source
+            ? async () => mediaVideoPreviewUri(source, await refreshAssetUrl())
+            : undefined
+        }
+        name={source.name}
+        thumbnailKey={thumbnailKey}
+        thumbnailVisible={visible}
+        visible={visible}
+        onPlaybackStart={props.onPlaybackStart}
+        unavailable={"resource" in source && asset._tag === "Failure"}
+        unavailableDetail={
+          asset._tag === "Failure" && asset.reason === "missing-file-access"
+            ? gt`This connection cannot read host files. Pair again with a new link to view it.`
+            : undefined
+        }
+        actionsSource={source.actionsSource}
+        borderRadius={props.borderRadius}
+        loneMaxWidth={props.loneMaxWidth}
+        // Inline AVKit controls offer no full-screen button; Android's player has its own.
+        onExpand={Platform.OS === "ios" ? () => setFullscreenOpen(true) : undefined}
+      />
+      <VideoPreviewModal
+        source={fullscreen ? source : null}
+        onRequestClose={() => setFullscreenOpen(false)}
+      />
+    </>
   );
 }
